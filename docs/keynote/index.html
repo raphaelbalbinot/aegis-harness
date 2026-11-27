@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Engineering Harness Keynote: Arquitetura Determinística e Adversarial para IA</title>
-  <meta name="description" content="Keynote interativo widescreen de 27 slides (Teams-ready) com 12 diagramas e grafos SVG técnicos sobre a arquitetura de Engineering Harness (Model vs. Harness): Constituição Hub & Spoke (< 22 KB), Seção 0 Multi-Agente (Antigravity, AWS Kiro, Amazon Q, Claude Code, Codex, Cursor), Tríade docs/, EGM Goldfish com Protocolo Semáforo, aegis-hook-guard.mjs, dag-slice-orchestrator, Living Threat Model, review.mjs Multi-OS, 22 regras de Clean Code e 12 portões determinísticos.">
+  <meta name="description" content="Keynote interativo widescreen de 21 slides (Teams-ready) com 12 diagramas e grafos SVG técnicos sobre a arquitetura de Engineering Harness (Model vs. Harness): Constituição Hub & Spoke (< 22 KB), Seção 0 Multi-Agente (Antigravity, AWS Kiro, Amazon Q, Claude Code, Codex, Cursor), Tríade docs/, EGM Goldfish com Protocolo Semáforo, aegis-hook-guard.mjs, dag-slice-orchestrator, Living Threat Model, review.mjs Multi-OS, 22 regras de Clean Code e 12 portões determinísticos.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Host+Grotesk:wght@400;500&family=Atkinson+Hyperlegible+Mono:wght@400;500&display=swap" rel="stylesheet">
@@ -12,42 +12,36 @@
 </head>
 <body>
   <div class="keynote-shell">
-    <!-- TOP BAR: Horizontal Slide Strip (01 .. 27) & Controls -->
+    <!-- TOP BAR: Horizontal Slide Strip (01 .. 21) & Controls -->
     <header class="keynote-topbar">
       <div class="container keynote-topbar__inner">
         <div class="keynote-brand">
           <a class="wordmark" href="#slide-01" aria-label="AI Engineering Harness">Engineering Harness</a>
-          <span class="chip chip--instrument" id="slideCounterBadge">01 / 27</span>
+          <span class="chip chip--instrument" id="slideCounterBadge">01 / 21</span>
         </div>
 
         <div class="slide-strip" role="tablist" aria-label="Seletor de slides">
-          <button class="strip-btn" role="tab" aria-selected="true" aria-controls="slide-01" id="tab-01" type="button" title="01. Abertura Executiva: Model vs. Engineering Harness">01</button>
-          <button class="strip-btn" role="tab" aria-selected="false" aria-controls="slide-02" id="tab-02" tabindex="-1" type="button" title="02. Visão Executiva: Os 4 Pilares">02</button>
-          <button class="strip-btn" role="tab" aria-selected="false" aria-controls="slide-03" id="tab-03" tabindex="-1" type="button" title="03. Tese em Dados: Vibe Coding vs. Harness">03</button>
-          <button class="strip-btn" role="tab" aria-selected="false" aria-controls="slide-04" id="tab-04" tabindex="-1" type="button" title="04. Arquitetura: 5 Camadas Concêntricas">04</button>
-          <button class="strip-btn" role="tab" aria-selected="false" aria-controls="slide-05" id="tab-05" tabindex="-1" type="button" title="05. AGENTS.md (Parte 1: Regras 1.1 a 1.10)">05</button>
-          <button class="strip-btn" role="tab" aria-selected="false" aria-controls="slide-06" id="tab-06" tabindex="-1" type="button" title="06. AGENTS.md (Parte 2: Regras 1.11 a 1.20 & 5 Eixos)">06</button>
-          <button class="strip-btn" role="tab" aria-selected="false" aria-controls="slide-07" id="tab-07" tabindex="-1" type="button" title="07. AGENTS.md (Parte 3: 7 Core Behaviors & ?? vs ||)">07</button>
-          <button class="strip-btn" role="tab" aria-selected="false" aria-controls="slide-08" id="tab-08" tabindex="-1" type="button" title="08. Agent Skills (Parte 1: Roteador 5 Fases & Loop Duplo)">08</button>
-          <button class="strip-btn" role="tab" aria-selected="false" aria-controls="slide-09" id="tab-09" tabindex="-1" type="button" title="09. Agent Skills (Parte 2: Domain-as-a-Skill & Web)">09</button>
-          <button class="strip-btn" role="tab" aria-selected="false" aria-controls="slide-10" id="tab-10" tabindex="-1" type="button" title="10. Agent Skills (Parte 3: Campanha Mantis & Persistência)">10</button>
-          <button class="strip-btn" role="tab" aria-selected="false" aria-controls="slide-11" id="tab-11" tabindex="-1" type="button" title="11. EGM Goldfish (Parte 1: Cold Spec & Context Firewall)">11</button>
-          <button class="strip-btn" role="tab" aria-selected="false" aria-controls="slide-12" id="tab-12" tabindex="-1" type="button" title="12. EGM Goldfish (Parte 2: Matriz GF-01..N & Default Approve)">12</button>
-          <button class="strip-btn" role="tab" aria-selected="false" aria-controls="slide-13" id="tab-13" tabindex="-1" type="button" title="13. Orquestração Pós-Goldfish: Grafo DAG & Subagentes por Ondas">13</button>
-          <button class="strip-btn" role="tab" aria-selected="false" aria-controls="slide-14" id="tab-14" tabindex="-1" type="button" title="14. EGM Goldfish (Parte 3: 2º Portão de Implementação)">14</button>
-          <button class="strip-btn" role="tab" aria-selected="false" aria-controls="slide-15" id="tab-15" tabindex="-1" type="button" title="15. Motores Multi-OS: review.mjs & audit-repo.mjs">15</button>
-          <button class="strip-btn" role="tab" aria-selected="false" aria-controls="slide-16" id="tab-16" tabindex="-1" type="button" title="16. Clean Code (Parte 1: Faixas de Risco & R1 a R7)">16</button>
-          <button class="strip-btn" role="tab" aria-selected="false" aria-controls="slide-17" id="tab-17" tabindex="-1" type="button" title="17. Clean Code (Parte 2: Curva CRAP < 10 & R8 a R15)">17</button>
-          <button class="strip-btn" role="tab" aria-selected="false" aria-controls="slide-18" id="tab-18" tabindex="-1" type="button" title="18. Clean Code (Parte 3: R16 a R22 & Scanner CLI)">18</button>
-          <button class="strip-btn" role="tab" aria-selected="false" aria-controls="slide-19" id="tab-19" tabindex="-1" type="button" title="19. audit-verify.mjs (Parte 1: Portões 01 a 06)">19</button>
-          <button class="strip-btn" role="tab" aria-selected="false" aria-controls="slide-20" id="tab-20" tabindex="-1" type="button" title="20. audit-verify.mjs (Parte 2: Portões 07 a 12)">20</button>
-          <button class="strip-btn" role="tab" aria-selected="false" aria-controls="slide-21" id="tab-21" tabindex="-1" type="button" title="21. Pré-Voo: Grafo Blast Radius & Lock Paralelo">21</button>
-          <button class="strip-btn" role="tab" aria-selected="false" aria-controls="slide-22" id="tab-22" tabindex="-1" type="button" title="22. Ecossistema MCP: Sequential Thinking & Repomix">22</button>
-          <button class="strip-btn" role="tab" aria-selected="false" aria-controls="slide-23" id="tab-23" tabindex="-1" type="button" title="23. Skill Archify: Central 3D de 5 Abas">23</button>
-          <button class="strip-btn" role="tab" aria-selected="false" aria-controls="slide-24" id="tab-24" tabindex="-1" type="button" title="24. Governança de Testes & Paridade Dual E2E">24</button>
-          <button class="strip-btn" role="tab" aria-selected="false" aria-controls="slide-25" id="tab-25" tabindex="-1" type="button" title="25. Constituição Hub & Spoke (< 22 KB) + Tríade docs/">25</button>
-          <button class="strip-btn" role="tab" aria-selected="false" aria-controls="slide-26" id="tab-26" tabindex="-1" type="button" title="26. Portabilidade Políglota: Bootstrapper aegis-harness">26</button>
-          <button class="strip-btn" role="tab" aria-selected="false" aria-controls="slide-27" id="tab-27" tabindex="-1" type="button" title="27. Fechamento & Bancada Interativa de Comandos">27</button>
+                      <button class="strip-btn" role="tab" aria-selected="true" aria-controls="slide-01" id="tab-01" tabindex="0" type="button" title="01. Abertura Executiva: O Que é um Engineering Harness (Model vs. Harness)">01</button>
+            <button class="strip-btn" role="tab" aria-selected="false" aria-controls="slide-02" id="tab-02" tabindex="-1" type="button" title="02. Visão Executiva: Os 4 Pilares do Engineering Harness">02</button>
+            <button class="strip-btn" role="tab" aria-selected="false" aria-controls="slide-03" id="tab-03" tabindex="-1" type="button" title="03. A Tese em Dados: Velocidade Sustentável vs. Dívida Técnica">03</button>
+            <button class="strip-btn" role="tab" aria-selected="false" aria-controls="slide-04" id="tab-04" tabindex="-1" type="button" title="04. Arquitetura em 5 Camadas Concêntricas (Defense-in-Depth)">04</button>
+            <button class="strip-btn" role="tab" aria-selected="false" aria-controls="slide-05" id="tab-05" tabindex="-1" type="button" title="05. Constituição Hub &amp; Spoke (&lt; 22 KB): AGENTS.md v2 &amp; .agents/rules/">05</button>
+            <button class="strip-btn" role="tab" aria-selected="false" aria-controls="slide-06" id="tab-06" tabindex="-1" type="button" title="06. Catálogo de 60 Skills em 11 Hubs &amp; Two-Cycle Workflow">06</button>
+            <button class="strip-btn" role="tab" aria-selected="false" aria-controls="slide-07" id="tab-07" tabindex="-1" type="button" title="07. Conhecimento de Domínio (Domain-as-a-Skill) &amp; Qualidade Web">07</button>
+            <button class="strip-btn" role="tab" aria-selected="false" aria-controls="slide-08" id="tab-08" tabindex="-1" type="button" title="08. Segurança Shift-Left: Auto-Imunização Mantis">08</button>
+            <button class="strip-btn" role="tab" aria-selected="false" aria-controls="slide-09" id="tab-09" tabindex="-1" type="button" title="09. Hardening Pós-Mantis Pass 1 &amp; Blindagem Anti-Burla">09</button>
+            <button class="strip-btn" role="tab" aria-selected="false" aria-controls="slide-10" id="tab-10" tabindex="-1" type="button" title="10. EGM Goldfish (1º Portão Universal: Cold Spec Review)">10</button>
+            <button class="strip-btn" role="tab" aria-selected="false" aria-controls="slide-11" id="tab-11" tabindex="-1" type="button" title="11. Orquestração DAG por Ondas &amp; /swarm Worktrees">11</button>
+            <button class="strip-btn" role="tab" aria-selected="false" aria-controls="slide-12" id="tab-12" tabindex="-1" type="button" title="12. EGM Goldfish (2º Portão: review.{mjs,py} &amp; audit-repo)">12</button>
+            <button class="strip-btn" role="tab" aria-selected="false" aria-controls="slide-13" id="tab-13" tabindex="-1" type="button" title="13. Clean Code 22/22 (Parte 1: Curva CRAP &lt; 10 &amp; Faixas de Risco)">13</button>
+            <button class="strip-btn" role="tab" aria-selected="false" aria-controls="slide-14" id="tab-14" tabindex="-1" type="button" title="14. Clean Code 22/22 (Parte 2: Regras R1–R22 &amp; Scanner CLI)">14</button>
+            <button class="strip-btn" role="tab" aria-selected="false" aria-controls="slide-15" id="tab-15" tabindex="-1" type="button" title="15. Esteira Determinística Dual-Runtime: audit-verify.{mjs,py}">15</button>
+            <button class="strip-btn" role="tab" aria-selected="false" aria-controls="slide-16" id="tab-16" tabindex="-1" type="button" title="16. Inteligência Pré-Voo: blast-radius &amp; plan-collision">16</button>
+            <button class="strip-btn" role="tab" aria-selected="false" aria-controls="slide-17" id="tab-17" tabindex="-1" type="button" title="17. Ecossistema MCP: Sequential Thinking, DevTools &amp; Repomix">17</button>
+            <button class="strip-btn" role="tab" aria-selected="false" aria-controls="slide-18" id="tab-18" tabindex="-1" type="button" title="18. Skill Archify v3.3 (archify + archify-pr) &amp; Arquitetura Viva">18</button>
+            <button class="strip-btn" role="tab" aria-selected="false" aria-controls="slide-19" id="tab-19" tabindex="-1" type="button" title="19. Governança Semântica de Testes &amp; Paridade Dual E2E">19</button>
+            <button class="strip-btn" role="tab" aria-selected="false" aria-controls="slide-20" id="tab-20" tabindex="-1" type="button" title="20. Portabilidade Universal: Dual-Runtime Node/Python, PHP &amp; --upgrade">20</button>
+            <button class="strip-btn" role="tab" aria-selected="false" aria-controls="slide-21" id="tab-21" tabindex="-1" type="button" title="21. Fechamento: O Ciclo Completo de Engenharia">21</button>
         </div>
 
         <div class="keynote-actions">
@@ -68,7 +62,7 @@
             <div>
               <h1>O Que é um Engineering Harness? Model vs. Engineering Harness</h1>
               <div class="slide-head__meta">
-                <span class="chip chip--person">Slide 01 de 27</span>
+                <span class="chip chip--person">Slide 01 de 21</span>
                 <span class="measured tone-cool">Padrão da Indústria (Addy Osmani &amp; Anthropic SWE-bench) · Motor Probabilístico vs. Contenção Físico-Matemática</span>
               </div>
             </div>
@@ -77,7 +71,7 @@
 
           <div class="svg-ribbon svg-ribbon--graph">
             <!-- SVG 01: Anatomia Model Probabilístico vs. Aegis Engineering Harness Determinístico -->
-            <svg class="svg-canvas" viewBox="0 0 1600 122" role="img" aria-label="Diagrama da Anatomia Model vs. Engineering Harness: à esquerda, o Motor Bruto Probabilístico (LLM Frontier com alta potência criativa mas sujeito a alucinação, truncamento e self-review bias) entra no Aegis Engineering Harness Determinístico composto por 4 barreiras encadeadas (1. Hub and Spoke menor que 22 KB + 55 Skills, 2. PreToolUse Hook aegis-hook-guard.mjs + Hard Sandbox SHA-256, 3. Context Firewall Duplo Portão Goldfish e 4. Esteira de 12 Portões + CRAP menor que 10 + aegis-surface-hash), entregando Código Auditável em Produção">
+            <svg class="svg-canvas" viewBox="0 0 1600 122" role="img" aria-label="Diagrama da Anatomia Model vs. Engineering Harness: à esquerda, o Motor Bruto Probabilístico (LLM Frontier com alta potência criativa mas sujeito a alucinação, truncamento e self-review bias) entra no Aegis Engineering Harness Determinístico composto por 4 barreiras encadeadas (1. Hub and Spoke menor que 22 KB + 60 Skills / 11 Hubs, 2. PreToolUse Hook aegis-hook-guard.mjs + Hard Sandbox SHA-256, 3. Context Firewall Duplo Portão Goldfish e 4. Esteira de Dual-Runtime Node/Python + CRAP menor que 10 + aegis-surface-hash), entregando Código Auditável em Produção">
               <!-- Nó 0: Motor Probabilístico (LLM) -->
               <rect x="14" y="20" width="250" height="82" rx="8" fill="var(--color-paper-2)" stroke="var(--color-accent)" stroke-width="2.2"/>
               <text x="139" y="45" text-anchor="middle" font-size="12.5" font-weight="500" class="svg-amber">MOTOR PROBABILÍSTICO (LLM)</text>
@@ -95,7 +89,7 @@
               <rect x="328" y="34" width="234" height="68" rx="6" fill="var(--color-paper-2)" stroke="var(--color-cool)" stroke-width="1.8"/>
               <text x="445" y="55" text-anchor="middle" font-size="11.5" font-weight="500" class="svg-cool">1. Context Routing (&lt; 22 KB)</text>
               <text x="445" y="73" text-anchor="middle" font-size="10" class="svg-ink2">AGENTS.md Hub &amp; Spoke (Seção 0)</text>
-              <text x="445" y="89" text-anchor="middle" font-size="9.8" class="svg-muted">+ 55 Skills + Living Threat Model</text>
+              <text x="445" y="89" text-anchor="middle" font-size="9.8" class="svg-muted">+ 60 Skills / 11 Hubs + Living Threat Model</text>
 
               <line x1="562" y1="68" x2="584" y2="68" stroke="var(--color-cool)" stroke-width="2"/>
               <polygon points="586,68 578,63 578,73" fill="var(--color-cool)"/>
@@ -120,7 +114,7 @@
 
               <!-- Subsistema 4: Deterministic Verifiers -->
               <rect x="1116" y="34" width="208" height="68" rx="6" fill="var(--color-ok-soft)" stroke="var(--color-ok)" stroke-width="1.8"/>
-              <text x="1220" y="55" text-anchor="middle" font-size="11.5" font-weight="500" class="svg-ok">4. 12 Portões Matemáticos</text>
+              <text x="1220" y="55" text-anchor="middle" font-size="11.5" font-weight="500" class="svg-ok">4. Dual-Runtime Node/Python Matemáticos</text>
               <text x="1220" y="73" text-anchor="middle" font-size="10" class="svg-ink2">AST · Knip · CRAP &lt; 10 · 22/22</text>
               <text x="1220" y="89" text-anchor="middle" font-size="9.8" class="svg-ok">Carimbo aegis-gate-stamp.json</text>
 
@@ -171,13 +165,12 @@
           </div>
         </section>
 
-        <!-- SLIDE 02: VISÃO EXECUTIVA (OS 4 PILARES DE ENGENHARIA) -->
-        <section class="slide" role="tabpanel" id="slide-02" aria-labelledby="tab-02" data-title="Visão Executiva: Os 4 Pilares do Engineering Harness" hidden>
+<section class="slide" role="tabpanel" id="slide-02" aria-labelledby="tab-02" data-title="Visão Executiva: Os 4 Pilares do Engineering Harness" hidden>
           <div class="slide-head">
             <div>
               <h1>Engineering Harness para Desenvolvimento Assistido por IA</h1>
               <div class="slide-head__meta">
-                <span class="chip chip--person">Slide 02 de 27</span>
+                <span class="chip chip--person">Slide 02 de 21</span>
                 <span class="measured tone-cool">Arquitetura Reutilizável Multi-Projeto · Governança Determinística e Adversarial</span>
               </div>
             </div>
@@ -187,11 +180,11 @@
           <div class="panels panels--4">
             <div class="cell">
               <div class="kpi-row">
-                <div class="reading-xl tone-ok">12/12</div>
+                <div class="reading-xl tone-ok">2x RT</div>
                 <span class="chip chip--ok">Precommit Gate</span>
               </div>
               <h2>Esteira Determinística</h2>
-              <p><span class="measured tone-cool">npm run audit:verify</span> valida lockfile, AST, código morto, tipagem nos 3 workspaces, grafo 3D, suítes Vitest e Clean Code antes de qualquer entrega.</p>
+              <p><span class="measured tone-cool">audit-verify.{mjs,py}</span> (Node.js &gt;= 20 OU Python &gt;= 3.10) valida lockfile, AST, fronteiras, testes, Clean Code 22/22 e Auto-Imunização Mantis sem shell.</p>
             </div>
             <div class="cell">
               <div class="kpi-row">
@@ -239,18 +232,17 @@
                 <h3>3. Portabilidade Políglota Instantânea</h3>
                 <span class="chip chip--ok">Aegis Bootstrapper</span>
               </div>
-              <p>Um único comando instala as 55 skills (Upstream GitHub + Fallback Offline) e adapta os motores para TypeScript, Python, Go, Rust ou Java.</p>
+              <p>Um único comando instala as 60 skills em 11 Hubs (incl. Hallmark v2.0) (Upstream GitHub + Fallback Offline) e adapta os motores para TypeScript, Python, PHP, Go, Rust ou Java.</p>
             </div>
           </div>
         </section>
 
-        <!-- SLIDE 03: A TESE EM DADOS (CURVA VELOCIDADE VS DÍVIDA TÉCNICA + COMPARATIVO) -->
-        <section class="slide" role="tabpanel" id="slide-03" aria-labelledby="tab-03" data-title="A Tese em Dados: Vibe Coding vs. Engineering Harness" hidden>
+<section class="slide" role="tabpanel" id="slide-03" aria-labelledby="tab-03" data-title="A Tese em Dados: Velocidade Sustentável vs. Dívida Técnica" hidden>
           <div class="slide-head">
             <div>
               <h2>A Tese em Dados: Vibe Coding vs. Engineering Harness</h2>
               <div class="slide-head__meta">
-                <span class="chip chip--person">Slide 03 de 27</span>
+                <span class="chip chip--person">Slide 03 de 21</span>
                 <span class="measured tone-cool">Curva de Velocidade Efetiva de Entrega vs. Acúmulo de Dívida Técnica (Dia 1 ao Dia 30)</span>
               </div>
             </div>
@@ -334,13 +326,12 @@
           </div>
         </section>
 
-        <!-- SLIDE 04: ARQUITETURA EM 5 CAMADAS CONCÊNTRICAS -->
-        <section class="slide" role="tabpanel" id="slide-04" aria-labelledby="tab-04" data-title="Arquitetura Geral em 5 Camadas Concêntricas" hidden>
+<section class="slide" role="tabpanel" id="slide-04" aria-labelledby="tab-04" data-title="Arquitetura em 5 Camadas Concêntricas (Defense-in-Depth)" hidden>
           <div class="slide-head">
             <div>
               <h2>As 5 Camadas Concêntricas do Nosso Harness</h2>
               <div class="slide-head__meta">
-                <span class="chip chip--person">Slide 04 de 27</span>
+                <span class="chip chip--person">Slide 04 de 21</span>
                 <span class="measured tone-cool">Topologia Defense-in-Depth da Intenção ao Commit</span>
               </div>
             </div>
@@ -422,7 +413,7 @@
                 <div class="layer-band__cols">
                   <div class="layer-box"><strong class="measured tone-cool">using-agent-skills</strong><span>Define (interview-me), Plan (doubt-driven), Build (dag-slice-orchestrator), Verify e Ship.</span></div>
                   <div class="layer-box"><strong class="measured tone-cool">Domain-as-a-Skill</strong><span>Isola normas complexas do produto em cartuchos sob demanda (ex.: KDP / Fiscal).</span></div>
-                  <div class="layer-box"><strong class="measured tone-cool">Qualidade &amp; Segurança</strong><span>clean-code-audit (22 regras), archify (5 abas 3D), suíte Mantis e Regras de Dados.</span></div>
+                  <div class="layer-box"><strong class="measured tone-cool">Qualidade &amp; Segurança</strong><span>clean-code-audit (22 regras), archify (5 abas 3D), 60 Skills em 11 Hubs (Mantis + Hallmark v2.0).</span></div>
                 </div>
               </div>
 
@@ -453,11 +444,11 @@
               <div class="layer-band">
                 <div>
                   <h3>5. audit-verify</h3>
-                  <p class="measured tone-ok">12 Portões Precommit</p>
+                  <p class="measured tone-ok">Dual-Runtime + Vacina</p>
                 </div>
                 <div class="layer-band__cols">
                   <div class="layer-box"><strong class="measured tone-ok">Prevenção Pré-voo</strong><span>blast-radius.mjs (impacto reverso e testes) e plan-collision.mjs (zero conflito paralelo).</span></div>
-                  <div class="layer-box"><strong class="measured tone-ok">Estática &amp; Grafo</strong><span>lockfile-sync, npm audit, ast-grep, depcruise, knip, tsc (3x) e arch:check 3D.</span></div>
+                  <div class="layer-box"><strong class="measured tone-ok">Estática &amp; Grafo</strong><span>lockfile-sync, npm audit, ast-grep, depcruise, knip, typecheck/pytest/phpunit e Auto-Imunização Mantis.</span></div>
                   <div class="layer-box"><strong class="measured tone-ok">Testes &amp; Clean Code</strong><span>Vitest, check-test-naming-governance.mjs e scan-clean-code --enforce-zero-rules.</span></div>
                 </div>
               </div>
@@ -465,13 +456,12 @@
           </div>
         </section>
 
-        <!-- SLIDE 05: AGENTS.MD (PARTE 1: REGRAS 1.1 A 1.10) -->
-        <section class="slide" role="tabpanel" id="slide-05" aria-labelledby="tab-05" data-title="AGENTS.md (Parte 1: Leis Constitucionais 1.1 a 1.10)" hidden>
+<section class="slide" role="tabpanel" id="slide-05" aria-labelledby="tab-05" data-title="Constituição Hub &amp; Spoke (&lt; 22 KB): AGENTS.md v2 &amp; .agents/rules/" hidden>
           <div class="slide-head">
             <div>
-              <h2>AGENTS.md (Parte 1): Leis Constitucionais 1.1 a 1.10</h2>
+              <h2>Constituição Hub & Spoke (&lt; 22 KB): AGENTS.md v2 &amp; .agents/rules/</h2>
               <div class="slide-head__meta">
-                <span class="chip chip--person">Slide 05 de 27</span>
+                <span class="chip chip--person">Slide 05 de 21</span>
                 <span class="measured tone-cool">Controle de Versão, Planejamento BDD, Execução Serverless/Containers e TDD</span>
               </div>
             </div>
@@ -524,9 +514,9 @@
                   <td>Ciclo estrito <span class="measured tone-bad">Red</span> (teste falhando) → <span class="measured tone-ok">Green</span> (código mínimo) → <span class="measured tone-cool">Refactor</span> antes de marcar qualquer item no checklist da conversa.</td>
                 </tr>
                 <tr>
-                  <td class="measured tone-amber">Regra 1.7 / 1.8</td>
+                  <td class="measured tone-amber">Regra 1.3 / 1.5</td>
                   <td>Blast Radius, Audit &amp; Sequential Thinking</td>
-                  <td>Pré-voo único com <span class="measured tone-cool">blast-radius.mjs</span> (<span class="measured">securitySurfaceTouched</span> + <span class="measured">recommendedSkills</span>), Living Threat Model (<span class="measured tone-amber">workspace/kb/THREAT_MODEL.md</span> + <span class="measured tone-cool">aegis-surface-hash</span> + selo nominal <span class="measured">TM-ID</span>) e <span class="measured tone-cool">sequential-thinking</span>.</td>
+                  <td>Pré-voo único com <span class="measured tone-cool">blast-radius.mjs</span> (<span class="measured">securitySurfaceTouched</span> + <span class="measured">recommendedSkills</span>), Living Threat Model (<span class="measured tone-amber">workspace/kb/THREAT_MODEL.md</span> + <span class="measured tone-cool">aegis-surface-hash</span> + Vacina Permanente (Threat-to-Vaccine) + selo nominal <span class="measured">TM-ID</span>) e <span class="measured tone-cool">sequential-thinking</span>.</td>
                 </tr>
                 <tr>
                   <td class="measured tone-amber">Regra 1.9 / 1.10</td>
@@ -538,156 +528,12 @@
           </div>
         </section>
 
-        <!-- SLIDE 06: AGENTS.MD (PARTE 2: REGRAS 1.11 A 1.20 & TOPOLOGIA DOS 5 EIXOS) -->
-        <section class="slide" role="tabpanel" id="slide-06" aria-labelledby="tab-06" data-title="AGENTS.md (Parte 2: Leis 1.11 a 1.20 & Matriz dos 5 Eixos)" hidden>
-          <div class="slide-head">
-            <div>
-              <h2>AGENTS.md (Parte 2): Leis 1.11 a 1.20 e a Matriz dos 5 Eixos</h2>
-              <div class="slide-head__meta">
-                <span class="chip chip--person">Slide 06 de 27</span>
-                <span class="measured tone-cool">Anti-Scope Creep (Stop-and-Warn), Zero Dual-Schema, Telemetria e Plataforma Web Moderna</span>
-              </div>
-            </div>
-            <p>Impede escopos monolíticos com parada obrigatória quando uma tarefa cruza fronteiras incompatíveis, elimina código legado zumbi e governa a plataforma Web.</p>
-          </div>
-
-          <div class="panels panels--svg-split-right">
-            <div class="cell">
-              <div class="cell__top">
-                <h3>Leis Constitucionais 1.11 a 1.20</h3>
-                <span class="chip chip--instrument">Governança de Domínio</span>
-              </div>
-              <ul class="list-compact">
-                <li><div class="list-compact__row"><strong class="tone-amber">Regra 1.11: 5 Eixos &amp; Gatilho Stop-and-Warn</strong><span class="measured">Anti-Scope Creep</span></div><span>Classifica toda tarefa nos Eixos <strong class="tone-cool">A a E</strong>. Se tocar em mais de 2 eixos ou misturar Infra (<span class="measured">A</span>) com UI (<span class="measured">D</span>), o agente para imediatamente e propõe fatiamento.</span></li>
-                <li><div class="list-compact__row"><strong class="tone-amber">Regras 1.12 e 1.13: Zero Dual-Schema &amp; FinOps de IA</strong><span class="measured">Single Source of Truth</span></div><span>Proibido coexistir formato antigo e novo (<span class="measured tone-bad">novo ?? antigo</span>). Telemetria multi-nível por modelo segregando <span class="measured">production</span> vs. <span class="measured">dev_and_test</span>.</span></li>
-                <li><div class="list-compact__row"><strong class="tone-amber">Regras 1.14 e 1.15: Testes Semânticos &amp; Dual E2E</strong><span class="measured">Domínios + MCP</span></div><span>Proibido nomear testes com número de ticket; exigida paridade 1:1 entre Playwright (<span class="measured">.spec.ts</span>) e DevTools MCP (<span class="measured">.mcp.ts</span>) + sincronia no Archify.</span></li>
-                <li><div class="list-compact__row"><strong class="tone-amber">Regras 1.16 a 1.19: Two-Cycle, Goldfish 2 &amp; Léxico DDD</strong><span class="measured">Fluxo &amp; Linguagem Ubíqua</span></div><span>Two-Cycle Workflow (Inner TDD vs. Outer Precommit), recomendação proativa do <span class="measured tone-cool">/compact</span>, 2º Portão Goldfish obrigatório e trava de vocabulário DDD.</span></li>
-                <li><div class="list-compact__row"><strong class="tone-amber">Regra 1.20: Modern Web Guidance &amp; Legacy-Scan Zero</strong><span class="measured">Plataforma Web</span></div><span>Consulta obrigatória a <span class="measured tone-cool">modern-web-guidance</span> em UI/Web e <span class="measured tone-ok">legacy-scan = 0</span> (<span class="measured">structuredClone</span>, <span class="measured">toSorted()</span>, <span class="measured">!isComposing</span> e <span class="measured">scrollbar-color</span>).</span></li>
-              </ul>
-            </div>
-
-            <div class="cell cell--deep">
-              <div class="cell__top">
-                <h3>Pentágono dos 5 Eixos &amp; Trava Stop-and-Warn</h3>
-                <span class="chip chip--bad">Bloqueio &gt; 2 Eixos ou A + D</span>
-              </div>
-              <div class="svg-box">
-                <!-- SVG 04: Pentágono dos 5 Eixos e Duplo Gatilho Stop-and-Warn -->
-                <svg class="svg-canvas" viewBox="0 0 520 330" role="img" aria-label="Diagrama pentagonal mostrando os 5 Eixos Arquiteturais da Regra 1.11 (Eixo A Infra, Eixo B Segurança, Eixo C IA e Domínio, Eixo D UI e Frontend, Eixo E Persistência) e os dois gatilhos Stop-and-Warn: cruzamento A com D e tarefa tocando mais de 2 Eixos simultâneos">
-                  <!-- Conexões permitidas (máx 2 adjacentes) -->
-                  <polygon points="260,38 455,128 385,285 135,285 65,128" fill="none" stroke="var(--color-rule-2)" stroke-width="1.8" stroke-dasharray="5 4"/>
-
-                  <!-- Gatilho 2: Cruzamento > 2 Eixos simultâneos (Triângulo C - E - B) -->
-                  <polygon points="95,148 135,264 425,148" fill="none" stroke="var(--color-accent)" stroke-width="2" stroke-dasharray="4 3"/>
-                  <rect x="64" y="196" width="188" height="26" rx="5" fill="var(--color-accent-soft)" stroke="var(--color-accent)" stroke-width="1.5"/>
-                  <text x="158" y="213" text-anchor="middle" font-size="10.5" font-weight="500" class="svg-amber">STOP: &gt; 2 EIXOS SIMULTÂNEOS</text>
-
-                  <!-- Gatilho 1: Cruzamento Proibido A <-> D -->
-                  <line x1="260" y1="60" x2="375" y2="264" stroke="var(--color-bad)" stroke-width="3"/>
-                  <rect x="242" y="150" width="174" height="28" rx="5" fill="var(--color-bad-soft)" stroke="var(--color-bad)" stroke-width="1.5"/>
-                  <text x="329" y="168" text-anchor="middle" font-size="11" font-weight="500" class="svg-bad">STOP-AND-WARN (A + D)</text>
-
-                  <!-- Eixo A -->
-                  <rect x="175" y="14" width="170" height="46" rx="6" fill="var(--color-paper-2)" stroke="var(--color-cool)" stroke-width="2"/>
-                  <text x="260" y="34" text-anchor="middle" font-size="12" font-weight="500" class="svg-cool">Eixo A: Infra &amp; Runtime</text>
-                  <text x="260" y="50" text-anchor="middle" font-size="10.5" class="svg-muted">Serverless, Filas, Containers</text>
-
-                  <!-- Eixo B -->
-                  <rect x="345" y="102" width="160" height="46" rx="6" fill="var(--color-paper-2)" stroke="var(--color-accent)" stroke-width="2"/>
-                  <text x="425" y="122" text-anchor="middle" font-size="12" font-weight="500" class="svg-amber">Eixo B: Segurança / CWE</text>
-                  <text x="425" y="138" text-anchor="middle" font-size="10.5" class="svg-muted">Auth, Sanitização, RBAC/IAM</text>
-
-                  <!-- Eixo D -->
-                  <rect x="300" y="264" width="170" height="46" rx="6" fill="var(--color-paper-2)" stroke="var(--color-bad)" stroke-width="2"/>
-                  <text x="385" y="284" text-anchor="middle" font-size="12" font-weight="500" class="svg-bad">Eixo D: UI / Frontend Web</text>
-                  <text x="385" y="300" text-anchor="middle" font-size="10.5" class="svg-muted">Componentes, Estado, CSS, A11y</text>
-
-                  <!-- Eixo E -->
-                  <rect x="50" y="264" width="170" height="46" rx="6" fill="var(--color-paper-2)" stroke="var(--color-ok)" stroke-width="2"/>
-                  <text x="135" y="284" text-anchor="middle" font-size="12" font-weight="500" class="svg-ok">Eixo E: Persistência</text>
-                  <text x="135" y="300" text-anchor="middle" font-size="10.5" class="svg-muted">SQL/NoSQL, Object Storage</text>
-
-                  <!-- Eixo C -->
-                  <rect x="15" y="102" width="160" height="46" rx="6" fill="var(--color-paper-2)" stroke="var(--color-cool)" stroke-width="2"/>
-                  <text x="95" y="122" text-anchor="middle" font-size="12" font-weight="500" class="svg-cool">Eixo C: IA / Domínio</text>
-                  <text x="95" y="138" text-anchor="middle" font-size="10.5" class="svg-muted">Prompts, LLMs, Negócio</text>
-                </svg>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <!-- SLIDE 07: AGENTS.MD (PARTE 3: OS 7 CORE OPERATING BEHAVIORS & ?? SOBRE ||) -->
-        <section class="slide" role="tabpanel" id="slide-07" aria-labelledby="tab-07" data-title="AGENTS.md (Parte 3: Os 7 Core Operating Behaviors Inegociáveis)" hidden>
-          <div class="slide-head">
-            <div>
-              <h2>AGENTS.md (Parte 3): Os 7 Core Operating Behaviors</h2>
-              <div class="slide-head__meta">
-                <span class="chip chip--person">Slide 07 de 27</span>
-                <span class="measured tone-cool">Seção 3 do AGENTS.md · Postura Sênior Anti-Sycophancy e Coalescência Nula Estrita</span>
-              </div>
-            </div>
-            <p>Além das 20 leis processuais, o harness exige 7 comportamentos operacionais que eliminam a passividade do modelo e blindam armadilhas clássicas de JavaScript/TypeScript.</p>
-          </div>
-
-          <div class="panels panels--2">
-            <div class="cell">
-              <div class="cell__top">
-                <h3>Comportamentos 01 a 04: Alinhamento e Simplicidade</h3>
-                <span class="chip chip--ok">Postura Sênior</span>
-              </div>
-              <ul class="list-compact">
-                <li><div class="list-compact__row"><strong class="tone-ok">1. Explicitar Suposições (Surface Assumptions)</strong><span class="measured">Zero inferência muda</span></div><span>Declarar premissas de requisitos, contratos e escopo antes de agir e aguardar validação explícita do usuário.</span></li>
-                <li><div class="list-compact__row"><strong class="tone-ok">2. Gerenciar Dúvidas Ativamente (Manage Confusion)</strong><span class="measured">Parar ao ver conflito</span></div><span>Ao encontrar divergência entre especificação, documentação e código, parar imediatamente e perguntar ao usuário.</span></li>
-                <li><div class="list-compact__row"><strong class="tone-ok">3. Discordância Técnica Justificada (Push Back)</strong><span class="measured">Zero bajulação</span></div><span>Não ser uma máquina de dizer sim: apontar riscos concretos de latência, custo, CWE ou acoplamento e propor alternativa.</span></li>
-                <li><div class="list-compact__row"><strong class="tone-ok">4. Simplicidade Radical (Navalha de Occam)</strong><span class="measured">100 linhas &gt; 1.000</span></div><span>Rejeitar abstrações prematuras, fábricas genéricas desnecessárias e over-engineering quando uma função pura resolve.</span></li>
-              </ul>
-            </div>
-
-            <div class="cell cell--deep">
-              <div class="cell__top">
-                <h3>Comportamentos 05 a 07 &amp; Guardrail AST (`??` vs. `||`)</h3>
-                <span class="chip chip--instrument">Verificado por ast-grep</span>
-              </div>
-              <ul class="list-compact">
-                <li><div class="list-compact__row"><strong class="tone-amber">5. Disciplina Cirúrgica de Escopo</strong><span class="measured">Zero ruído em adjacentes</span></div><span>Tocar exclusivamente nos arquivos aprovados no plano; nunca reformatear ou refatorar módulos vizinhos sem ordem.</span></li>
-                <li><div class="list-compact__row"><strong class="tone-amber">6. Verificar com Fatos (Anti-Guessing)</strong><span class="measured">Provar com testes</span></div><span>Nunca afirmar que algo funciona por inspeção visual: comprovar com execução real de suíte automatizada e AST.</span></li>
-                <li><div class="list-compact__row"><strong class="tone-ok">7. Uso Estrito de Coalescência Nula (?? sobre ||)</strong><span class="measured">Portão 03 ast:scan</span></div><span>Proibido usar <span class="measured tone-bad">||</span> falsy para fallbacks numéricos/strings ou <span class="measured">process.env</span>, pois engole valores legítimos como <span class="measured">0</span>, <span class="measured">""</span> e <span class="measured">false</span>.</span></li>
-              </ul>
-              <div class="table-box">
-                <table class="console-table" aria-label="Comparativo entre operador OR lógico e coalescência nula">
-                  <thead>
-                    <tr>
-                      <th>Status</th>
-                      <th>Padrão no Código</th>
-                      <th>Comportamento quando input = 0</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr class="row--minus">
-                      <td class="measured tone-bad">BLOQUEADO</td>
-                      <td class="measured">const retry = opts.retries || 3;</td>
-                      <td>Bug silencioso: <span class="measured tone-bad">0 || 3</span> avalia para <span class="measured tone-bad">3</span> (ignora zero retries).</td>
-                    </tr>
-                    <tr class="row--plus">
-                      <td class="measured tone-ok">APROVADO</td>
-                      <td class="measured">const retry = opts.retries ?? 3;</td>
-                      <td>Determinístico: <span class="measured tone-ok">0 ?? 3</span> preserva <span class="measured tone-ok">0</span>; só usa 3 em null/undefined.</td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <!-- SLIDE 08: AGENT SKILLS (PARTE 1: ROTEADOR DE 5 FASES & TWO-CYCLE WORKFLOW) -->
-        <section class="slide" role="tabpanel" id="slide-08" aria-labelledby="tab-08" data-title="Agent Skills (Parte 1: Roteador de 5 Fases & Two-Cycle Workflow)" hidden>
+<section class="slide" role="tabpanel" id="slide-06" aria-labelledby="tab-06" data-title="Catálogo de 60 Skills em 11 Hubs &amp; Two-Cycle Workflow" hidden>
           <div class="slide-head">
             <div>
               <h2>Suíte Agent Skills (Parte 1): Roteador de 5 Fases e Loop Duplo</h2>
               <div class="slide-head__meta">
-                <span class="chip chip--person">Slide 08 de 27</span>
+                <span class="chip chip--person">Slide 06 de 21</span>
                 <span class="measured tone-cool">.agents/skills/using-agent-skills/SKILL.md · 18 Skills de Fluxo + Regra 1.16</span>
               </div>
             </div>
@@ -804,14 +650,13 @@
           </div>
         </section>
 
-        <!-- SLIDE 09: AGENT SKILLS (PARTE 2: ENCAPSULAMENTO DE DOMÍNIO & QUALIDADE WEB) -->
-        <section class="slide" role="tabpanel" id="slide-09" aria-labelledby="tab-09" data-title="Agent Skills (Parte 2: Conhecimento de Domínio em Skills & Web)" hidden>
+<section class="slide" role="tabpanel" id="slide-07" aria-labelledby="tab-07" data-title="Conhecimento de Domínio (Domain-as-a-Skill) &amp; Qualidade Web" hidden>
           <div class="slide-head">
             <div>
               <h2>Suíte Agent Skills (Parte 2): Padrão Domain-as-a-Skill e Web</h2>
               <div class="slide-head__meta">
-                <span class="chip chip--person">Slide 09 de 27</span>
-                <span class="measured tone-cool">Cartuchos Sob Demanda (Exemplo Heldora) + Governança Modern Web (Regra 1.20)</span>
+                <span class="chip chip--person">Slide 07 de 21</span>
+                <span class="measured tone-cool">Cartuchos de Domínio Sob Demanda (Exemplos Genéricos) + Modern Web &amp; Hallmark v2.0</span>
               </div>
             </div>
             <p>Em vez de inflar o prompt global ou confiar na memória do modelo para normas complexas de negócio, o harness isola o conhecimento específico de cada produto em cartuchos de Skills carregados sob demanda.</p>
@@ -832,13 +677,13 @@
 
             <div class="cell cell--deep">
               <div class="cell__top">
-                <h3>2. Exemplo Real (Caso Heldora)</h3>
+                <h3>2. Exemplos Genéricos de Domínio</h3>
                 <span class="chip chip--person">3 Skills de Domínio</span>
               </div>
               <ul class="list-compact">
-                <li><div class="list-compact__row"><strong class="tone-amber">kdp-docx-exporter (DOCX v9.x)</strong><span class="measured">Tabelas físicas</span></div><span>Encapsula fórmulas de sangria (bleed), margens progressivas por contagem de páginas, lombada e sumário navegável.</span></li>
-                <li><div class="list-compact__row"><strong class="tone-amber">kdp-epub-exporter (EPUB 3.3)</strong><span class="measured">JSZip em RAM</span></div><span>Blinda a geração de pacotes digitais 100% em memória (Serverless Ready) segundo as Kindle Publishing Guidelines.</span></li>
-                <li><div class="list-compact__row"><strong class="tone-amber">kdp-copyright-and-cip-cataloging</strong><span class="measured">Isbd, Aacr2 e Rda</span></div><span>Centraliza regras bibliográficas internacionais de Folha de Créditos e Ficha Catalográfica em 26 variantes de idioma.</span></li>
+                <li><div class="list-compact__row"><strong class="tone-amber">fiscal-tax-rules (Motor Tributário)</strong><span class="measured">Normas fiscais</span></div><span>Encapsula alíquotas, regras de retenção e validações de nota fiscal carregadas só ao tocar no módulo fiscal.</span></li>
+                <li><div class="list-compact__row"><strong class="tone-amber">financial-compliance (Auditoria)</strong><span class="measured">Regras Bacen/LGPD</span></div><span>Isola trilhas de auditoria, mascaramento de PII e limites operacionais em contrato versionado.</span></li>
+                <li><div class="list-compact__row"><strong class="tone-amber">docs/DIRETRIZES_DOMINIO.md</strong><span class="measured">Linguagem Ubíqua</span></div><span>Alinha termos de negócio (DDD) com os cartuchos de domínio em .agents/skills/&lt;dominio&gt;/SKILL.md.</span></li>
               </ul>
             </div>
 
@@ -856,17 +701,16 @@
           </div>
         </section>
 
-        <!-- SLIDE 10: AGENT SKILLS (PARTE 3: CAMPANHA DEFENSIVA MANTIS & PERSISTÊNCIA DE DADOS) -->
-        <section class="slide" role="tabpanel" id="slide-10" aria-labelledby="tab-10" data-title="Agent Skills (Parte 3: Campanha Mantis & Segurança de Dados)" hidden>
+<section class="slide" role="tabpanel" id="slide-08" aria-labelledby="tab-08" data-title="Segurança Shift-Left: Auto-Imunização Mantis" hidden>
           <div class="slide-head">
             <div>
-              <h2>Segurança Shift-Left: Living Threat Model e Arquitetura Mantis Hub-Skill</h2>
+              <h2>Segurança Shift-Left: Auto-Imunização Mantis (Alarme de Porta Nova + Vacina Permanente)</h2>
               <div class="slide-head__meta">
-                <span class="chip chip--person">Slide 10 de 27</span>
+                <span class="chip chip--person">Slide 08 de 21</span>
                 <span class="measured tone-cool">workspace/kb/THREAT_MODEL.md (aegis-surface-hash) + Mantis Hub-Skill (mantis-advise &amp; mantis-meta-agent)</span>
               </div>
             </div>
-            <p>Uma linha de montagem completa de engenharia de segurança para mapear superfícies de ataque, eliminar falsos positivos, reproduzir falhas e blindar regras de banco de dados.</p>
+            <p>O <strong class="tone-amber">Mantis</strong> gera o modelo de ameaças com IA sob demanda a partir da KB; o <strong class="tone-cool">Aegis</strong> transforma esse arquivo em um contrato vivo e bloqueante a cada mudança de superfície (<span class="measured">blast-radius</span> + <span class="measured">aegis-surface-hash</span> + <span class="measured">Threat-to-Vaccine</span> + <span class="measured">review.{mjs,py}</span>).</p>
           </div>
 
           <div class="panels panels--4">
@@ -901,27 +745,63 @@
             </div>
 
             <div class="cell cell--deep">
-              <div class="cell__top"><h3>4. Living Threat Model (&lt; 20ms)</h3><span class="chip chip--person">Zero Rubber-Stamping</span></div>
+              <div class="cell__top"><h3>4. Auto-Imunização (&lt; 20ms)</h3><span class="chip chip--person">Zero Rubber-Stamping</span></div>
               <ul class="list-compact">
-                <li><strong class="measured tone-amber">THREAT_MODEL.md + aegis-surface-hash</strong><span>Hash SHA-256 das rotas e serviços verificado no precommit; se a superfície mudar sem atualizar a tabela <span class="measured">TM-*</span>, a esteira bloqueia.</span></li>
+                <li><strong class="measured tone-amber">Alarme de Porta Nova (aegis-surface-hash)</strong><span>SHA-256 das rotas/auth/IA (Node, Python, Go, PHP) verificado no audit-verify; entradas novas sem revisão e --sync-threat bloqueiam a entrega.</span></li>
                 <li><strong class="measured tone-amber">Mantis Hub-Skill (2 Entrypoints)</strong><span>Consolida <span class="measured">mantis-advise</span> (uso contínuo por Issue) e <span class="measured">mantis-meta-agent</span> (campanha Red Team de 15 estágios em <span class="measured">references/</span>).</span></li>
-                <li><strong class="measured tone-ok">Selo Nominal TM-ID &amp; Pré-Injeção</strong><span><span class="measured">review.mjs</span> pré-injeta os controles <span class="measured">TM-*</span> para o 2º Goldfish e exige citação nominal <span class="measured tone-ok">TM-XX: CWE-YY</span> na entrega.</span></li>
+                <li><strong class="measured tone-ok">Vacina Permanente (Threat-to-Vaccine)</strong><span>Toda nova ameaça <span class="measured">TM-*</span> exige vínculo físico com regra <span class="measured">rules/*.yml</span> ou teste real — erro descoberto 1x nunca se repete.</span></li>
               </ul>
             </div>
           </div>
         </section>
 
-        <!-- SLIDE 11: PADRÃO EGM (PARTE 1: 1º PORTÃO COLD SPEC REVIEW & CONTEXT FIREWALL) -->
-        <section class="slide" role="tabpanel" id="slide-11" aria-labelledby="tab-11" data-title="EGM Goldfish (Parte 1: 1º Portão Cold Spec Review & Context Firewall)" hidden>
+<section class="slide" role="tabpanel" id="slide-09" aria-labelledby="tab-09" data-title="Hardening Pós-Mantis Pass 1 &amp; Blindagem Anti-Burla" hidden>
+          <div class="slide-head">
+            <div>
+              <h2>Hardening Pós-Mantis Pass 1 e Blindagem Anti-Burla</h2>
+              <div class="slide-head__meta">
+                <span class="chip chip--person">Slide 09 de 21</span>
+                <span class="measured tone-cool">aegis-hook-guard.{mjs,py} · audit-verify.{mjs,py} · Zero CWE-78 / CWE-22 / CWE-94 / CWE-829</span>
+              </div>
+            </div>
+            <p>O próprio motor do Aegis passou por campanha completa do Mantis, fechando vetores de evasão de hooks, injeção de comandos, traversal em rollbacks e cadeia de suprimentos.</p>
+          </div>
+          <div class="panels panels--3">
+            <div class="cell cell--deep">
+              <div class="cell__top"><h3>1. Bloqueio Físico PreToolUse</h3><span class="chip chip--person">Node + Python 1:1</span></div>
+              <ul class="list-compact">
+                <li><strong class="measured tone-amber">Trava BDD Gherkin Obrigatória</strong><span>Bloqueia <span class="measured">implementation_plan.md</span> final sem a tríade <span class="measured">Dado / Quando / Então</span> (ou Given/When/Then).</span></li>
+                <li><strong class="measured tone-amber">verifiedBlobs CRLF-Safe</strong><span>Valida hash criptográfico de cada arquivo em staging (+ <span class="measured">DELETED_BLOB_SHA</span>) contra adulteração pós-review.</span></li>
+                <li><strong class="measured tone-ok">Multi-IDE Fail-Closed</strong><span>Paridade nativa em Antigravity, Claude Code, Cursor, OpenCode e <span class="measured">.git/hooks/pre-commit</span>.</span></li>
+              </ul>
+            </div>
+            <div class="cell cell--deep">
+              <div class="cell__top"><h3>2. Esteira Sem Shell (CWE-78/94)</h3><span class="chip chip--instrument">ALLOWED_BINS</span></div>
+              <ul class="list-compact">
+                <li><strong class="measured tone-cool">Execução shell: false</strong><span><span class="measured">audit-verify.{mjs,py}</span> restringe binários via allowlist estrita, bloqueando metacaracteres e flags de eval (<span class="measured">-e/-c</span>).</span></li>
+                <li><strong class="measured tone-cool">Zero new Function()</strong><span>Eliminação de execução dinâmica insegura em cenários E2E MCP e validação de caminhos em rollbacks (<span class="measured">CWE-22</span>).</span></li>
+              </ul>
+            </div>
+            <div class="cell">
+              <div class="cell__top"><h3>3. Supply Chain Pinado</h3><span class="chip chip--ok">CWE-829 Safe</span></div>
+              <ul class="list-compact">
+                <li><strong class="measured tone-ok">pinnedCommit SHA-40</strong><span>Todas as 56 skills upstream em <span class="measured">sources.manifest.json</span> são pinadas por SHA-1 completo de 40 caracteres.</span></li>
+                <li><strong class="measured tone-ok">Zero Symlinks</strong><span>O bootstrapper ignora links simbólicos durante cópias recursivas, impedindo colheita de segredos locais.</span></li>
+              </ul>
+            </div>
+          </div>
+        </section>
+
+<section class="slide" role="tabpanel" id="slide-10" aria-labelledby="tab-10" data-title="EGM Goldfish (1º Portão Universal: Cold Spec Review)" hidden>
           <div class="slide-head">
             <div>
               <h2>Padrão EGM (Parte 1): O 1º Portão Cold Spec Review</h2>
               <div class="slide-head__meta">
-                <span class="chip chip--person">Slide 11 de 27</span>
+                <span class="chip chip--person">Slide 10 de 21</span>
                 <span class="measured tone-cool">Regra 1.3.7 · Barreira de Isolamento Cognitivo (Context Firewall) na Fase Plan</span>
               </div>
             </div>
-            <p>Para eliminar o viés de autoconfirmação do <strong class="tone-amber">Elephant</strong> e impedir que o botão <span class="measured tone-bad">Proceed</span> apareça antes da auditoria, o <strong class="tone-cool">Protocolo Semáforo</strong> e o hook <span class="measured tone-cool">aegis-hook-guard.mjs</span> blindam fisicamente a Fase Plan (<span class="measured">planGoldfishRequired</span> / <span class="measured">codeGoldfishRequired</span>).</p>
+            <p>Para eliminar o viés de autoconfirmação do <strong class="tone-amber">Elephant</strong> e impedir que o botão <span class="measured tone-bad">Proceed</span> apareça antes da auditoria, o <strong class="tone-cool">Protocolo Semáforo</strong> e o hook <span class="measured tone-cool">aegis-hook-guard.mjs</span> blindam fisicamente a Fase Plan (<span class="measured">1º e 2º Goldfish 100% universais (XS_EXPRESS dispensa apenas ondas DAG no BUILD)</span>).</p>
           </div>
 
           <div class="panels panels--svg-split">
@@ -1013,88 +893,12 @@
           </div>
         </section>
 
-        <!-- SLIDE 12: PADRÃO EGM (PARTE 2: MATRIZ DE DECISÃO GF-01..N E DEFAULT APPROVE) -->
-        <section class="slide" role="tabpanel" id="slide-12" aria-labelledby="tab-12" data-title="EGM Goldfish (Parte 2: Matriz de Decisão GF-01..N)" hidden>
-          <div class="slide-head">
-            <div>
-              <h2>Padrão EGM (Parte 2): A Matriz GF-01..N e o Controle Humano</h2>
-              <div class="slide-head__meta">
-                <span class="chip chip--person">Slide 12 de 27</span>
-                <span class="measured tone-cool">Transparência Total entre Crítica Fria (Goldfish) e Contexto de Negócio (Elephant)</span>
-              </div>
-            </div>
-            <p>Como o Goldfish não tem o contexto da conversa, ele pode sugerir algo que contraria um pedido explícito do usuário. A matriz separa melhorias técnicas puras de decisões de negócio.</p>
-          </div>
-
-          <div class="table-box">
-            <table class="console-table" aria-label="Exemplo completo da Matriz Cold Spec Review GF-01 a GF-04">
-              <thead>
-                <tr>
-                  <th>ID</th>
-                  <th>Categoria</th>
-                  <th>Achado do 🐠 Goldfish (Zero Contexto)</th>
-                  <th>Análise do 🐘 Elephant (Com Contexto)</th>
-                  <th>Status no Proceed</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <td class="measured tone-cool">GF-01</td>
-                  <td>Runtime / Anti-Freeze</td>
-                  <td>Pre-Mortem: falta aguardar promessa de auditoria antes do retorno HTTP 200, gerando risco de CPU throttling pós-resposta.</td>
-                  <td><span class="chip chip--ok">Recomendado</span> Crítica técnica exata (Regra 1.5.1). Adicionado <span class="measured">await flushAudit()</span> antes do retorno.</td>
-                  <td class="measured tone-ok">Aprovado por padrão</td>
-                </tr>
-                <tr>
-                  <td class="measured tone-cool">GF-02</td>
-                  <td>Testes / BDD Gherkin</td>
-                  <td>Falta cenário Gherkin explícito para falha de timeout ou payload truncado no lote de processamento.</td>
-                  <td><span class="chip chip--ok">Recomendado</span> Adicionado Cenário 4 no plano e asserção correspondente para o ciclo TDD.</td>
-                  <td class="measured tone-ok">Aprovado por padrão</td>
-                </tr>
-                <tr>
-                  <td class="measured tone-cool">GF-03</td>
-                  <td>Navalha de Occam</td>
-                  <td>O plano cria uma classe wrapper intermediária desnecessária; uma função pura reduz 60 linhas e elimina estado mutável.</td>
-                  <td><span class="chip chip--ok">Recomendado</span> Simplificação adotada preservando a assinatura pública e reduzindo o índice CRAP.</td>
-                  <td class="measured tone-ok">Aprovado por padrão</td>
-                </tr>
-                <tr>
-                  <td class="measured tone-cool">GF-04</td>
-                  <td>Regra de Negócio</td>
-                  <td>Questiona por que a operação de Upsell Editorial não desconta da franquia mensal de palavras do plano básico.</td>
-                  <td><span class="chip chip--bad">Conflita com pedido</span> O usuário definiu explicitamente que compras avulsas (Upsell) têm saldo próprio isento da assinatura.</td>
-                  <td class="measured tone-amber">Rejeitado (Preserva pedido humano)</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-
-          <div class="panels panels--2">
-            <div class="cell cell--deep">
-              <div class="cell__top">
-                <h3>Por que o Elephant não aplica tudo em silêncio?</h3>
-                <span class="chip chip--person">Proteção de Escopo</span>
-              </div>
-              <p>Se o agente aceitasse cegamente o item <span class="measured tone-cool">GF-04</span> acima, ele violaria uma regra comercial decidida pelo fundador minutos antes no chat. A tabela dá visibilidade de raio-X em 5 segundos.</p>
-            </div>
-            <div class="cell cell--deep">
-              <div class="cell__top">
-                <h3>Ergonomia "Default Approve on Proceed"</h3>
-                <span class="chip chip--ok">Zero Burocracia</span>
-              </div>
-              <p>O humano não precisa digitar "aprovo GF-01, GF-02 e GF-03": basta clicar em <strong class="tone-ok">Proceed</strong> no plano e todos os itens marcados como <span class="chip chip--ok">Recomendado</span> entram automaticamente na execução TDD.</p>
-            </div>
-          </div>
-        </section>
-
-        <!-- SLIDE 13: ORQUESTRAÇÃO PÓS-GOLDFISH (GRAFO DAG & SUBAGENTES POR ONDAS) -->
-        <section class="slide" role="tabpanel" id="slide-13" aria-labelledby="tab-13" data-title="Orquestração Pós-Goldfish: Grafo DAG & Subagentes por Ondas" hidden>
+<section class="slide" role="tabpanel" id="slide-11" aria-labelledby="tab-11" data-title="Orquestração DAG por Ondas &amp; /swarm Worktrees" hidden>
           <div class="slide-head">
             <div>
               <h2>Orquestração Reativa: Grafo DAG e Subagentes por Ondas</h2>
               <div class="slide-head__meta">
-                <span class="chip chip--person">Slide 13 de 27</span>
+                <span class="chip chip--person">Slide 11 de 21</span>
                 <span class="measured tone-cool">.agents/skills/dag-slice-orchestrator/SKILL.md · Pós-Goldfish DAG, 3 Tiers de Modelo e 5 Travas Caixa-Forte</span>
               </div>
             </div>
@@ -1193,13 +997,12 @@
           </div>
         </section>
 
-        <!-- SLIDE 14: PADRÃO EGM (PARTE 3: 2º PORTÃO GOLDFISH DE IMPLEMENTAÇÃO) -->
-        <section class="slide" role="tabpanel" id="slide-14" aria-labelledby="tab-14" data-title="EGM Goldfish (Parte 3: 2º Portão de Implementação)" hidden>
+<section class="slide" role="tabpanel" id="slide-12" aria-labelledby="tab-12" data-title="EGM Goldfish (2º Portão: review.{mjs,py} &amp; audit-repo)" hidden>
           <div class="slide-head">
             <div>
               <h2>Padrão EGM (Parte 3): O 2º Portão Goldfish de Implementação</h2>
               <div class="slide-head__meta">
-                <span class="chip chip--person">Slide 14 de 27</span>
+                <span class="chip chip--person">Slide 12 de 21</span>
                 <span class="measured tone-cool">Regra 1.18 · Loop Autônomo Pré-Entrega Compatível com /goal</span>
               </div>
             </div>
@@ -1214,10 +1017,10 @@
               </div>
               <div class="svg-box">
                 <!-- SVG 08: Máquina de Decisão do 2º Portão Goldfish -->
-                <svg class="svg-canvas" viewBox="0 0 600 320" role="img" aria-label="Fluxograma do 2º Portão Goldfish na fase Review: executa clean-code --changed e review.ps1, submete ao Goldfish nos 4 Eixos e, se houver apontamentos, bifurca entre Accept and Fix via TDD (para defeitos técnicos) ou Contest with Evidence (para proteger pedidos do usuário) até obter APROVADO">
+                <svg class="svg-canvas" viewBox="0 0 600 320" role="img" aria-label="Fluxograma do 2º Portão Goldfish na fase Review: executa clean-code --changed e review.{mjs,py}, submete ao Goldfish nos 4 Eixos e, se houver apontamentos, bifurca entre Accept and Fix via TDD (para defeitos técnicos) ou Contest with Evidence (para proteger pedidos do usuário) até obter APROVADO">
                   <rect x="28" y="20" width="230" height="50" rx="6" fill="var(--color-paper-2)" stroke="var(--color-cool)" stroke-width="1.8"/>
                   <text x="143" y="42" text-anchor="middle" font-size="12" font-weight="500" class="svg-cool">1. clean-code --changed</text>
-                  <text x="143" y="59" text-anchor="middle" font-size="10.5" class="svg-muted">+ Extração review.ps1 (-Files)</text>
+                  <text x="143" y="59" text-anchor="middle" font-size="10.5" class="svg-muted">+ Extração review.{mjs,py} (-Files)</text>
 
                   <line x1="258" y1="45" x2="318" y2="45" stroke="var(--color-rule-2)" stroke-width="2"/>
                   <polygon points="318,45 310,40 310,50" fill="var(--color-rule-2)"/>
@@ -1258,7 +1061,7 @@
               <ul class="list-compact">
                 <li>
                   <div class="list-compact__row"><strong class="tone-ok">Ramo A: Accept &amp; Fix via TDD (Defeito Técnico Real)</strong><span class="measured">Correção autônoma</span></div>
-                  <span>Se o Goldfish apontar falha de teste BDD, tipagem, Clean Code ou bug de borda, o Elephant escreve o teste falhando (Red), corrige o código (Green), roda <span class="measured tone-cool">review.ps1</span> de novo e re-submete.</span>
+                  <span>Se o Goldfish apontar falha de teste BDD, tipagem, Clean Code ou bug de borda, o Elephant escreve o teste falhando (Red), corrige o código (Green), roda <span class="measured tone-cool">review.{mjs,py}</span> de novo e re-submete.</span>
                 </li>
                 <li>
                   <div class="list-compact__row"><strong class="tone-amber">Ramo B: Contest with Evidence (Proteção do Usuário)</strong><span class="measured">Zero reversão muda</span></div>
@@ -1293,99 +1096,12 @@
           </div>
         </section>
 
-        <!-- SLIDE 15: AUTOMAÇÃO POWERSHELL (REVIEW.PS1 & AUDIT-REPO.PS1) -->
-        <section class="slide" role="tabpanel" id="slide-15" aria-labelledby="tab-15" data-title="Motores Multi-OS: review.mjs & audit-repo.mjs" hidden>
-          <div class="slide-head">
-            <div>
-              <h2>Motores Multi-OS: review.mjs (review.ps1) e audit-repo.mjs</h2>
-              <div class="slide-head__meta">
-                <span class="chip chip--person">Slide 15 de 27</span>
-                <span class="measured tone-cool">Dossiês Determinísticos com Blindagem Anti-Alucinação de Escopo</span>
-              </div>
-            </div>
-            <p>Motores determinísticos Multi-OS em Node.js (<span class="measured tone-cool">execFileSync</span> sem shell, imunes a CWE-78, com wrappers <span class="measured">.ps1</span> no Windows) que pré-injetam telemetria AST/CRAP e o modelo de ameaças vivo.</p>
-          </div>
-
-          <div class="panels panels--2">
-            <div class="cell">
-              <div class="cell__top">
-                <h3>1. scripts/review.mjs &amp; review.ps1 (Dossiê Cirúrgico)</h3>
-                <span class="chip chip--instrument">scratch/review_prompt_issue_ID.md</span>
-              </div>
-              <ul class="list-compact">
-                <li><div class="list-compact__row"><strong class="tone-cool">Extração BDD 1:1 (Especificação Oficial)</strong><span class="measured">Regex Gherkin</span></div><span>Extrai automaticamente todas as cláusulas <span class="measured tone-cool">Cenário / Dado / Quando / Então / E</span> para conferência obrigatória contra os testes.</span></li>
-                <li><div class="list-compact__row"><strong class="tone-cool">Pré-Injeção AST/CRAP (Cache mtimeMs) &amp; THREAT_MODEL</strong><span class="measured">Zero Ponto Cego</span></div><span>Injeta automaticamente o JSON do <span class="measured">scan-clean-code.mjs</span>, o resumo <span class="measured">TM-*</span> de <span class="measured">workspace/kb/THREAT_MODEL.md</span> e grava <span class="measured">reviewDossierGeneratedAt</span> em <span class="measured">.git/aegis-gate-stamp.json</span>.</span></li>
-                <li><div class="list-compact__row"><strong class="tone-cool">Isolamento -Files &amp; --function-context</strong><span class="measured">git diff HEAD -W</span></div><span>Extrai o diff apenas dos arquivos tocados com o corpo completo das funções, excluindo lockfiles e pastas auxiliares.</span></li>
-                <li><div class="list-compact__row"><strong class="tone-amber">Matriz Inegociável de 4 Eixos</strong><span class="measured">Avaliação estrita</span></div><span><strong class="tone-ok">Eixo 1:</strong> BDD 1:1 e Anti-Mock Oco; <strong class="tone-ok">Eixo 2:</strong> Zero Spec Drift e Regra 1.12; <strong class="tone-ok">Eixo 3:</strong> Segurança Serverless e Tipagem; <strong class="tone-ok">Eixo 4:</strong> Simulação de Execução Mental.</span></li>
-              </ul>
-            </div>
-
-            <div class="cell cell--deep">
-              <div class="cell__top">
-                <h3>2. scripts/audit-repo.mjs &amp; audit-repo.ps1 (Health Check)</h3>
-                <span class="chip chip--person">scratch/audit_prompt.md</span>
-              </div>
-              <ul class="list-compact">
-                <li><div class="list-compact__row"><strong class="tone-cool">Insumos Globais Empacotados</strong><span class="measured">Raio-X do Monorepo</span></div><span>Combina árvore completa (<span class="measured">git ls-files</span>), índice de <span class="measured">docs/ARCHITECTURE.md</span>, backlog aberto e manifestos <span class="measured">package.json</span> (raiz, frontend, backend).</span></li>
-                <li><div class="list-compact__row"><strong class="tone-cool">Execução Integrada de 4 Verificadores</strong><span class="measured">Relatórios reais</span></div><span>Roda e anexa a saída de <span class="measured tone-cool">dependency-cruiser</span>, <span class="measured tone-cool">tsc</span> (frontend/backend), <span class="measured tone-cool">ast-grep</span> e <span class="measured tone-cool">knip</span>.</span></li>
-                <li><div class="list-compact__row"><strong class="tone-amber">Os 4 Eixos Arquiteturais Globais</strong><span class="measured">Auditoria Profunda</span></div><span>Inspeciona (1) Fronteiras Client/Server e Drift Arquitetural, (2) Código Morto e Dependências Fantasmas, (3) Segurança Serverless/Containers e (4) Dual-Schema.</span></li>
-                <li><div class="list-compact__row"><strong class="tone-ok">Regra de Rastreabilidade (Proibido Editar no Escuro)</strong><span class="measured">Fatiamento 5 Eixos</span></div><span>Desvios achados pelo <span class="measured tone-cool">audit-repo.ps1</span> nunca são alterados sem rastreabilidade: geram propostas formais separadas pelos 5 Eixos.</span></li>
-              </ul>
-            </div>
-          </div>
-        </section>
-
-        <!-- SLIDE 16: CLEAN CODE (PARTE 1: FAIXAS DE RISCO & REGRAS R1 A R7) -->
-        <section class="slide" role="tabpanel" id="slide-16" aria-labelledby="tab-16" data-title="Clean Code (Parte 1: Faixas de Risco & Regras R1 a R7)" hidden>
-          <div class="slide-head">
-            <div>
-              <h2>Skill clean-code-audit (Parte 1): Faixas de Risco e Regras R1 a R7</h2>
-              <div class="slide-head__meta">
-                <span class="chip chip--person">Slide 16 de 27</span>
-                <span class="measured tone-cool">.agents/skills/clean-code-audit/SKILL.md · Coesão, SRP, Semântica e Tipos</span>
-              </div>
-            </div>
-            <p>Auditoria híbrida (estática + semântica) que classifica cada desvio pelo risco de regressão e aplica convergência em passagem única (<strong class="tone-bad">Estrutural</strong> → <strong class="tone-amber">Local</strong> → <strong class="tone-ok">Quick Win</strong>).</p>
-          </div>
-
-          <div class="panels panels--3">
-            <div class="cell cell--deep">
-              <div class="cell__top"><h3>Faixas de Facilidade e Risco</h3><span class="chip chip--instrument">Ordem One-Pass</span></div>
-              <ul class="list-compact">
-                <li><div class="list-compact__row"><strong class="tone-bad">1º Estrutural (Alto Blast Radius)</strong><span class="measured">R2, R5 a R8, R15, R19, R21</span></div><span>Altera assinaturas exportadas, fronteiras de módulo, DI ou estado global; executada primeiro com <span class="measured tone-cool">blast-radius</span>.</span></li>
-                <li><div class="list-compact__row"><strong class="tone-amber">2º Refatoração Local (Risco Baixo)</strong><span class="measured">R1, R9, R16 a R18, R20</span></div><span>Altera apenas a implementação interna preservando a assinatura pública e os exports intactos (guard clauses, subfunção privada, await).</span></li>
-                <li><div class="list-compact__row"><strong class="tone-ok">3º Quick Win (Risco Zero)</strong><span class="measured">R4, R10 a R14, R22</span></div><span>Edição cirúrgica final que não altera fluxo de controle nem contratos públicos (constantes, logs JSON, cause no catch).</span></li>
-              </ul>
-            </div>
-
-            <div class="cell">
-              <div class="cell__top"><h3>Regras R1 a R4: Coesão e Nomes</h3><span class="chip chip--ok">Foco em Leitura</span></div>
-              <ul class="list-compact">
-                <li><div class="list-compact__row"><strong class="tone-cool">R1: Funções e Arquivos Pequenos</strong><span class="measured">4 a 25 linhas</span></div><span>Lógica imperativa efetiva entre 4 e 25 linhas (descontando assinatura, árvores JSX declarativas e interior de templates multilinhas).</span></li>
-                <li><div class="list-compact__row"><strong class="tone-cool">R2: Single Responsibility (SRP)</strong><span class="measured">máx 14 exports</span></div><span>Proibido misturar I/O de servidor com UI/JSX, importar SDKs de I/O em módulos de contratos puros ou exceder 15 funções exportadas.</span></li>
-                <li><div class="list-compact__row"><strong class="tone-cool">R3: Nomes Significativos e Únicos</strong><span class="measured">Zero desinformação</span></div><span>Nomes revelam intenção real; proibidos identificadores genéricos (<span class="measured tone-bad">data, info, temp, val, obj</span>).</span></li>
-                <li><div class="list-compact__row"><strong class="tone-cool">R4: Comentários com Proveniência</strong><span class="measured">Intenção + Contexto</span></div><span>Docstring com exemplo em APIs públicas e explicação do porquê (constraint, bug ou workaround) em lógicas não-óbvias.</span></li>
-              </ul>
-            </div>
-
-            <div class="cell">
-              <div class="cell__top"><h3>Regras R5 a R7: Tipos, DRY e Pastas</h3><span class="chip chip--ok">Modelagem Sólida</span></div>
-              <ul class="list-compact">
-                <li><div class="list-compact__row"><strong class="tone-cool">R5: Disciplina de Tipos &amp; Estados Ilegais</strong><span class="measured">Discriminated Union</span></div><span>Zero <span class="measured tone-bad">any</span> e proibido modelar estados combinando 3+ flags booleanas mutuamente exclusivas (<span class="measured tone-bad">isLoading, isSuccess, isError</span>); usar união discriminada (<span class="measured tone-ok">status</span>).</span></li>
-                <li><div class="list-compact__row"><strong class="tone-cool">R6: DRY (Don’t Repeat Yourself)</strong><span class="measured">Janela de 6 linhas</span></div><span>Zero duplicação de blocos de lógica ou regras de negócio (sem cruzar arquivos de teste com produção).</span></li>
-                <li><div class="list-compact__row"><strong class="tone-cool">R7: Estrutura de Diretório Previsível</strong><span class="measured">Zero pastas vagas</span></div><span>Seguir convenções fortes da arquitetura sem diretórios genéricos (<span class="measured tone-bad">misc/, helpers2/, temp/</span>).</span></li>
-              </ul>
-            </div>
-          </div>
-        </section>
-
-        <!-- SLIDE 17: CLEAN CODE (PARTE 2: CURVA CRAP < 10 & REGRAS R8 A R15) -->
-        <section class="slide" role="tabpanel" id="slide-17" aria-labelledby="tab-17" data-title="Clean Code (Parte 2: Curva CRAP < 10 & Regras R8 a R15)" hidden>
+<section class="slide" role="tabpanel" id="slide-13" aria-labelledby="tab-13" data-title="Clean Code 22/22 (Parte 1: Curva CRAP &lt; 10 &amp; Faixas de Risco)" hidden>
           <div class="slide-head">
             <div>
               <h2>Skill clean-code-audit (Parte 2): Curva CRAP &lt; 10 e Regras R8 a R15</h2>
               <div class="slide-head__meta">
-                <span class="chip chip--person">Slide 17 de 27</span>
+                <span class="chip chip--person">Slide 13 de 21</span>
                 <span class="measured tone-cool">Injeção de Dependência, Fronteira Matemática CRAP(m) &lt; 10, Erros Estruturados e Assinaturas</span>
               </div>
             </div>
@@ -1463,13 +1179,12 @@
           </div>
         </section>
 
-        <!-- SLIDE 18: CLEAN CODE (PARTE 3: REGRAS R16 A R22 & PROTOCOLO ANTI-CASCATA) -->
-        <section class="slide" role="tabpanel" id="slide-18" aria-labelledby="tab-18" data-title="Clean Code (Parte 3: Regras R16 a R22 & Scanner CLI)" hidden>
+<section class="slide" role="tabpanel" id="slide-14" aria-labelledby="tab-14" data-title="Clean Code 22/22 (Parte 2: Regras R1–R22 &amp; Scanner CLI)" hidden>
           <div class="slide-head">
             <div>
               <h2>Skill clean-code-audit (Parte 3): Regras R16 a R22 e Scanner CLI</h2>
               <div class="slide-head__meta">
-                <span class="chip chip--person">Slide 18 de 27</span>
+                <span class="chip chip--person">Slide 14 de 21</span>
                 <span class="measured tone-cool">Imutabilidade, Runtime Anti-Freeze/Stateless, Fronteiras de Schema e Zero Ciclos</span>
               </div>
             </div>
@@ -1508,17 +1223,16 @@
           </div>
         </section>
 
-        <!-- SLIDE 19: AUDIT-VERIFY.MJS (PARTE 1: PORTÕES 01 A 06) -->
-        <section class="slide" role="tabpanel" id="slide-19" aria-labelledby="tab-19" data-title="audit-verify.mjs (Parte 1: Portões Determinísticos 01 a 06)" hidden>
+<section class="slide" role="tabpanel" id="slide-15" aria-labelledby="tab-15" data-title="Esteira Determinística Dual-Runtime: audit-verify.{mjs,py}" hidden>
           <div class="slide-head">
             <div>
-              <h2>audit-verify.mjs (Parte 1): Portões Determinísticos 01 a 06</h2>
+              <h2>Esteira Determinística Dual-Runtime: audit-verify.{mjs,py}</h2>
               <div class="slide-head__meta">
-                <span class="chip chip--person">Slide 19 de 27</span>
-                <span class="measured tone-cool">scripts/audit-verify.mjs · Supply Chain, AST, Fronteiras, Código Morto e Frontend</span>
+                <span class="chip chip--person">Slide 15 de 21</span>
+                <span class="measured tone-cool">Node.js >= 20 OU Python >= 3.10 · Sem Shell (ALLOWED_BINS) + Auto-Imunização Mantis</span>
               </div>
             </div>
-            <p>A primeira metade da esteira <span class="measured tone-cool">npm run precommit</span> blinda a integridade das dependências, a árvore sintática, o grafo de camadas e a tipagem do Frontend.</p>
+            <p>Portões determinísticos agnósticos de linguagem (TS/JS, Python, PHP, Go, Rust, Java) encerrados com orçamento &lt; 22 KB, skills budget e Auto-Imunização Mantis (--sync-threat).</p>
           </div>
 
           <div class="panels panels--3">
@@ -1526,7 +1240,7 @@
               <div class="cell__top"><span class="measured tone-cool">Portão 01</span><span class="chip chip--ok">Lockfile Sync</span></div>
               <h3>Integridade do package-lock.json</h3>
               <div class="cmd-line">node scripts/check-lockfile-sync.mjs</div>
-              <p>Garante sincronia estrita entre <span class="measured">package-lock.json</span> e os manifestos dos workspaces (<span class="measured">frontend, backend, landing</span>), evitando quebra de <span class="measured">npm ci</span> nas esteiras de CI/CD.</p>
+              <p>Garante sincronia estrita entre <span class="measured">package-lock.json</span> e os manifestos dos workspaces (<span class="measured">workspaces do projeto</span>), evitando quebra de <span class="measured">npm ci</span> nas esteiras de CI/CD.</p>
             </div>
 
             <div class="cell">
@@ -1558,79 +1272,17 @@
             </div>
 
             <div class="cell cell--deep">
-              <div class="cell__top"><span class="measured tone-cool">Portão 06</span><span class="chip chip--instrument">Contratos UI</span></div>
-              <h3>Typecheck Estrito Frontend</h3>
-              <div class="cmd-line">npm run typecheck --prefix frontend</div>
-              <p>Valida todos os contratos TypeScript da aplicação Next.js App Router, componentes React, editor TipTap, hooks e rotas de API.</p>
+              <div class="cell__top"><span class="measured tone-cool">Portão 06</span><span class="chip chip--instrument">Auto-Imunização</span></div><h3>Porta Nova &amp; Vacina Permanente</h3><div class="cmd-line">node scripts/audit-verify.mjs --sync-threat</div><p>Verifica aegis-surface-hash e exige regra AST ou teste físico real para cada nova ameaça TM-* antes de carimbar auditVerifyPassedAt.</p>
             </div>
           </div>
         </section>
 
-        <!-- SLIDE 20: AUDIT-VERIFY.MJS (PARTE 2: PORTÕES 07 A 12) -->
-        <section class="slide" role="tabpanel" id="slide-20" aria-labelledby="tab-20" data-title="audit-verify.mjs (Parte 2: Portões Determinísticos 07 a 12)" hidden>
-          <div class="slide-head">
-            <div>
-              <h2>audit-verify.mjs (Parte 2): Portões Determinísticos 07 a 12</h2>
-              <div class="slide-head__meta">
-                <span class="chip chip--person">Slide 20 de 27</span>
-                <span class="measured tone-cool">scripts/audit-verify.mjs · Backend, Landing, Archify 3D, Vitest e Clean Code 22/22</span>
-              </div>
-            </div>
-            <p>A segunda metade valida os contratos de IA e da Landing Page, a paridade do grafo arquitetural 3D, a regressão funcional completa e as 22 regras em tolerância zero.</p>
-          </div>
-
-          <div class="panels panels--3">
-            <div class="cell">
-              <div class="cell__top"><span class="measured tone-cool">Portão 07</span><span class="chip chip--instrument">Contratos IA</span></div>
-              <h3>Typecheck Estrito Backend</h3>
-              <div class="cmd-line">npm run typecheck --prefix backend</div>
-              <p>Valida os contratos TypeScript dos orquestradores de IA/LLMs, gerenciadores de Context Caching, carregadores de prompts físicos e workers Serverless.</p>
-            </div>
-
-            <div class="cell">
-              <div class="cell__top"><span class="measured tone-cool">Portão 08</span><span class="chip chip--instrument">Contratos Web</span></div>
-              <h3>Typecheck Estrito Landing Page</h3>
-              <div class="cmd-line">npm run typecheck --prefix landing</div>
-              <p>Garante zero erro estático na aplicação comercial, simuladores de planos de palavras, páginas multilíngua e metadados estruturados.</p>
-            </div>
-
-            <div class="cell">
-              <div class="cell__top"><span class="measured tone-cool">Portão 09</span><span class="chip chip--instrument">Anti-Drift 3D</span></div>
-              <h3>Fitness Function do Grafo Archify</h3>
-              <div class="cmd-line">node scripts/sync-architecture-graph.mjs --check</div>
-              <p>Compara rotas de API, prompts físicos e cenários E2E reais no disco contra <span class="measured">monorepo-graph.json</span> e as 5 abas de <span class="measured">mesa-editorial-architecture-3d.html</span>.</p>
-            </div>
-
-            <div class="cell cell--deep">
-              <div class="cell__top"><span class="measured tone-cool">Portão 10</span><span class="chip chip--ok">Regressão</span></div>
-              <h3>Suíte Automatizada Vitest</h3>
-              <div class="cmd-line">npm test</div>
-              <p>Executa todas as suítes unitárias e de integração do Backend e do Frontend construídas via TDD a partir dos cenários BDD Gherkin.</p>
-            </div>
-
-            <div class="cell cell--deep">
-              <div class="cell__top"><span class="measured tone-cool">Portão 11</span><span class="chip chip--ok">Regra 1.14</span></div>
-              <h3>Governança de Nomenclatura de Testes</h3>
-              <div class="cmd-line">node scripts/check-test-naming-governance.mjs</div>
-              <p>Bloqueia qualquer arquivo de teste com nome de issue, PR ou cluster (<span class="measured tone-bad">issue-47.test.ts</span>) e exige residência nos diretórios semânticos.</p>
-            </div>
-
-            <div class="cell cell--deep">
-              <div class="cell__top"><span class="measured tone-cool">Portão 12</span><span class="chip chip--ok">22 / 22 Regras</span></div>
-              <h3>Clean Code em Tolerância Zero</h3>
-              <div class="cmd-line">scan-clean-code.mjs --enforce-zero-rules</div>
-              <p>Exige zero violações em todas as 22 regras de Clean Code, Serverless Anti-Freeze, Stateless e <span class="measured tone-ok">crap &lt; 10</span> em todo o repositório.</p>
-            </div>
-          </div>
-        </section>
-
-        <!-- SLIDE 21: PREVENÇÃO PRÉ-VOO (BLAST RADIUS & PLAN COLLISION) -->
-        <section class="slide" role="tabpanel" id="slide-21" aria-labelledby="tab-21" data-title="Inteligência Pré-Voo: blast-radius.mjs & plan-collision.mjs" hidden>
+<section class="slide" role="tabpanel" id="slide-16" aria-labelledby="tab-16" data-title="Inteligência Pré-Voo: blast-radius &amp; plan-collision" hidden>
           <div class="slide-head">
             <div>
               <h2>Inteligência Pré-Voo: Blast Radius e Radar de Colisão</h2>
               <div class="slide-head__meta">
-                <span class="chip chip--person">Slide 21 de 27</span>
+                <span class="chip chip--person">Slide 16 de 21</span>
                 <span class="measured tone-cool">Regras 1.3.2 e 1.7.1 · Proteção Topológica Antes da Primeira Linha de Código</span>
               </div>
             </div>
@@ -1747,7 +1399,7 @@
                 <h3>2. scripts/plan-collision.mjs (Execução Paralela Segura)</h3>
                 <span class="chip chip--ok">Regra 1.3.2</span>
               </div>
-              <div class="cmd-line">node scripts/plan-collision.mjs register --issue 52 --files frontend/src/a.ts,frontend/src/b.ts</div>
+              <div class="cmd-line">node scripts/plan-collision.mjs register --issue 52 --files src/api/orders.ts,src/auth/jwt.ts</div>
               <ul class="list-compact">
                 <li><div class="list-compact__row"><strong class="tone-cool">Registro em .git/active-plans.json</strong><span class="measured">Fora do working tree</span></div><span>Salva as reservas dentro da pasta <span class="measured">.git/</span>: nunca polui o <span class="measured">git status</span> nem cria conflitos de merge entre branches.</span></li>
                 <li><div class="list-compact__row"><strong class="tone-ok">Banner de Colisão no Implementation Plan</strong><span class="measured">Verificação cruzada</span></div><span>Retorna <span class="measured tone-ok">Zero Colisão Paralela</span> ou <span class="measured tone-amber">Alerta de Colisão Paralela</span> listando qual outra conversa ativa reservou o mesmo arquivo.</span></li>
@@ -1758,13 +1410,12 @@
           </div>
         </section>
 
-        <!-- SLIDE 22: ECOSSISTEMA MCP, SEQUENTIAL-THINKING & REPOMIX -->
-        <section class="slide" role="tabpanel" id="slide-22" aria-labelledby="tab-22" data-title="Ecossistema MCP: Sequential Thinking, DevTools & Repomix" hidden>
+<section class="slide" role="tabpanel" id="slide-17" aria-labelledby="tab-17" data-title="Ecossistema MCP: Sequential Thinking, DevTools &amp; Repomix" hidden>
           <div class="slide-head">
             <div>
               <h2>Ecossistema MCP, Sequential Thinking e Repomix</h2>
               <div class="slide-head__meta">
-                <span class="chip chip--person">Slide 22 de 27</span>
+                <span class="chip chip--person">Slide 17 de 21</span>
                 <span class="measured tone-cool">.agents/skills/mcp-ecosystem-guide/SKILL.md · Tolerância Zero a Tentativa e Erro</span>
               </div>
             </div>
@@ -1845,13 +1496,12 @@
           </div>
         </section>
 
-        <!-- SLIDE 23: SKILL ARCHIFY & AS 5 ABAS 3D -->
-        <section class="slide" role="tabpanel" id="slide-23" aria-labelledby="tab-23" data-title="Skill Archify: Compilador Anti-Drift & Central 3D de 5 Abas" hidden>
+<section class="slide" role="tabpanel" id="slide-18" aria-labelledby="tab-18" data-title="Skill Archify v3.3 (archify + archify-pr) &amp; Arquitetura Viva" hidden>
           <div class="slide-head">
             <div>
               <h2>Skill Archify e a Central 3D Viva de 5 Abas</h2>
               <div class="slide-head__meta">
-                <span class="chip chip--person">Slide 23 de 27</span>
+                <span class="chip chip--person">Slide 18 de 21</span>
                 <span class="measured tone-cool">.agents/skills/archify/SKILL.md · Fidelidade Factual Verificada no Portão 09 do Precommit</span>
               </div>
             </div>
@@ -1891,13 +1541,12 @@
           </div>
         </section>
 
-        <!-- SLIDE 24: GOVERNANÇA DE TESTES & PARIDADE DUAL E2E -->
-        <section class="slide" role="tabpanel" id="slide-24" aria-labelledby="tab-24" data-title="Governança Semântica de Testes & Paridade Dual E2E 1:1" hidden>
+<section class="slide" role="tabpanel" id="slide-19" aria-labelledby="tab-19" data-title="Governança Semântica de Testes &amp; Paridade Dual E2E" hidden>
           <div class="slide-head">
             <div>
               <h2>Governança de Testes e Paridade Dual E2E 1:1</h2>
               <div class="slide-head__meta">
-                <span class="chip chip--person">Slide 24 de 27</span>
+                <span class="chip chip--person">Slide 19 de 21</span>
                 <span class="measured tone-cool">Regras 1.14 e 1.15 · check-test-naming-governance.mjs &amp; run-mcp-e2e-scenario.mjs</span>
               </div>
             </div>
@@ -1912,7 +1561,7 @@
               </div>
               <div class="cmd-line">node scripts/check-test-naming-governance.mjs</div>
               <ul class="list-compact">
-                <li><div class="list-compact__row"><strong class="tone-ok">Diretórios Canônicos por Domínio</strong><span class="measured">frontend/src/tests/</span></div><span>Todo teste unitário ou de integração deve residir em pastas semânticas do produto (ex.: <span class="measured tone-cool">ai/, editor/, kdp/, telemetry/, storage/, governance/</span>), sendo proibido deixar arquivos soltos na raiz.</span></li>
+                <li><div class="list-compact__row"><strong class="tone-ok">Diretórios Canônicos por Domínio</strong><span class="measured">tests/</span></div><span>Todo teste unitário ou de integração deve residir em pastas semânticas do produto (ex.: <span class="measured tone-cool">core/, api/, storage/, ai/, governance/</span>), sendo proibido deixar arquivos soltos na raiz.</span></li>
                 <li><div class="list-compact__row"><strong class="tone-bad">Padrões Banidos por Regex</strong><span class="measured">Bloqueio imediato</span></div><span>Reprova nomes contendo <span class="measured tone-bad">issue-XX, pr-XX, task-XX, fase-XX, fatia-XX, stage-a, cluster, *-clean-code.test.ts, *-srp.test.ts</span> ou <span class="measured tone-bad">*-guard-clauses</span>.</span></li>
                 <li><div class="list-compact__row"><strong class="tone-cool">Reaproveitamento Evolutivo</strong><span class="measured">Zero fragmentação</span></div><span>Novas entregas evoluem a suíte semântica existente do módulo em vez de multiplicar arquivos efêmeros por ticket.</span></li>
               </ul>
@@ -1925,91 +1574,20 @@
               </div>
               <div class="cmd-line">npm run test:e2e &amp;&amp; npm run test:e2e:mcp</div>
               <ul class="list-compact">
-                <li><div class="list-compact__row"><strong class="tone-amber">Lado A: Playwright Headless CI</strong><span class="measured">frontend/e2e/*.spec.ts</span></div><span>Execução automatizada rápida em esteiras de integração contínua (<span class="measured">npm run test:e2e</span>).</span></li>
-                <li><div class="list-compact__row"><strong class="tone-amber">Lado B: Adaptador Declarativo MCP</strong><span class="measured">frontend/e2e/mcp/*.mcp.ts</span></div><span>Espelho 1:1 contendo <span class="measured">id, title, route, description</span> e array tipado de <span class="measured">steps</span> com exatamente os mesmos seletores <span class="measured tone-cool">data-testid</span>.</span></li>
+                <li><div class="list-compact__row"><strong class="tone-amber">Lado A: Playwright Headless CI</strong><span class="measured">tests/e2e/*.spec.ts</span></div><span>Execução automatizada rápida em esteiras de integração contínua (<span class="measured">npm run test:e2e</span>).</span></li>
+                <li><div class="list-compact__row"><strong class="tone-amber">Lado B: Adaptador Declarativo MCP</strong><span class="measured">tests/e2e/mcp/*.mcp.ts</span></div><span>Espelho 1:1 contendo <span class="measured">id, title, route, description</span> e array tipado de <span class="measured">steps</span> com exatamente os mesmos seletores <span class="measured tone-cool">data-testid</span>.</span></li>
                 <li><div class="list-compact__row"><strong class="tone-ok">Executor Determinístico &amp; Archify</strong><span class="measured">run-mcp-e2e-scenario.mjs</span></div><span>Permite que o agente valide fluxos visuais no navegador real e alimenta automaticamente a Aba 5 (<span class="measured">Jornadas E2E</span>) do visualizador 3D.</span></li>
               </ul>
             </div>
           </div>
         </section>
 
-        <!-- SLIDE 25: CONSTITUIÇÃO DUPLA (AGENTS.MD UNIFICADO + TRÍADE DOCS/) -->
-        <section class="slide" role="tabpanel" id="slide-25" aria-labelledby="tab-25" data-title="Constituição Hub & Spoke (< 22 KB): AGENTS.md + .agents/rules/ + Tríade docs/" hidden>
-          <div class="slide-head">
-            <div>
-              <h2>Constituição Hub &amp; Spoke (&lt; 22 KB): AGENTS.md, .agents/rules/ e Tríade docs/</h2>
-              <div class="slide-head__meta">
-                <span class="chip chip--person">Slide 25 de 27</span>
-                <span class="measured tone-cool">Regra 1.4 e Regra 1.19 · Fim do Truncamento de 24 KB (Seção 0 Universal) e Documentação Viva Pré-Código</span>
-              </div>
-            </div>
-            <p>Para impedir o corte físico de <span class="measured tone-bad">24.000 bytes</span> por arquivo de regra, o <span class="measured tone-cool">AGENTS.md</span> (&lt; 16 KB) atua como Hub universal na raiz com a <strong class="tone-amber">Seção 0 (Universal Multi-Agent Routing)</strong>, carregando sob demanda módulos enxutos em <span class="measured tone-cool">.agents/rules/*.md</span> (&lt; 6 KB) e blindando a Tríade <span class="measured tone-cool">docs/</span>.</p>
-          </div>
-
-          <div class="panels panels--svg-split">
-            <div class="cell cell--deep">
-              <div class="cell__top">
-                <h3>Hierarquia da Constituição Dupla</h3>
-                <span class="chip chip--person">Leitura Pré-Voo</span>
-              </div>
-              <div class="svg-box">
-                <!-- SVG 12: Pirâmide Constitucional AGENTS.md + Tríade docs/ -->
-                <svg class="svg-canvas" viewBox="0 0 580 320" role="img" aria-label="Diagrama da Constituição Dupla do projeto: no topo o arquivo raiz unificado AGENTS.md governando a Tríade Constitucional em docs/ composta por docs/PRD.md (Produto), docs/ARCHITECTURE.md (Técnica) e docs/DIRETRIZES_DOMINIO.md (Domínio e DDD)">
-                  <!-- Topo: AGENTS.md Unificado -->
-                  <rect x="90" y="22" width="400" height="72" rx="8" fill="var(--color-accent-soft)" stroke="var(--color-accent)" stroke-width="2.2"/>
-                  <text x="290" y="50" text-anchor="middle" font-size="13.5" font-weight="500" class="svg-amber">1. AGENTS.md HUB (&lt; 16 KB · Seção 0 Universal)</text>
-                  <text x="290" y="72" text-anchor="middle" font-size="10.5" class="svg-ink2">20 Leis + Spoke Modules .agents/rules/*.md (&lt; 6 KB · Check &le; 22 KB)</text>
-
-                  <!-- Linhas de comando sobre a Tríade -->
-                  <line x1="180" y1="94" x2="105" y2="156" stroke="var(--color-cool)" stroke-width="2"/>
-                  <line x1="290" y1="94" x2="290" y2="156" stroke="var(--color-cool)" stroke-width="2"/>
-                  <line x1="400" y1="94" x2="475" y2="156" stroke="var(--color-cool)" stroke-width="2"/>
-
-                  <!-- Base: Tríade docs/ -->
-                  <rect x="16" y="158" width="174" height="92" rx="6" fill="var(--color-paper-2)" stroke="var(--color-cool)" stroke-width="1.8"/>
-                  <text x="103" y="186" text-anchor="middle" font-size="12" font-weight="500" class="svg-cool">2. docs/PRD.md</text>
-                  <text x="103" y="206" text-anchor="middle" font-size="10.5" class="svg-muted">Personas, Jornadas</text>
-                  <text x="103" y="224" text-anchor="middle" font-size="10.5" class="svg-muted">RF-01..N, SLAs, LGPD</text>
-
-                  <rect x="203" y="158" width="174" height="92" rx="6" fill="var(--color-paper-2)" stroke="var(--color-cool)" stroke-width="1.8"/>
-                  <text x="290" y="186" text-anchor="middle" font-size="12" font-weight="500" class="svg-cool">3. ARCHITECTURE.md</text>
-                  <text x="290" y="206" text-anchor="middle" font-size="10.5" class="svg-muted">Fronteiras, Stack,</text>
-                  <text x="290" y="224" text-anchor="middle" font-size="10.5" class="svg-muted">Persistência, FinOps</text>
-
-                  <rect x="390" y="158" width="174" height="92" rx="6" fill="var(--color-paper-2)" stroke="var(--color-ok)" stroke-width="1.8"/>
-                  <text x="477" y="186" text-anchor="middle" font-size="12" font-weight="500" class="svg-ok">4. DIRETRIZES_DOMINIO</text>
-                  <text x="477" y="206" text-anchor="middle" font-size="10.5" class="svg-muted">Invariantes de Negócio</text>
-                  <text x="477" y="224" text-anchor="middle" font-size="10.5" class="svg-muted">&amp; Glossário DDD</text>
-
-                  <!-- Rodapé Regra 1.4 -->
-                  <rect x="16" y="268" width="548" height="36" rx="6" fill="var(--color-ok-soft)" stroke="var(--color-ok)" stroke-width="1.5"/>
-                  <text x="290" y="291" text-anchor="middle" font-size="11.5" font-weight="500" class="svg-ok">REGRA 1.4: Atualização Pré-Código Obrigatória em toda nova feature/arquitetura</text>
-                </svg>
-              </div>
-            </div>
-
-            <div class="cell">
-              <div class="cell__top">
-                <h3>Os 4 Documentos Constitucionais do Repositório</h3>
-                <span class="chip chip--ok">Fonte Única da Verdade</span>
-              </div>
-              <ul class="list-compact">
-                <li><div class="list-compact__row"><strong class="tone-amber">1. AGENTS.md Hub (&lt; 16 KB) + .agents/rules/*.md (&lt; 6 KB)</strong><span class="measured">Teto Duro &le; 22.000 bytes</span></div><span>A <strong class="tone-amber">Seção 0</strong> no topo do <span class="measured">AGENTS.md</span> roteia módulos de infraestrutura e domínio (<span class="measured">.agents/rules/*.md</span>) para qualquer agente do mercado, validado por <span class="measured tone-cool">aegis-hook-guard.mjs --check-rules</span>.</span></li>
-                <li><div class="list-compact__row"><strong class="tone-cool">2. docs/PRD.md (Constituição do Produto)</strong><span class="measured">templates/docs/PRD</span></div><span>Define propósito, personas, modelo de negócio, cotas operacionais, jornadas críticas E2E (<span class="measured">RF-01..N</span>), SLAs de latência e privacidade LGPD/GDPR.</span></li>
-                <li><div class="list-compact__row"><strong class="tone-cool">3. docs/ARCHITECTURE.md (Constituição Técnica)</strong><span class="measured">templates/docs/ARCH</span></div><span>Define decisões imutáveis de stack, fronteiras de módulos, separação de persistência (Banco Estruturado vs. Object Storage), telemetria tripla e topologia viva.</span></li>
-                <li><div class="list-compact__row"><strong class="tone-ok">4. docs/DIRETRIZES_DOMINIO.md (Negócio &amp; DDD)</strong><span class="measured">templates/docs/DOMINIO</span></div><span>Codifica as invariantes especialistas do negócio (editorial KDP, acústica Solfeggio/RVC ou regras fiscais), rubricas de qualidade e glossário da Linguagem Ubíqua.</span></li>
-              </ul>
-            </div>
-          </div>
-        </section>
-
-        <!-- SLIDE 26: PORTABILIDADE MULTI-PROJETO VIA AEGIS HARNESS -->
-        <section class="slide" role="tabpanel" id="slide-26" aria-labelledby="tab-26" data-title="Portabilidade Políglota: O Bootstrapper aegis-harness" hidden>
+<section class="slide" role="tabpanel" id="slide-20" aria-labelledby="tab-20" data-title="Portabilidade Universal: Dual-Runtime Node/Python, PHP &amp; --upgrade" hidden>
           <div class="slide-head">
             <div>
               <h2>Portabilidade Políglota e Multi-Agente: Bootstrapper aegis-harness</h2>
               <div class="slide-head__meta">
-                <span class="chip chip--person">Slide 26 de 27</span>
+                <span class="chip chip--person">Slide 20 de 21</span>
                 <span class="measured tone-cool">bin/init-harness.mjs --agent · Suporte Nativo a 8+ Ferramentas (Antigravity, AWS Kiro, Amazon Q, Claude Code, Codex, Cursor, Windsurf, Copilot)</span>
               </div>
             </div>
@@ -2033,11 +1611,11 @@
 
             <div class="cell cell--deep">
               <div class="cell__top">
-                <h3>2. Catálogo de 55 Skills Sempre Vivo</h3>
-                <span class="chip chip--instrument">51 Upstream + 4 Soberanas</span>
+                <h3>2. Catálogo de 60 Skills em 11 Hubs Sempre Vivo</h3>
+                <span class="chip chip--instrument">56 Upstream + 4 Soberanas</span>
               </div>
               <ul class="list-compact">
-                <li><div class="list-compact__row"><strong class="tone-cool">Busca Online Prioritária (51 Upstream)</strong><span class="measured">sources.manifest.json</span></div><span>Clona a versão mais recente de <span class="measured">addyosmani/agent-skills</span> (25), <span class="measured">web-quality-skills</span> (6), <span class="measured">tt-a1i/archify</span> (1) e <span class="measured">google/mantis</span> (19) = 51 upstream.</span></li>
+                <li><div class="list-compact__row"><strong class="tone-cool">60 Skills em 11 Hubs (Hallmark v2.0)</strong><span class="measured">sources.manifest.json</span></div><span>Clona a versão mais recente de <span class="measured">addyosmani</span> (32), <span class="measured">modern-web</span> (2), <span class="measured">archify v3.3</span> (2), <span class="measured">mantis</span> (19), <span class="measured">hallmark v2.0</span> (1) + 4 soberanas com <span class="measured">pinnedCommit</span>.</span></li>
                 <li><div class="list-compact__row"><strong class="tone-ok">Fallback Local Instantâneo (Offline/Proxy)</strong><span class="measured">skills/fallback-cache/</span></div><span>Se não houver rede corporativa ou acesso ao GitHub, instala imediatamente a partir do snapshot local embutido no pacote.</span></li>
                 <li><div class="list-compact__row"><strong class="tone-amber">As 4 Skills Soberanas Incluídas (51 + 4 = 55)</strong><span class="measured">Núcleo Aegis</span></div><span>Injeta <span class="measured tone-amber">egm-goldfish-review</span>, <span class="measured tone-cool">dag-slice-orchestrator</span>, <span class="measured tone-cool">clean-code-audit</span> (22 regras) e <span class="measured tone-cool">mcp-ecosystem-guide</span>.</span></li>
               </ul>
@@ -2046,7 +1624,7 @@
             <div class="cell">
               <div class="cell__top">
                 <h3>3. Motores Determinísticos Instalados</h3>
-                <span class="chip chip--person">Node.js &amp; Python</span>
+                <span class="chip chip--person">Node >= 20 OU Python >= 3.10 + PHP</span>
               </div>
               <ul class="list-compact">
                 <li><div class="list-compact__row"><strong class="tone-amber">Compatibilidade Universal (8+ Agentes)</strong><span class="measured">--agent auto-detect</span></div><span>Roda nativamente em <strong class="tone-amber">Google Antigravity, AWS Kiro, Amazon Q Developer, Anthropic Claude Code, OpenAI Codex CLI, Cursor, Windsurf e GitHub Copilot</strong> via Seção 0 + <span class="measured">aegis-hook-guard.mjs</span>.</span></li>
@@ -2057,13 +1635,12 @@
           </div>
         </section>
 
-        <!-- SLIDE 27: FECHAMENTO EXECUTIVO & BANCADA INTERATIVA DE COMANDOS -->
-        <section class="slide" role="tabpanel" id="slide-27" aria-labelledby="tab-27" data-title="Fechamento: O Ciclo Completo de Engenharia" hidden>
+<section class="slide" role="tabpanel" id="slide-21" aria-labelledby="tab-21" data-title="Fechamento: O Ciclo Completo de Engenharia" hidden>
           <div class="slide-head">
             <div>
               <h2>Resumo Operacional: Do Requisito ao Commit Auditado</h2>
               <div class="slide-head__meta">
-                <span class="chip chip--person">Slide 27 de 27</span>
+                <span class="chip chip--person">Slide 21 de 21</span>
                 <span class="measured tone-cool">Bancada Interativa dos Comandos Oficiais do Harness</span>
               </div>
             </div>
@@ -2115,8 +1692,8 @@
                 <h3 id="benchTitle">Estágio 03 · Outer Loop Determinístico (12 Portões + Clean Code 22/22)</h3>
                 <span class="chip chip--ok" id="benchBadge">Saída obrigatória: exit code 0</span>
               </div>
-              <div class="cmd-line" id="benchCommand">npm run audit:clean-code -- --changed &amp;&amp; npm run precommit</div>
-              <p id="benchDesc">Valida os arquivos modificados contra as 22 regras de Clean Code e executa em sequência os 12 portões determinísticos (lockfile, npm audit, ast-grep, dependency-cruiser, knip, tsc nos 3 workspaces, arch:check, vitest, nomenclatura de testes e tolerância zero).</p>
+              <div class="cmd-line" id="benchCommand">node scripts/audit-verify.mjs &amp;&amp; node scripts/simulate-efficacy.mjs</div>
+              <p id="benchDesc">Valida os arquivos modificados contra as 22 regras de Clean Code e executa em sequência os 12 portões determinísticos (lockfile, npm audit, ast-grep, dependency-cruiser, knip, typecheck/pytest/phpunit, nomenclatura de testes, Clean Code 22/22 e Auto-Imunização Mantis).</p>
               <p class="measured tone-cool" style="margin-top:8px;">📚 Trilha de aprofundamento pós-palestra: <a href="https://github.com/walkinglabs/learn-harness-engineering" target="_blank" rel="noopener noreferrer" style="color:inherit;text-decoration:underline;">walkinglabs/learn-harness-engineering</a> (os 5 pilares teóricos de Harness Engineering implementados em produção pelo Aegis).</p>
             </div>
           </div>
@@ -2128,11 +1705,11 @@
     <!-- FOOTER BAR -->
     <footer class="keynote-footer">
       <div class="container keynote-footer__inner">
-        <div id="footerSlideInfo" class="measured tone-cool">Slide 01 / 27 · Abertura Executiva: O Que é um Engineering Harness (Model vs. Harness)</div>
+        <div id="footerSlideInfo" class="measured tone-cool">Slide 01 / 21 · Abertura Executiva: O Que é um Engineering Harness (Model vs. Harness)</div>
         <div class="progress-bar" aria-hidden="true">
           <div class="progress-bar__fill" id="progressBarFill"></div>
         </div>
-        <div>Navegação horizontal: setas <span class="measured tone-amber">←</span> <span class="measured tone-amber">→</span> ou clique em <span class="measured tone-cool">01..27</span> no topo</div>
+        <div>Navegação horizontal: setas <span class="measured tone-amber">←</span> <span class="measured tone-amber">→</span> ou clique em <span class="measured tone-cool">01..21</span> no topo</div>
       </div>
     </footer>
   </div>

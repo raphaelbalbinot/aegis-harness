@@ -27,8 +27,8 @@
    - **2º Portão (`review.mjs` / `review.ps1`):** Obrigatório para 100% dos commits de código (`codeGoldfishRequired: true`), pré-injetando cláusulas BDD Gherkin, resumo do `THREAT_MODEL.md` e telemetria AST/CRAP do `scan-clean-code.mjs`, com Trava Anti-Burla via `git diff --cached` em `.git/aegis-gate-stamp.json`.
 3. **Orquestração Reativa por Ondas DAG (`dag-slice-orchestrator` — `Single-Execution Gate Protocol`):**
    - Aloca `100%` dos achados `GF-01..N` em fatias com `Allowed Files Whitelist` disjunta ($\text{Files}(A) \cap \text{Files}(B) = \emptyset$), roteia entre 3 Tiers de Modelo (`flash` / `inherit` / `pro` + *Retry Escalation*) e confina cada `slice-executor` (`EnableMCPTools: false`) com `plan-collision snapshot-slice` e `verify-slice --revert-unauthorized` (`~50ms`).
-4. **Qualidade em Tolerância Zero (22/22 Clean Code + Living Threat Model + 12 Portões):**
-   - Esteira [audit-verify.mjs](../templates/scripts/audit-verify.mjs) validando lockfile, supply chain, `ast-grep`, `dependency-cruiser`, `knip`, `tsc`, `Archify 3D`, suítes TDD, nomenclatura semântica de testes, `scan-clean-code.mjs --enforce-zero-rules` ($\text{CRAP}(m) < 10$) e sincronia criptográfica `<!-- aegis-surface-hash -->` do [THREAT_MODEL.template.md](../templates/workspace/kb/THREAT_MODEL.template.md).
+4. **Qualidade em Tolerância Zero (22/22 Clean Code + Auto-Imunização Mantis + Dual-Runtime Node/Python):**
+   - Esteira sem shell [audit-verify.mjs](../templates/scripts/audit-verify.mjs) / [audit-verify.py](../templates/scripts-python/audit-verify.py) (`ALLOWED_BINS`, `CWE-78` safe) validando lockfile, `ast-grep`, `dependency-cruiser`, `knip`, typecheck/testes (TS, Python, Go, PHP), nomenclatura semântica, `scan-clean-code.mjs --enforce-zero-rules` ($\text{CRAP}(m) < 10$), **Alarme de Porta Nova (`<!-- aegis-surface-hash -->`)** e **Vacina Permanente (`Threat-to-Vaccine`)** em [THREAT_MODEL.template.md](../templates/workspace/kb/THREAT_MODEL.template.md).
 
 ---
 
@@ -109,14 +109,15 @@ sequenceDiagram
 
 ---
 
-## 🛡️ Slide 5: Segurança Contínua Shift-Left — Living Threat Model (`THREAT_MODEL.md`) vs. Campanha `mantis-meta-agent`
+## 🛡️ Slide 5: Segurança Contínua Shift-Left — Auto-Imunização Mantis (`Alarme de Porta Nova` + `Vacina Permanente`)
 
-1. **Modelo de Ameaças Vivo em Cada Issue (`< 20ms` — Regra 1.8):**
-   - **Detecção Preventiva no Ciclo 1 (`blast-radius`):** Identifica automaticamente quando arquivos de superfície de ataque são tocados (`securitySurfaceTouched: true`), injetando `relatedDocs: ["workspace/kb/THREAT_MODEL.md"]` e recomendando `mantis-advise`.
-   - **Trava Anti-Drift Criptográfica no Ciclo 2 (`<!-- aegis-surface-hash -->`):** Se uma nova rota ou serviço for adicionado sem atualizar a tabela de controles `| TM-* |` em `workspace/kb/THREAT_MODEL.md`, a esteira determinística bloqueia a entrega.
-   - **Pré-Injeção no 2º Goldfish e Fim do *Rubber-Stamping*:** `review.mjs` injeta as linhas `| TM-* |` diretamente em `scratch/review_prompt.md`, e o fechamento exige citação nominal dos IDs reais (`[Mantis-Advise]: ✔ THREAT_MODEL.md Consultado (TM-XX: CWE-YY) | ✔ Padrões Defensivos Aplicados`).
-2. **Arquitetura `Mantis Hub-Skill` (`consolidateMantisHubSkill`):**
-   - Mantém apenas **2 entrypoints** na raiz de `.agents/skills/` (`mantis-advise` para proteção contínua por Issue e `mantis-meta-agent` para campanhas completas de 15 estágios em marcos de arquitetura, com os 17 submódulos organizados em `.agents/skills/mantis-meta-agent/references/`).
+1. **Mantis Nativo vs. Camada Aegis (*Ciclo Fechado em `< 20ms`*):**
+   - **Mantis Nativo (`mantis-threat-model` via `mantis-meta-agent`):** gera sob demanda a KB e o modelo de ameaças a partir da arquitetura do repositório.
+   - **Alarme de Porta Nova (`<!-- aegis-surface-hash -->` + `--sync-threat`):** ao criar nova rota/auth/storage/IA (Node, Python, Go ou PHP), `blast-radius` aciona `mantis-advise` e `audit-verify.{mjs,py}` bloqueia fisicamente a entrega se o hash não estiver sincronizado.
+   - **Vacina Permanente (`Threat-to-Vaccine` por `TM-*`):** toda nova ameaça identificada no dia a dia exige vínculo físico na coluna *Vacina Automática* com uma regra `rules/*.yml` (`ast-grep`) ou teste real em `tests/**` — fim do "post-it" passivo.
+   - **Pré-Injeção no 2º Goldfish (`review.{mjs,py}`):** injeta as linhas `| TM-* |` + vacinas em `scratch/review_prompt.md`, somado ao hardening pós-Mantis Pass 1 (`verifiedBlobs`, `ALLOWED_BINS`, `pinnedCommit` SHA-40).
+2. **Arquitetura `60 Agent Skills em 11 Hubs Idempotentes` (incluindo `Hallmark v2.0`):**
+   - Consolida as 60 skills em 11 hubs limpos (`using-agent-skills`, `web-quality-audit`, `mantis-meta-agent` + `mantis-advise`, `archify`, `modern-web-guidance`, `chrome-extensions`, `hallmark` e 4 soberanas), com suporte Dual-Runtime (`Node.js >= 20` OU `Python >= 3.10`) e `--upgrade`.
 
 ---
 

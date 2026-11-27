@@ -640,7 +640,7 @@ html[data-mode="paper"] {
   height: 100%;
   background: var(--color-cool);
   transform-origin: left center;
-  transform: scaleX(0.037);
+  transform: scaleX(0.0476);
   transition: transform var(--dur-short) var(--ease-out);
 }
 

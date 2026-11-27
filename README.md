@@ -24,8 +24,15 @@ Para impedir o truncamento silencioso de regras (como o limite físico de `24.00
    - **`docs/PRD.md`**: Constituição do produto, modelo de negócio, jornadas críticas (`RF-01..N`), SLAs e privacidade (LGPD/GDPR).
    - **`docs/ARCHITECTURE.md`**: Decisões técnicas imutáveis da stack detectada, fronteiras de módulos, separação de estado, telemetria nos 3 níveis (`invoice_total`, `production`, `failed_and_retries`, `dev_and_test`) e diagramas vivos sincronizados (`archify`).
    - **`docs/DIRETRIZES_DOMINIO.md`**: Invariantes especialistas do domínio de negócio e glossário oficial da **Linguagem Ubíqua (DDD — Regra 1.19)**.
-3. **Modelo de Ameaças Vivo Shift-Left (`workspace/kb/THREAT_MODEL.md`):**
-   - Bootstrap automático com controles `TM-*` e hash criptográfico `<!-- aegis-surface-hash: ... -->`, exigindo citação nominal dos `TM-IDs` no selo `[Mantis-Advise]` (`Regra 1.8`).
+3. **Modelo de Ameaças Vivo Shift-Left & Auto-Imunização Mantis (`workspace/kb/THREAT_MODEL.md`):**
+   - **Alarme de Porta Nova (`<!-- aegis-surface-hash -->` em `< 20ms`):** se a IA abrir uma entrada nova no sistema (rota de API, webhook, login, storage, pipeline de IA em Node, Python, Go ou PHP) sem revisar `workspace/kb/THREAT_MODEL.md` e sincronizar via `audit-verify --sync-threat`, a esteira bloqueia fisicamente a entrega.
+   - **Vacina Permanente (`Threat-to-Vaccine` por `TM-*`):** elimina o "post-it passivo" — toda ameaça nova descoberta no dia a dia (`mantis-advise` ou Goldfish) é obrigada a apontar na tabela `| TM-* |` para uma **vacina executável real no disco** (regra sintática `rules/*.yml` do `ast-grep`, teste automatizado em `tests/**` com asserção real ou guardrail em `scripts/*`), impedindo que um erro descoberto 1 vez volte em outra tela.
+
+   | Momento | Quem Atua | O Que Faz em `workspace/kb/THREAT_MODEL.md` |
+   | :--- | :--- | :--- |
+   | **1. Bootstrap** | `init-harness.{mjs,py}` | Cria o baseline inicial a partir de `THREAT_MODEL.template.md` (`TM-CORE-01..05` com `builtin:*`, fronteiras `TB-*` e atores `TA-*`). |
+   | **2. Mantis Nativo** | `mantis-threat-model` (via `mantis-meta-agent`) | Comportamento padrão do `google/mantis` sob demanda: a IA (*Security Architect*) lê a KB (`architecture.md` e `entities/*.md`) e gera/atualiza as ameaças específicas do projeto. |
+   | **3. Camada Aegis (*Shift-Left*)** | `blast-radius` + `mantis-advise` + `audit-verify` + `review` | Forçada pelo Aegis no dia a dia: detecta `securitySurfaceTouched`, bloqueia *Porta Nova* (`aegis-surface-hash`), exige *Vacina Permanente* física em todo novo `TM-*` e pré-injeta os controles no 2º Goldfish. |
 
 ---
 
@@ -77,36 +84,60 @@ O `aegis-harness` é **100% agnóstico de provedor/modelo** (Gemini, Claude, GPT
 
 ---
 
-## ✨ 3. Catálogo de 55 Agent Skills & Motores Determinísticos Políglotas
+## ✨ 3. Catálogo de 60 Agent Skills em 11 Hubs & Motores Determinísticos Políglotas
 
-1. **55 Agent Skills (Upstream GitHub + Fallback Offline):**
-   - **25 Skills de Engenharia (`addyosmani/agent-skills`):** `using-agent-skills`, `interview-me` (`/grill-me`), `doubt-driven-development`, `idea-refine`, `constraint-driven-development`, `source-driven-development`, `spec-driven-development`, `planning-and-task-breakdown`, `incremental-implementation`, `test-driven-development`, `code-review-and-quality`, `security-and-hardening`, etc.
-   - **6 Skills de Qualidade Web (`addyosmani/web-quality-skills`):** `accessibility`, `core-web-vitals`, `performance`, `seo`, `best-practices`, `web-quality-audit`.
-   - **1 Skill de Arquitetura Interativa (`tt-a1i/archify`):** `archify` (diagramas interativos HTML/SVG e grafo JSON tipado verificados contra o código-fonte).
-   - **19 Skills de Segurança Defensiva (`google/mantis`):** `mantis-advise`, `mantis-threat-model`, `mantis-meta-agent` e todo o pipeline de 15 estágios.
-   - **4 Skills Soberanas do Aegis (`skills/sovereign/`):**
-     - `egm-goldfish-review`: Protocolo completo de Duplo Portão do Padrão EGM com Protocolo Semáforo (`RequestFeedback: false -> true`).
-     - `dag-slice-orchestrator`: Orquestração Reativa por Ondas DAG com `Single-Execution Gate Protocol` e Hard Sandbox de Whitelist.
-     - `clean-code-audit`: 22 regras universais + scanner AST determinístico + índice $\text{CRAP}(m) < 10$.
-     - `mcp-ecosystem-guide`: Orquestração de `sequential-thinking`, `repomix`, `chrome-devtools-mcp` e busca externa.
-2. **Motores Determinísticos Multi-OS (`templates/scripts/` e `templates/scripts-python/`):**
-   - `aegis-hook-guard.mjs`: Fiscal `PreToolUse` (`hooks.json`) + validador de orçamento `< 22.000 bytes` (`--check-rules`) + carimbo `.git/aegis-gate-stamp.json` (`--stamp-verify` / `--stamp-review`).
-   - `review.mjs` / `review.ps1` e `audit-repo.mjs` / `audit-repo.ps1`.
-   - `plan-collision.mjs` / `plan-collision.py` (`register`, `release`, `snapshot-slice`, `verify-slice --revert-unauthorized`).
-   - `blast-radius.mjs` / `blast-radius.py` (`goldfishRequired: true`, `securitySurfaceTouched`, `ceremonyTier`).
-   - `audit-verify.mjs` / `audit-verify.py` e `check-test-naming-governance.mjs` / `.py`.
+1. **60 Agent Skills em 11 Hubs Idempotentes (Upstream GitHub com `pinnedCommit` SHA-40 + Fallback Offline):**
+   - **26 Skills de Engenharia (`addyosmani/agent-skills` → Hub `using-agent-skills`):** `interview-me` (`/grill-me`), `doubt-driven-development`, `idea-refine`, `spec-driven-development`, `test-driven-development`, `code-review-and-quality`, `accessibility-engineering`, `security-and-hardening`, etc.
+   - **6 Skills de Qualidade Web (`addyosmani/web-quality-skills` → Hub `web-quality-audit`):** `accessibility`, `core-web-vitals`, `performance`, `seo`, `best-practices`.
+   - **2 Skills Modern Web (`GoogleChrome/modern-web-guidance`):** `modern-web-guidance` e `chrome-extensions`.
+   - **2 Skills de Arquitetura Viva (`tt-a1i/archify` v3.3 → Hub `archify`):** `archify` e `archify-pr`.
+   - **19 Skills de Segurança Defensiva (`google/mantis` → Hubs `mantis-meta-agent` + `mantis-advise`):** pipeline completo de 15 estágios + consultoria Shift-Left.
+   - **1 Skill de Design Engineering (`nutlope/hallmark` v2.0):** `hallmark`.
+   - **4 Skills Soberanas do Aegis (`skills/sovereign/`):** `egm-goldfish-review`, `dag-slice-orchestrator`, `clean-code-audit` (22 regras + `CRAP < 10`) e `mcp-ecosystem-guide`.
+2. **Motores Determinísticos Dual-Runtime (`Node.js >= 20` OU `Python >= 3.10` em `templates/scripts/` e `templates/scripts-python/`):**
+   - `aegis-hook-guard.{mjs,py}`: Fiscal `PreToolUse` Multi-IDE (Antigravity, Claude Code, Cursor, OpenCode) + bloqueio físico de BDD Gherkin (`Dado/Quando/Então`) + `verifiedBlobs` CRLF-safe + orçamento `< 22.000 bytes`.
+   - `audit-verify.{mjs,py}`: Esteira sem shell (`ALLOWED_BINS`, `CWE-78` safe) + **Auto-Imunização Mantis** (`verifyThreatSurfaceAndVaccines` + `--sync-threat`).
+   - `review.{mjs,py,ps1}`, `audit-repo.{mjs,ps1}`, `plan-collision.{mjs,py}`, `blast-radius.{mjs,py}` e `check-test-naming-governance.{mjs,py}`.
 
 ---
 
-## 🚀 4. Como Instalar em Qualquer Projeto e Hospedeiro Agêntico
+## 🚀 4. Como Instalar do Zero em uma Máquina Nova e Atualizar Projetos
 
+### Pré-requisitos
+- **Node.js >= 20** **OU** **Python >= 3.10** (basta apenas um dos runtimes) + **Git**.
+- *(Opcional)* **GitHub CLI (`gh`)** para puxar cláusulas BDD direto de GitHub Issues no `review`.
+
+### Opção Rápida — Sem clonar nada (via `npx` direto do GitHub)
 ```bash
-# Auto-detecção do agente hospedeiro (Antigravity, OpenCode, Claude Code, Codex, Kiro, Cursor, etc.):
-node ~/.gemini/config/skills/aegis-harness/bin/init-harness.mjs --target /caminho/do/seu/projeto
+# Dentro da pasta do seu projeto (rode `git init` antes se for projeto zerado):
+npx github:SEU-USUARIO/aegis-harness --target .
 
-# Forçar modo específico de hospedeiro (--agent antigravity | opencode | claude | kiro | cursor | codex | all) e modo 100% offline:
-node ~/.gemini/config/skills/aegis-harness/bin/init-harness.mjs --target /caminho/do/seu/projeto --agent opencode --offline
+# Para atualizar apenas o motor em um projeto que já usa o Aegis (sem tocar nos seus docs):
+npx github:SEU-USUARIO/aegis-harness --target . --upgrade
 ```
+
+### Opção Local — Clonando 1 única vez na máquina
+```bash
+# Passo 1 — Clonar o aegis-harness 1 vez (ou em ~/.gemini/config/skills/aegis-harness para skill global no Antigravity):
+git clone https://github.com/SEU-USUARIO/aegis-harness.git ~/aegis-harness
+
+# Passo 2 — Criar/entrar no projeto-alvo e inicializar o Git (ativa .git/hooks/pre-commit):
+mkdir meu-projeto && cd meu-projeto && git init
+
+# Passo 3 — Instalar apontando --target . (funciona com Node OU Python):
+node ~/aegis-harness/bin/init-harness.mjs --target .
+# ou em máquinas só com Python:
+python ~/aegis-harness/bin/init-harness.py --target . --runtime python
+```
+> **Nota para o time:** quem clonar um **projeto cliente** onde o Aegis já foi instalado recebe `AGENTS.md`, `.agents/`, hooks e `scripts/` prontos, sem precisar clonar o `aegis-harness` na própria máquina.
+
+### Diferença entre Padrão, `--upgrade` e `--force`
+
+| Modo | O Que Atualiza | O Que Preserva Intacto |
+| :--- | :--- | :--- |
+| **Sem flag (padrão)** | Instala apenas arquivos ausentes. | Tudo que já existe no projeto. |
+| **`--upgrade` *(recomendado)*** | Atualiza o **motor** (`scripts/`, `.agents/rules/`, `.agents/skills/`, hooks, pontes de IDE e `AGENTS.md`). | `docs/PRD.md`, `docs/ARCHITECTURE.md`, `docs/DIRETRIZES_DOMINIO.md`, `workspace/kb/THREAT_MODEL.md` e `harness.config.json`. |
+| **`--force`** | Sobrescreve **100% dos arquivos** (reinstalação completa). | Nada (use apenas com `git status` limpo). |
 
 ---
 
@@ -114,7 +145,7 @@ node ~/.gemini/config/skills/aegis-harness/bin/init-harness.mjs --target /caminh
 
 Qualquer pessoa que baixar o repositório pode comprovar na prática o funcionamento dos guardrails anti-drift:
 
-1. **Simulação Determinística de Guardrails (0 custo de API, ~6 cenários adversariais incluindo Spec Drift e Scope Drift):**
+1. **Simulação Determinística de Guardrails (0 custo de API, 7 cenários adversariais incluindo Spec/Blob Drift e Auto-Imunização Mantis):**
    ```bash
    node scripts/simulate-efficacy.mjs
    ```

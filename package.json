@@ -1,0 +1,16 @@
+{
+  "name": "aegis-harness",
+  "version": "2.1.0",
+  "description": "Adversarial Engineering Governance & Intelligent Skills — Polyglot AI Engineering Harness",
+  "type": "module",
+  "bin": {
+    "aegis-harness": "./bin/init-harness.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "test": "node --test tests/governance/*.test.mjs",
+    "simulate": "node scripts/simulate-efficacy.mjs"
+  }
+}

@@ -64,7 +64,7 @@ const GOVERNANCE_AXIS_RULES = [
 const GOVERNANCE_SURFACE_REGEX = /^(?:harness\.config\.json|AGENTS\.md|CLAUDE\.md|\.github\/workflows\/.*|\.agents\/hooks\.json|\.claude\/settings\.json|\.cursor\/hooks\.json|scripts\/.*)$/i;
 
 const DEFAULT_SECURITY_SURFACE_REGEX =
-  /(?:^|\/)(?:api|routes|webhooks?|auth|oidc|security|storage|ai|prompts|workers?)(?:\/|$)|(?:^|\/|[._-])(?:auth|oidc|security|webhook|prompt-shield|sanitize|jwt|oauth|rbac)(?:[._-]|\/|$)|(?:^|\/)(?:main\.py|schemas\.py|firestore\.rules|storage\.rules)$/i;
+  /(?:^|\/)(?:api|routes|routers|endpoints|handlers|webhooks?|auth|oidc|security|storage|ai|prompts|workers?|cmd\/api|internal\/auth|app\/Http\/Controllers)(?:\/|$)|(?:^|\/|[._-])(?:auth|oidc|security|webhook|prompt-shield|sanitize|jwt|oauth|rbac)(?:[._-]|\/|$)|(?:^|\/)(?:main\.py|schemas\.py|firestore\.rules|storage\.rules)$/i;
 
 const WEB_FILE_REGEX = /\.(?:tsx|jsx|css|scss|html|vue|svelte)$/i;
 

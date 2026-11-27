@@ -24,7 +24,7 @@ _GOVERNANCE_SURFACE_RE = re.compile(
     re.IGNORECASE,
 )
 _DEFAULT_SECURITY_SURFACE_RE = re.compile(
-    r"(?:^|/)(?:api|routes|webhooks?|auth|oidc|security|storage|ai|prompts|workers?)(?:/|$)|"
+    r"(?:^|/)(?:api|routes|routers|endpoints|handlers|webhooks?|auth|oidc|security|storage|ai|prompts|workers?|cmd/api|internal/auth|app/Http/Controllers)(?:/|$)|"
     r"(?:^|/|[._-])(?:auth|oidc|security|webhook|jwt|oauth|rbac|sanitize)(?:[._-]|/|$)|"
     r"(?:^|/)(?:main\.py|schemas\.py|firestore\.rules|storage\.rules)$",
     re.IGNORECASE,

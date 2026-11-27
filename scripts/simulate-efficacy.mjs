@@ -22,6 +22,7 @@ import {
   recordGateStamp,
 } from '../templates/scripts/aegis-hook-guard.mjs';
 import { consolidateMantisHubSkill } from '../bin/init-harness.mjs';
+import { verifyThreatSurfaceAndVaccines } from '../templates/scripts/audit-verify.mjs';
 
 function createSandboxGitRepo(initialFiles) {
   const sandboxRepo = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-eval-'));
@@ -197,6 +198,25 @@ function scenarioMantisHubConsolidation() {
   }
 }
 
+function scenarioThreatSurfaceAndVaccine() {
+  const sandboxRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-eval-tm-'));
+  try {
+    fs.mkdirSync(path.join(sandboxRoot, 'src', 'api', 'orders'), { recursive: true });
+    fs.writeFileSync(path.join(sandboxRoot, 'src', 'api', 'orders', 'route.ts'), 'export const get = () => 1;\n', 'utf8');
+    const kbDir = path.join(sandboxRoot, 'workspace', 'kb');
+    fs.mkdirSync(kbDir, { recursive: true });
+    const tmPath = path.join(kbDir, 'THREAT_MODEL.md');
+    fs.copyFileSync(path.join(process.cwd(), 'templates', 'workspace', 'kb', 'THREAT_MODEL.template.md'), tmPath);
+    const blockedDoor = verifyThreatSurfaceAndVaccines(sandboxRoot);
+    fs.appendFileSync(tmPath, '\n| TM-ORD-01 | CWE-639 | Alto | Checar dono | `builtin:ast-grep` |\n', 'utf8');
+    const blockedNoVaccine = verifyThreatSurfaceAndVaccines(sandboxRoot);
+    const ok = !blockedDoor.ok && !blockedNoVaccine.ok;
+    return { ok, detail: 'Bloqueou rota nova sem --sync-threat e bloqueou TM-ORD-01 sem vacina física real.' };
+  } finally {
+    fs.rmSync(sandboxRoot, { recursive: true, force: true });
+  }
+}
+
 function runEfficacyScorecard() {
   const startedAt = Date.now();
   const scenarios = [
@@ -206,6 +226,7 @@ function runEfficacyScorecard() {
     ['4. Bloqueio Multi-IDE de `git commit -a` e `--no-verify` (F-06)', scenarioSurgicalCommitFlags],
     ['5. Proteção Contra Context Bloat (> 22 KB nas Rules)', scenarioContextBudgetGuard],
     ['6. Consolidação Hub-Skill Idempotente (0 Perdas, Menos Ruído)', scenarioMantisHubConsolidation],
+    ['7. Auto-Imunização Mantis — Alarme de Porta Nova & Vacina Permanente', scenarioThreatSurfaceAndVaccine],
   ];
   const results = scenarios.map(([label, fn]) => runScenario(String(label), /** @type {any} */ (fn)));
   const passed = results.filter((r) => r.ok).length;

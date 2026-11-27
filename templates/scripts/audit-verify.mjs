@@ -1,16 +1,28 @@
 #!/usr/bin/env node
 // @ts-check
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import {
   checkRuleFilesBudget,
   checkSkillsFrontmatterBudget,
   diagnoseParallelIssueBlocker,
   recordGateStamp,
 } from './aegis-hook-guard.mjs';
+import { isSecuritySurfaceFile } from './blast-radius.mjs';
 
 const TIMEOUT_MS = 120000;
+const SURFACE_HASH_LEN = 16;
+const MIN_VACCINE_BYTES = 10;
+const SURFACE_IGNORED_DIRS = new Set([
+  'node_modules', '.git', 'dist', 'build', '.next', 'coverage', 'scratch', 'workspace', '.agents', '.agent', '.claude', '.gemini', '__pycache__', '.venv', 'vendor',
+]);
+const CORE_TM_IDS = new Set(['TM-CORE-01', 'TM-CORE-02', 'TM-CORE-03', 'TM-CORE-04', 'TM-CORE-05']);
+const SURFACE_HASH_RE = /<!--\s*aegis-surface-hash:\s*([a-z0-9_-]+)\s*-->/i;
+const ALLOWED_VACCINE_PREFIX_RE = /^(?:rules|tests|scripts)\//;
+const VACCINE_ASSERT_RE = /\b(?:assert|expect|rule:|pattern:)/i;
 const ALLOWED_BINS = new Set(['node', 'npm', 'npx', 'pnpm', 'yarn', 'python', 'python3', 'pytest', 'uv', 'ruff', 'mypy', 'php', 'composer', 'phpunit', 'pest', 'phpstan', 'vendor/bin/phpunit', 'vendor/bin/pest', 'vendor/bin/phpstan', 'go', 'cargo', 'mvn', 'gradle', 'dotnet']);
 const METACHARS = /([;|&><$`'"\r\n])/;
 const EVAL_FLAGS = new Set(['-e', '--eval', '-c', '-r']);
@@ -82,23 +94,128 @@ function processGates(gates, currentIssueId) {
   }
 }
 
+function collectSecuritySurfaceFiles(rootDir, currentDir = rootDir, found = []) {
+  if (!fs.existsSync(currentDir)) return found;
+  for (const entry of fs.readdirSync(currentDir, { withFileTypes: true })) {
+    if (entry.isSymbolicLink() || SURFACE_IGNORED_DIRS.has(entry.name)) continue;
+    const absPath = path.join(currentDir, entry.name);
+    if (entry.isDirectory()) {
+      collectSecuritySurfaceFiles(rootDir, absPath, found);
+    } else if (entry.isFile()) {
+      const relPosix = path.relative(rootDir, absPath).replace(/\\/g, '/');
+      if (isSecuritySurfaceFile(relPosix, rootDir)) found.push(relPosix);
+    }
+  }
+  return found;
+}
+
+function computeSurfaceHash(surfaceFiles) {
+  const payload = surfaceFiles.length > 0 ? surfaceFiles.join('\n') : 'empty-surface';
+  return crypto.createHash('sha256').update(payload, 'utf8').digest('hex').slice(0, SURFACE_HASH_LEN);
+}
+
+function validateVaccineArtifact(repoRoot, tmId, rawCell) {
+  const token = rawCell.replace(/`/g, '').trim();
+  if (!token) return `${tmId}: coluna Vacina Automática vazia (esperado arquivo em rules/, tests/ ou scripts/).`;
+  if (token.startsWith('builtin:')) {
+    return CORE_TM_IDS.has(tmId) ? null : `${tmId}: builtin:* permitido apenas para TM-CORE-01..05 (recebido '${token}').`;
+  }
+  const relNorm = token.replace(/\\/g, '/');
+  if (relNorm.includes('..') || path.isAbsolute(relNorm) || !ALLOWED_VACCINE_PREFIX_RE.test(relNorm)) {
+    return `${tmId}: caminho de vacina inválido '${token}' (esperado relativo em rules/, tests/ ou scripts/).`;
+  }
+  const absTarget = path.resolve(repoRoot, relNorm);
+  const absRoot = path.resolve(repoRoot);
+  if (!absTarget.startsWith(`${absRoot}${path.sep}`) || !fs.existsSync(absTarget) || !fs.statSync(absTarget).isFile()) {
+    return `${tmId}: arquivo de vacina ausente '${relNorm}'.`;
+  }
+  const stripped = fs.readFileSync(absTarget, 'utf8').replace(/^\s*(?:#|\/\/).*$/gm, '').trim();
+  if (stripped.length < MIN_VACCINE_BYTES || !VACCINE_ASSERT_RE.test(stripped)) {
+    return `${tmId}: vacina '${relNorm}' vazia ou sem regra/asserção (esperado rule:/pattern: ou assert/expect).`;
+  }
+  return null;
+}
+
+function validateThreatModelVaccines(repoRoot, tmContent) {
+  const errors = [];
+  for (const line of tmContent.split(/\r?\n/)) {
+    if (!line.trim().startsWith('| TM-')) continue;
+    const cols = line.split('|').map((c) => c.trim()).filter(Boolean);
+    const tmId = cols[0] ?? '';
+    const vaccineCell = cols[4] ?? '';
+    const err = validateVaccineArtifact(repoRoot, tmId, vaccineCell);
+    if (err) errors.push(err);
+  }
+  return errors;
+}
+
+/**
+ * Valida Alarme de Porta Nova (aegis-surface-hash) e Vacina Permanente (TM-* -> regra/teste).
+ * @param {string} repoRoot
+ * @param {{ sync?: boolean }} [options]
+ */
+export function verifyThreatSurfaceAndVaccines(repoRoot, options = {}) {
+  const tmPath = path.join(repoRoot, 'workspace', 'kb', 'THREAT_MODEL.md');
+  if (!fs.existsSync(tmPath)) return { ok: true, skipped: true, surfaceFiles: [], errors: [] };
+  const tmContent = fs.readFileSync(tmPath, 'utf8');
+  const surfaceFiles = collectSecuritySurfaceFiles(repoRoot).sort();
+  const expectedHash = computeSurfaceHash(surfaceFiles);
+  const vaccineErrors = validateThreatModelVaccines(repoRoot, tmContent);
+  if (vaccineErrors.length > 0) return { ok: false, synced: false, surfaceFiles, expectedHash, errors: vaccineErrors };
+
+  const hashMatch = SURFACE_HASH_RE.exec(tmContent);
+  const recordedHash = (hashMatch?.[1] ?? '').toLowerCase();
+  if (options.sync) {
+    const updated = hashMatch
+      ? tmContent.replace(SURFACE_HASH_RE, `<!-- aegis-surface-hash: ${expectedHash} -->`)
+      : `<!-- aegis-surface-hash: ${expectedHash} -->\n${tmContent}`;
+    fs.writeFileSync(tmPath, updated, 'utf8');
+    return { ok: true, synced: true, surfaceFiles, expectedHash, errors: [] };
+  }
+  const bootstrapValid = recordedHash === 'bootstrap' && surfaceFiles.length === 0;
+  if (!bootstrapValid && recordedHash !== expectedHash) {
+    return {
+      ok: false,
+      synced: false,
+      surfaceFiles,
+      expectedHash,
+      errors: [`Alarme de Porta Nova: aegis-surface-hash='${recordedHash.length > 0 ? recordedHash : 'ausente'}' != '${expectedHash}'. Revise THREAT_MODEL.md (mantis-advise) e rode --sync-threat.`],
+    };
+  }
+  return { ok: true, synced: false, surfaceFiles, expectedHash, errors: [] };
+}
+
+function runThreatOnlyCli(repoRoot, syncThreat) {
+  const threatRes = verifyThreatSurfaceAndVaccines(repoRoot, { sync: syncThreat });
+  const stream = threatRes.ok ? process.stdout : process.stderr;
+  stream.write(`${JSON.stringify({ event: threatRes.ok ? 'threat_surface_ok' : 'threat_surface_failed', ...threatRes })}\n`);
+  if (!threatRes.ok) process.exit(1);
+}
+
 function main() {
-  const configPath = path.resolve(process.cwd(), 'harness.config.json');
+  const syncThreat = process.argv.includes('--sync-threat');
+  const rootIdx = process.argv.indexOf('--root');
+  const repoRoot = rootIdx >= 0 && process.argv[rootIdx + 1] ? path.resolve(process.argv[rootIdx + 1]) : process.cwd();
+  if (syncThreat || process.argv.includes('--check-threat')) return runThreatOnlyCli(repoRoot, syncThreat);
+
+  const configPath = path.resolve(repoRoot, 'harness.config.json');
   if (!fs.existsSync(configPath)) process.exit(1);
   const config = JSON.parse(fs.readFileSync(configPath, 'utf-8'));
   const gates = Array.isArray(config.gates) ? config.gates : [];
   if (gates.length === 0) process.exit(1);
 
   const issueArgIdx = process.argv.indexOf('--issue');
-  const currentIssueId = issueArgIdx >= 0 ? String(process.argv[issueArgIdx + 1] ?? '') : '';
-
-  processGates(gates, currentIssueId);
-
-  const budgetRes = checkRuleFilesBudget(process.cwd());
-  if (!budgetRes.ok) process.exit(1);
-  const skillsRes = checkSkillsFrontmatterBudget(process.cwd());
-  if (skillsRes.warn === true) process.stderr.write('[WARN] Limite de skills excedido\n');
-  recordGateStamp(process.cwd(), 'auditVerifyPassedAt');
+  processGates(gates, issueArgIdx >= 0 ? String(process.argv[issueArgIdx + 1] ?? '') : '');
+  if (!checkRuleFilesBudget(repoRoot).ok) process.exit(1);
+  const threatRes = verifyThreatSurfaceAndVaccines(repoRoot);
+  if (!threatRes.ok) {
+    process.stderr.write(`${JSON.stringify({ event: 'threat_surface_failed', ...threatRes })}\n`);
+    process.exit(1);
+  }
+  if (checkSkillsFrontmatterBudget(repoRoot).warn === true) process.stderr.write('[WARN] Limite de skills excedido\n');
+  recordGateStamp(repoRoot, 'auditVerifyPassedAt');
 }
 
-main();
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main();
+}

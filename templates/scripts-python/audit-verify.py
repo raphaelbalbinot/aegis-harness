@@ -2,6 +2,7 @@
 """templates/scripts-python/audit-verify.py — Motor Políglota Sem Shell (100% Python Stdlib)."""
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -13,6 +14,16 @@ from pathlib import Path
 from typing import Any
 
 GATE_TIMEOUT_SECONDS = 120
+SURFACE_HASH_LEN = 16
+MIN_VACCINE_BYTES = 10
+SURFACE_IGNORED_DIRS = {
+    "node_modules", ".git", "dist", "build", ".next", "coverage", "scratch",
+    "workspace", ".agents", ".agent", ".claude", ".gemini", "__pycache__", ".venv", "vendor",
+}
+CORE_TM_IDS = {"TM-CORE-01", "TM-CORE-02", "TM-CORE-03", "TM-CORE-04", "TM-CORE-05"}
+SURFACE_HASH_RE = re.compile(r"<!--\s*aegis-surface-hash:\s*([a-z0-9_-]+)\s*-->", re.IGNORECASE)
+ALLOWED_VACCINE_PREFIX_RE = re.compile(r"^(?:rules|tests|scripts)/")
+VACCINE_ASSERT_RE = re.compile(r"\b(?:assert|expect|rule:|pattern:)", re.IGNORECASE)
 ALLOWED_BINS = {
     "node", "npm", "npx", "pnpm", "yarn", "python", "python3", "pytest",
     "uv", "ruff", "mypy", "php", "composer", "phpunit", "pest", "phpstan",
@@ -68,6 +79,69 @@ def _read_gates_from_config(config_path: Path) -> list[dict[str, Any]]:
     return gates
 
 
+def _collect_security_surface_files(repo_root: Path) -> list[str]:
+    is_surface = runpy.run_path(str(Path(__file__).with_name("blast-radius.py")))["_is_security_surface"]
+    found: list[str] = []
+    for root, dirs, files in os.walk(repo_root):
+        dirs[:] = [d for d in dirs if d not in SURFACE_IGNORED_DIRS and not (Path(root) / d).is_symlink()]
+        candidates = [Path(root) / f for f in files if not (Path(root) / f).is_symlink()]
+        found.extend(p.relative_to(repo_root).as_posix() for p in candidates if is_surface(p.relative_to(repo_root).as_posix(), repo_root))
+    return sorted(found)
+
+
+def _collect_vaccine_errors(repo_root: Path, tm_content: str) -> list[str]:
+    errors: list[str] = []
+    for line in tm_content.splitlines():
+        if not line.strip().startswith("| TM-"):
+            continue
+        cols = [c.strip() for c in line.split("|") if c.strip()]
+        err = _validate_vaccine_artifact(repo_root, cols[0] if cols else "", cols[4] if len(cols) > 4 else "")
+        if err:
+            errors.append(err)
+    return errors
+
+
+def _validate_vaccine_artifact(repo_root: Path, tm_id: str, raw_cell: str) -> str | None:
+    token = raw_cell.replace("`", "").strip()
+    if not token:
+        return f"{tm_id}: coluna Vacina Automática vazia."
+    if token.startswith("builtin:"):
+        return None if tm_id in CORE_TM_IDS else f"{tm_id}: builtin:* permitido apenas para TM-CORE-01..05."
+    rel_norm = token.replace("\\", "/")
+    if ".." in rel_norm or Path(rel_norm).is_absolute() or not ALLOWED_VACCINE_PREFIX_RE.match(rel_norm):
+        return f"{tm_id}: caminho de vacina inválido '{token}'."
+    abs_target = (repo_root / rel_norm).resolve()
+    abs_root = repo_root.resolve()
+    if not str(abs_target).startswith(f"{abs_root}{os.sep}") or not abs_target.is_file():
+        return f"{tm_id}: arquivo de vacina ausente '{rel_norm}'."
+    stripped = re.sub(r"^\s*(?:#|//).*$", "", abs_target.read_text(encoding="utf-8"), flags=re.MULTILINE).strip()
+    if len(stripped) < MIN_VACCINE_BYTES or not VACCINE_ASSERT_RE.search(stripped):
+        return f"{tm_id}: vacina '{rel_norm}' vazia ou sem regra/asserção."
+    return None
+
+
+def verify_threat_surface_and_vaccines(repo_root: Path, sync: bool = False) -> dict[str, Any]:
+    tm_path = repo_root / "workspace" / "kb" / "THREAT_MODEL.md"
+    if not tm_path.is_file():
+        return {"ok": True, "skipped": True, "surfaceFiles": [], "errors": []}
+    tm_content = tm_path.read_text(encoding="utf-8")
+    surface_files = _collect_security_surface_files(repo_root)
+    payload = "\n".join(surface_files) if surface_files else "empty-surface"
+    expected_hash = hashlib.sha256(payload.encode("utf-8")).hexdigest()[:SURFACE_HASH_LEN]
+    vaccine_errors = _collect_vaccine_errors(repo_root, tm_content)
+    if vaccine_errors:
+        return {"ok": False, "synced": False, "surfaceFiles": surface_files, "expectedHash": expected_hash, "errors": vaccine_errors}
+    match = SURFACE_HASH_RE.search(tm_content)
+    recorded = match.group(1).lower() if match else ""
+    if sync:
+        updated = SURFACE_HASH_RE.sub(f"<!-- aegis-surface-hash: {expected_hash} -->", tm_content, count=1) if match else f"<!-- aegis-surface-hash: {expected_hash} -->\n{tm_content}"
+        tm_path.write_text(updated, encoding="utf-8")
+        return {"ok": True, "synced": True, "surfaceFiles": surface_files, "expectedHash": expected_hash, "errors": []}
+    if not (recorded == "bootstrap" and not surface_files) and recorded != expected_hash:
+        return {"ok": False, "synced": False, "surfaceFiles": surface_files, "expectedHash": expected_hash, "errors": [f"Alarme de Porta Nova: hash '{recorded}' != '{expected_hash}'."]}
+    return {"ok": True, "synced": False, "surfaceFiles": surface_files, "expectedHash": expected_hash, "errors": []}
+
+
 def run_audit_verify(repo_root: Path) -> int:
     guard_ns = _load_hook_guard_ns()
     gates = _read_gates_from_config(repo_root / "harness.config.json")
@@ -81,6 +155,10 @@ def run_audit_verify(repo_root: Path) -> int:
     if not budget["ok"]:
         sys.stderr.write(json.dumps({"event": "rules_budget_failed", **budget}) + "\n")
         return 1
+    threat = verify_threat_surface_and_vaccines(repo_root)
+    if not threat["ok"]:
+        sys.stderr.write(json.dumps({"event": "threat_surface_failed", **threat}) + "\n")
+        return 1
     skills_budget = guard_ns["check_skills_frontmatter_budget"](repo_root)
     if skills_budget.get("warn"):
         sys.stderr.write(json.dumps({"event": "skills_budget_warn", **skills_budget}) + "\n")
@@ -92,9 +170,16 @@ def run_audit_verify(repo_root: Path) -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Executa gates determinísticos sem shell (Python Stdlib).")
     parser.add_argument("--root", help="Diretório raiz do repositório.")
+    parser.add_argument("--sync-threat", action="store_true", help="Sincroniza aegis-surface-hash após validar vacinas.")
+    parser.add_argument("--check-threat", action="store_true", help="Valida apenas Alarme de Porta Nova e Vacinas.")
     args = parser.parse_args()
     repo_root = Path(args.root).resolve() if args.root else Path.cwd()
     try:
+        if args.sync_threat or args.check_threat:
+            res = verify_threat_surface_and_vaccines(repo_root, sync=args.sync_threat)
+            stream = sys.stdout if res["ok"] else sys.stderr
+            stream.write(json.dumps({"event": "threat_surface_ok" if res["ok"] else "threat_surface_failed", **res}) + "\n")
+            return 0 if res["ok"] else 1
         return run_audit_verify(repo_root)
     except Exception as err:
         sys.stderr.write(json.dumps({"event": "audit_verify_failed", "error": str(err)}) + "\n")

@@ -27,10 +27,12 @@ Intent: PRODUCTION
 
 ## Controles de Segurança & Mitigações (Mantis Living Threat Model)
 
-| ID | Risco / CWE | Impacto | Controle Mitigador Obrigatório |
-| :--- | :--- | :--- | :--- |
-| TM-CORE-01 | CWE-284 / CWE-306: Controle de Acesso e Autenticação na Borda | Crítico | Autenticação explícita em rotas/webhooks e validação anti-IDOR por tenant. |
-| TM-CORE-02 | CWE-78 / CWE-88: Injeção de Comandos em Subprocessos | Crítico | Uso estrito de execFileSync / subprocess.run com array de argumentos e shell=False. |
-| TM-CORE-03 | CWE-22 / CWE-639: Path Traversal e Isolamento de Storage | Crítico | Canonicalização de caminhos, rejeição de '..' e validação de prefixo por escopo/tenant. |
-| TM-CORE-04 | CWE-74 / CWE-20: Prompt Injection e Validação de Schema na Borda | Alto | Validação de payloads de entrada (Zod/Pydantic) e sanitização de delimitadores XML/prompts. |
-| TM-CORE-05 | CWE-400 / CWE-459: Exaustão de Recursos Serverless e Limpeza de /tmp | Alto | Await estrito antes da resposta HTTP (Anti-Freeze), timeouts explícitos e remoção de /tmp em bloco finally. |
+> **Auto-Imunização Mantis (`Threat-to-Vaccine`):** Controles base `TM-CORE-01..05` usam motores `builtin:*`. Toda **nova ameaça descoberta no dia a dia (`TM-*`)** deve apontar na coluna **Vacina Automática** para um arquivo real em `rules/*.yml` (`ast-grep`), `tests/**` (com asserção real) ou `scripts/*` e sincronizar o hash via `node scripts/audit-verify.mjs --sync-threat`.
+
+| ID | Risco / CWE | Impacto | Controle Mitigador Obrigatório | Vacina Automática (Guardrail / Teste) |
+| :--- | :--- | :--- | :--- | :--- |
+| TM-CORE-01 | CWE-284 / CWE-306: Controle de Acesso e Autenticação na Borda | Crítico | Autenticação explícita em rotas/webhooks e validação anti-IDOR por tenant. | `builtin:aegis-hook-guard` |
+| TM-CORE-02 | CWE-78 / CWE-88: Injeção de Comandos em Subprocessos | Crítico | Uso estrito de execFileSync / subprocess.run com array de argumentos e shell=False. | `builtin:audit-verify` |
+| TM-CORE-03 | CWE-22 / CWE-639: Path Traversal e Isolamento de Storage | Crítico | Canonicalização de caminhos, rejeição de '..' e validação de prefixo por escopo/tenant. | `builtin:aegis-hook-guard` |
+| TM-CORE-04 | CWE-74 / CWE-20: Prompt Injection e Validação de Schema na Borda | Alto | Validação de payloads de entrada (Zod/Pydantic) e sanitização de delimitadores XML/prompts. | `builtin:scan-clean-code` |
+| TM-CORE-05 | CWE-400 / CWE-459: Exaustão de Recursos Serverless e Limpeza de /tmp | Alto | Await estrito antes da resposta HTTP (Anti-Freeze), timeouts explícitos e remoção de /tmp em bloco finally. | `builtin:ast-grep` |
