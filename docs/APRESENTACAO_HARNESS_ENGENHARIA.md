@@ -132,3 +132,9 @@ Graças ao padrão **Hub & Spoke (`AGENTS.md` `< 16 KB` + Seção 0 Universal)**
 | **4. Anthropic Claude Code** | Com `--agent claude`: gera `CLAUDE.md` (`@AGENTS.md`) e lê os módulos da Seção 0. | Despacha `.claude/agents/goldfish-auditor.md` e `.claude/agents/slice-executor.md`. |
 | **5. OpenAI Codex CLI & Web** | Lê `AGENTS.md` nativamente na raiz e segue a Seção 0. | Despacha `codex exec --sandbox read-only` (Goldfish) e `codex exec --full-auto` (Slices). |
 | **6. Cursor, Windsurf, GitHub Copilot & Cline/Roo** | Leem `AGENTS.md` nativamente na raiz e carregam os módulos de domínio listados na Seção 0. | Executam os motores Multi-OS (`blast-radius.mjs`, `plan-collision.mjs`, `audit-verify.mjs`, `review.mjs`). |
+
+---
+
+## 📚 Trilha de Aprofundamento Pós-Palestra
+
+Para quem deseja estudar os fundamentos teóricos dos 5 pilares de *Harness Engineering* (Instructions & Context, State & Working Memory, Verification Gates, Scope Control e Session Sandboxing) que o `aegis-harness` implementa em produção, recomenda-se o curso aberto **[walkinglabs/learn-harness-engineering](https://github.com/walkinglabs/learn-harness-engineering)**.
