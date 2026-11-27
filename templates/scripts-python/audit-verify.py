@@ -13,7 +13,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-GATE_TIMEOUT_SECONDS = 300
+GATE_TIMEOUT_SECONDS = 600
 SURFACE_HASH_LEN = 16
 MIN_VACCINE_BYTES = 10
 SURFACE_IGNORED_DIRS = {

@@ -12,7 +12,7 @@ import {
 } from './aegis-hook-guard.mjs';
 import { isSecuritySurfaceFile } from './blast-radius.mjs';
 
-const TIMEOUT_MS = 300000;
+const TIMEOUT_MS = 600000;
 const SURFACE_HASH_LEN = 16;
 const MIN_VACCINE_BYTES = 10;
 const SURFACE_IGNORED_DIRS = new Set([

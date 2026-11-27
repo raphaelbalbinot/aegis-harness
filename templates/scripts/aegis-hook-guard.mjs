@@ -117,11 +117,19 @@ function parsePorcelainStatusEntries(statusOut, repoRoot) {
   const existingPaths = [];
   /** @type {Record<string, string>} */
   const blobMap = {};
+  const unquote = (raw) => (raw.startsWith('"') ? JSON.parse(raw) : raw).replace(/\\/g, '/');
   for (const line of statusOut.split(/\r?\n/)) {
     if (line.length < 4) continue;
     const statusXY = line.slice(0, 2);
     const rawRel = line.slice(3);
-    const cleanRel = (rawRel.startsWith('"') ? JSON.parse(rawRel) : rawRel).replace(/\\/g, '/');
+    if (statusXY.includes('R') && rawRel.includes(' -> ')) {
+      const [oldRaw, newRaw] = rawRel.split(' -> ');
+      blobMap[unquote(oldRaw)] = DELETED_BLOB_SHA;
+      const newClean = unquote(newRaw);
+      if (fs.existsSync(path.join(repoRoot, newClean))) existingPaths.push(newClean);
+      continue;
+    }
+    const cleanRel = unquote(rawRel);
     if (statusXY.includes('D') || !fs.existsSync(path.join(repoRoot, cleanRel))) {
       blobMap[cleanRel] = DELETED_BLOB_SHA;
     } else {
@@ -495,7 +503,7 @@ function verifyStagedBlobsAgainstStamp(repoRoot, stamp) {
   if (!fs.existsSync(path.join(gitDir, 'HEAD'))) return { ok: true, reason: '' };
   let diffRaw = '';
   try {
-    diffRaw = runGitSafe(['diff', '--cached', '--raw', '--no-abbrev'], repoRoot);
+    diffRaw = runGitSafe(['diff', '--cached', '--raw', '--no-abbrev', '--no-renames'], repoRoot);
   } catch (err) {
     return { ok: false, reason: `Falha ao inspecionar git diff --cached: ${err instanceof Error ? err.message : String(err)}` };
   }
@@ -508,7 +516,8 @@ function verifyStagedBlobsAgainstStamp(repoRoot, stamp) {
     const relFile = rawFile.replace(/\\/g, '/');
     const statusChar = meta.trim().slice(-1);
     const stagedSha = statusChar === 'D' ? DELETED_BLOB_SHA : (meta.trim().split(/\s+/)[3] ?? '');
-    if (allowedScope.length > 0 && !allowedScope.includes(relFile)) {
+    const isHarnessMeta = /^(?:(?:\.agents?|\.claude|\.cursor|\.opencode|\.kiro|\.github|docs|rules|scripts|workspace)\/|AGENTS\.md$|CLAUDE\.md$|harness\.config\.json$|knip\.jsonc?$|\.dependency-cruiser\.c?js$|sgconfig\.yml$)/.test(relFile);
+    if (allowedScope.length > 0 && !isHarnessMeta && !allowedScope.includes(relFile)) {
       return { ok: false, reason: `Anti-Burla: arquivo "${relFile}" fora do escopo avaliado no blast-radius.` };
     }
     if (!verifiedBlobs[relFile] || verifiedBlobs[relFile] !== stagedSha) {

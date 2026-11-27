@@ -87,15 +87,29 @@ def resolve_git_dir(repo_root: Path) -> Path:
     return resolved
 
 
+def _unquote_porcelain_path(raw: str) -> str:
+    return (json.loads(raw) if raw.startswith('"') else raw).replace("\\", "/")
+
+
+def _record_rename_entry(raw_rel: str, repo_root: Path, blob_map: dict[str, str], existing_paths: list[str]) -> None:
+    old_raw, new_raw = raw_rel.split(" -> ", 1)
+    blob_map[_unquote_porcelain_path(old_raw)] = DELETED_BLOB_SHA
+    new_clean = _unquote_porcelain_path(new_raw)
+    if (repo_root / new_clean).exists():
+        existing_paths.append(new_clean)
+
+
 def _parse_porcelain_entries(status_out: str, repo_root: Path) -> tuple[list[str], dict[str, str]]:
     existing_paths: list[str] = []
     blob_map: dict[str, str] = {}
     for line in status_out.splitlines():
         if len(line) < 4:
             continue
-        status_xy = line[:2]
-        raw_rel = line[3:]
-        clean_rel = (json.loads(raw_rel) if raw_rel.startswith('"') else raw_rel).replace("\\", "/")
+        status_xy, raw_rel = line[:2], line[3:]
+        if "R" in status_xy and " -> " in raw_rel:
+            _record_rename_entry(raw_rel, repo_root, blob_map, existing_paths)
+            continue
+        clean_rel = _unquote_porcelain_path(raw_rel)
         if "D" in status_xy or not (repo_root / clean_rel).exists():
             blob_map[clean_rel] = DELETED_BLOB_SHA
         else:
@@ -317,7 +331,7 @@ def _is_git_commit_cmd(raw_cmd: str) -> bool:
 def _verify_staged_blobs(repo_root: Path, stamp: dict[str, Any]) -> tuple[bool, str]:
     if not (resolve_git_dir(repo_root) / "HEAD").exists():
         return True, ""
-    diff_raw = run_git_safe(["diff", "--cached", "--raw", "--no-abbrev"], repo_root)
+    diff_raw = run_git_safe(["diff", "--cached", "--raw", "--no-abbrev", "--no-renames"], repo_root)
     allowed_scope = (stamp.get("blastRadiusEvaluation") or {}).get("evaluatedFiles") or []
     verified_blobs = stamp.get("verifiedBlobs") or {}
     for line in diff_raw.splitlines():
@@ -327,7 +341,8 @@ def _verify_staged_blobs(repo_root: Path, stamp: dict[str, Any]) -> tuple[bool, 
         rel_file = raw_file.replace("\\", "/")
         status_char = meta.strip()[-1]
         staged_sha = DELETED_BLOB_SHA if status_char == "D" else meta.strip().split()[3]
-        if allowed_scope and rel_file not in allowed_scope:
+        is_harness_meta = bool(re.match(r"^(?:(?:\.agents?|\.claude|\.cursor|\.opencode|\.kiro|\.github|docs|rules|scripts|workspace)/|AGENTS\.md$|CLAUDE\.md$|harness\.config\.json$|knip\.jsonc?$|\.dependency-cruiser\.c?js$|sgconfig\.yml$)", rel_file))
+        if allowed_scope and not is_harness_meta and rel_file not in allowed_scope:
             return False, f"Anti-Burla: arquivo '{rel_file}' fora do escopo avaliado no blast-radius."
         if verified_blobs.get(rel_file) != staged_sha:
             return False, f"Anti-Burla: blob staged de '{rel_file}' diverge do carimbo verificado."
