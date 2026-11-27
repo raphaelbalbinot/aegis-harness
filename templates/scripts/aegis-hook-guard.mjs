@@ -429,10 +429,16 @@ function isDraftPlanHeader(planText) {
   return /(?:Status:\s*DRAFT\b|RequestFeedback:\s*false\b|<!--\s*(?:aegis-)?draft\s*-->)/i.test(header);
 }
 
+function hasBddGherkinClauses(planText) {
+  const hasPt = /\bDado\b/i.test(planText) && /\bQuando\b/i.test(planText) && /\bEnt[aã]o\b/i.test(planText);
+  const hasEn = /\bGiven\b/i.test(planText) && /\bWhen\b/i.test(planText) && /\bThen\b/i.test(planText);
+  return hasPt || hasEn;
+}
+
 function validateFinalPlanContent(planText) {
   const gateMatch = planText.match(/## 🎯 Confidence Gate[\s\S]*?(?=\r?\n##\s|$)/);
   if (!gateMatch) {
-    return { ok: false, reason: 'Plano requer 🎯 Confidence Gate (>= 95%) e 🐠 Relatório Cold Spec Review (GF-01).' };
+    return { ok: false, reason: 'Plano requer 🎯 Confidence Gate (>= 95%), cenários BDD Gherkin e 🐠 Relatório Cold Spec Review (GF-01).' };
   }
   const section = gateMatch[0];
   if (section.includes('< 95%')) return { ok: false, reason: 'Confidence Gate bloqueado: contém item explícito < 95%.' };
@@ -441,6 +447,9 @@ function validateFinalPlanContent(planText) {
     if (Number.parseInt(token, 10) < MIN_CONFIDENCE_PCT) {
       return { ok: false, reason: `Confidence Gate bloqueado: item abaixo de 95% (${token}).` };
     }
+  }
+  if (!hasBddGherkinClauses(planText)) {
+    return { ok: false, reason: 'Plano requer cenários BDD Gherkin completos (Dado / Quando / Então).' };
   }
   const coldSpecMatch = planText.match(/## 🐠 Relatório Cold Spec Review[\s\S]*?(?=\r?\n##\s|$)/);
   if (!coldSpecMatch || !coldSpecMatch[0].includes('GF-01')) {

@@ -81,6 +81,7 @@ function parseCliOptions(argv) {
     runtime: 'node',
     offline: false,
     force: false,
+    upgrade: false,
     updateCache: false,
     skipGlobalDuplicates: false,
     allSkills: false,
@@ -92,6 +93,7 @@ function parseCliOptions(argv) {
     else if (arg === '--runtime' && argv[i + 1]) opts.runtime = String(argv[++i]).toLowerCase();
     else if (arg === '--offline') opts.offline = true;
     else if (arg === '--force') opts.force = true;
+    else if (arg === '--upgrade') opts.upgrade = true;
     else if (arg === '--update-cache') opts.updateCache = true;
     else if (arg === '--skip-global-duplicates') opts.skipGlobalDuplicates = true;
     else if (arg === '--all-skills') opts.allSkills = true;
@@ -229,19 +231,69 @@ function buildNonJsStackProfile(targetDir, hasFile) {
   return { language: 'polyglot', stackSummary: 'POLYGLOT', gates: [{ name: 'Test Naming Governance', command: 'node scripts/check-test-naming-governance.mjs' }] };
 }
 
+const MONOREPO_SUBDIRS = ['backend', 'frontend', 'api', 'web', 'server', 'client', 'app'];
+
+function buildSubdirJsProfile(dirPath, relPrefix) {
+  const hasTs = fs.existsSync(path.join(dirPath, 'tsconfig.json'));
+  const language = hasTs ? 'typescript' : 'javascript';
+  const pkg = JSON.parse(fs.readFileSync(path.join(dirPath, 'package.json'), 'utf8'));
+  const deps = { ...(pkg.dependencies ?? {}), ...(pkg.devDependencies ?? {}) };
+  const frameworks = JS_FRAMEWORK_LABELS.filter(([dep]) => Boolean(deps[dep])).map(([, label]) => label);
+  const summary = frameworks.length > 0 ? frameworks.join(', ') : language.toUpperCase();
+  const gates = [
+    ...(hasTs ? [{ name: `TypeScript Typecheck (${relPrefix})`, command: `npx tsc --noEmit -p ${relPrefix}/tsconfig.json` }] : []),
+    { name: `Frontend/Node Tests (${relPrefix})`, command: `npm --prefix ${relPrefix} test` },
+  ];
+  return { language, stackSummary: `${summary} (${relPrefix})`, gates };
+}
+
+function detectSingleDirProfile(dirPath, relPrefix) {
+  const hasFile = (rel) => fs.existsSync(path.join(dirPath, rel));
+  if (hasFile('package.json')) return relPrefix ? buildSubdirJsProfile(dirPath, relPrefix) : buildJsStackProfile(dirPath, hasFile);
+  if (hasFile('pyproject.toml') || hasFile('requirements.txt')) {
+    const label = relPrefix ? `PYTHON (${relPrefix})` : 'PYTHON';
+    const cmd = relPrefix ? `pytest ${relPrefix}` : 'pytest';
+    const gates = relPrefix
+      ? [{ name: `Pytest Suite (${relPrefix})`, command: cmd }]
+      : [{ name: 'Test Naming Governance', command: 'python scripts/check-test-naming-governance.py' }, { name: 'Pytest Suite', command: cmd }];
+    return { language: 'python', stackSummary: label, gates };
+  }
+  const nonJs = buildNonJsStackProfile(dirPath, hasFile);
+  if (nonJs.language === 'polyglot') return null;
+  return relPrefix ? { ...nonJs, stackSummary: `${nonJs.stackSummary} (${relPrefix})` } : nonJs;
+}
+
+function mergePolyglotProfiles(profiles) {
+  const seen = new Set();
+  const mergedGates = [];
+  for (const gate of [...profiles.flatMap((p) => p.gates), { name: 'Test Naming Governance', command: 'node scripts/check-test-naming-governance.mjs' }, { name: 'Clean Code 22 Rules Scan', command: 'node scripts/scan-clean-code.mjs --enforce-zero-rules' }]) {
+    if (!seen.has(gate.name)) {
+      seen.add(gate.name);
+      mergedGates.push(gate);
+    }
+  }
+  return { language: 'polyglot', stackSummary: profiles.map((p) => p.stackSummary).join(' + '), gates: mergedGates };
+}
+
 /**
- * Detecta a linguagem, frameworks, domínios de teste e portões determinísticos do projeto alvo.
+ * Detecta a linguagem, frameworks, domínios de teste e portões determinísticos do projeto alvo (single-stack ou monorepo).
  * Exemplo: const stack = detectProjectStack(process.cwd());
  * @param {string} targetDir
  */
 export function detectProjectStack(targetDir) {
-  const hasFile = (rel) => fs.existsSync(path.join(targetDir, rel));
-  const profile = hasFile('package.json') ? buildJsStackProfile(targetDir, hasFile) : buildNonJsStackProfile(targetDir, hasFile);
-  return {
-    projectName: path.basename(targetDir),
-    ...profile,
-    testDomains: discoverTestDomains(targetDir),
-  };
+  const detected = [];
+  const rootProfile = detectSingleDirProfile(targetDir, '');
+  if (rootProfile) detected.push(rootProfile);
+  for (const sub of MONOREPO_SUBDIRS) {
+    const subDir = path.join(targetDir, sub);
+    if (!fs.existsSync(subDir) || !fs.statSync(subDir).isDirectory()) continue;
+    const subProfile = detectSingleDirProfile(subDir, sub);
+    if (subProfile) detected.push(subProfile);
+  }
+  const profile = detected.length === 0
+    ? { language: 'polyglot', stackSummary: 'POLYGLOT', gates: [{ name: 'Test Naming Governance', command: 'node scripts/check-test-naming-governance.mjs' }] }
+    : (detected.length === 1 ? detected[0] : mergePolyglotProfiles(detected));
+  return { projectName: path.basename(targetDir), ...profile, testDomains: discoverTestDomains(targetDir) };
 }
 
 function verifyPinnedRemoteCommit(cloneRoot, pinnedCommit) {
@@ -544,7 +596,7 @@ export function installModularRules(targetDir, { force = false } = {}) {
   copyFlatFiles(path.join(HARNESS_ROOT, 'templates', 'rules'), path.join(agentDir, 'rules'), { force, extFilter: '.md' });
 }
 
-function writeHarnessAndConstitution(targetDir, stack, { force = false, agentHost = 'all' } = {}) {
+function writeHarnessAndConstitution(targetDir, stack, { force = false, upgrade = false, agentHost = 'all' } = {}) {
   const cfgPath = path.join(targetDir, 'harness.config.json');
   if (!fs.existsSync(cfgPath) || force) {
     const configObj = {
@@ -560,14 +612,22 @@ function writeHarnessAndConstitution(targetDir, stack, { force = false, agentHos
     fs.writeFileSync(cfgPath, JSON.stringify(configObj, null, 2), 'utf8');
   }
   const agentsPath = path.join(targetDir, 'AGENTS.md');
-  if (!fs.existsSync(agentsPath) || force) {
+  if (!fs.existsSync(agentsPath) || force || upgrade) {
     const tpl = fs.readFileSync(path.join(HARNESS_ROOT, 'templates', 'AGENTS.template.md'), 'utf8');
     fs.writeFileSync(agentsPath, renderTemplate(tpl, stack), 'utf8');
   }
 }
 
+function installHostBridges({ opts, stack, agentHost, forceMotor }) {
+  if (agentHost === 'claude' || agentHost === 'all') installMultiAgentBridge(opts.target, stack, { force: forceMotor, runtime: opts.runtime });
+  if (agentHost === 'opencode' || agentHost === 'all') installOpenCodeBridge(opts.target, { force: forceMotor });
+  if (agentHost === 'kiro' || agentHost === 'all') installKiroBridge(opts.target, { force: forceMotor });
+  if (agentHost === 'cursor' || agentHost === 'all') installCursorBridge(opts.target, { force: forceMotor, runtime: opts.runtime });
+}
+
 function runBootstrapCli() {
   const opts = parseCliOptions(process.argv);
+  const forceMotor = opts.force || opts.upgrade;
   const agentHost = detectAgentHost(opts.target, opts.agent);
   const stack = detectProjectStack(opts.target);
   const manifest = JSON.parse(fs.readFileSync(path.join(HARNESS_ROOT, 'sources.manifest.json'), 'utf8'));
@@ -580,22 +640,18 @@ function runBootstrapCli() {
   }
   if (!opts.allSkills) consolidateSkillHubs(targetSkillsDir);
 
-  const installedTop = fs.readdirSync(targetSkillsDir);
-  const colliding = installedTop.filter((name) => globalSkillNames.has(name));
+  const colliding = fs.readdirSync(targetSkillsDir).filter((name) => globalSkillNames.has(name));
   if (colliding.length > 0 && !opts.skipGlobalDuplicates) {
     cliPrint(`ℹ️  [Context Budget] Skills presentes também em ~/.gemini/config: ${colliding.join(', ')} (use --skip-global-duplicates em dev local se desejar).`);
   }
 
-  copyTemplateScripts(opts.target, { force: opts.force });
+  copyTemplateScripts(opts.target, { force: forceMotor });
   installDocsAndConfigs(opts.target, stack, { force: opts.force, runtime: opts.runtime });
-  installModularRules(opts.target, { force: opts.force });
-  writeHarnessAndConstitution(opts.target, stack, { force: opts.force, agentHost });
-  if (agentHost === 'claude' || agentHost === 'all') installMultiAgentBridge(opts.target, stack, { force: opts.force, runtime: opts.runtime });
-  if (agentHost === 'opencode' || agentHost === 'all') installOpenCodeBridge(opts.target, { force: opts.force });
-  if (agentHost === 'kiro' || agentHost === 'all') installKiroBridge(opts.target, { force: opts.force });
-  if (agentHost === 'cursor' || agentHost === 'all') installCursorBridge(opts.target, { force: opts.force, runtime: opts.runtime });
-  installGitPreCommitHook(opts.target, { force: opts.force });
-  cliPrint(`🎉 [Aegis Harness v2.0 | host=${agentHost} | stack=${stack.language}] Instalação concluída em ${opts.target}!`);
+  installModularRules(opts.target, { force: forceMotor });
+  writeHarnessAndConstitution(opts.target, stack, { force: opts.force, upgrade: opts.upgrade, agentHost });
+  installHostBridges({ opts, stack, agentHost, forceMotor });
+  installGitPreCommitHook(opts.target, { force: forceMotor });
+  cliPrint(`🎉 [Aegis Harness v2.1 | host=${agentHost} | stack=${stack.language}] ${opts.upgrade ? 'Upgrade do motor' : 'Instalação'} concluído em ${opts.target}!`);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(__filename)) {

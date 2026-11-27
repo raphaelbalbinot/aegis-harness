@@ -264,16 +264,24 @@ def _simulate_plan_text(req: dict[str, Any]) -> str:
     return str(req["content"])
 
 
+def _has_bdd_gherkin_clauses(plan_text: str) -> bool:
+    has_pt = all(re.search(p, plan_text, re.IGNORECASE) for p in (r"\bDado\b", r"\bQuando\b", r"\bEnt[aã]o\b"))
+    has_en = all(re.search(p, plan_text, re.IGNORECASE) for p in (r"\bGiven\b", r"\bWhen\b", r"\bThen\b"))
+    return has_pt or has_en
+
+
 def _validate_final_plan(plan_text: str) -> tuple[bool, str]:
     gate_match = re.search(r"## 🎯 Confidence Gate[\s\S]*?(?=\r?\n##\s|$)", plan_text)
     if not gate_match:
-        return False, "Plano requer 🎯 Confidence Gate (>= 95%) e 🐠 Relatório Cold Spec Review (GF-01)."
+        return False, "Plano requer 🎯 Confidence Gate (>= 95%), cenários BDD Gherkin e 🐠 Relatório Cold Spec Review (GF-01)."
     section = gate_match.group(0)
     if "< 95%" in section:
         return False, "Confidence Gate bloqueado: contém item explícito < 95%."
     for pct in re.findall(r"\b(\d{1,3})%", section):
         if int(pct) < MIN_CONFIDENCE_PCT:
             return False, f"Confidence Gate bloqueado: item abaixo de 95% ({pct}%)."
+    if not _has_bdd_gherkin_clauses(plan_text):
+        return False, "Plano requer cenários BDD Gherkin completos (Dado / Quando / Então)."
     cold_spec = re.search(r"## 🐠 Relatório Cold Spec Review[\s\S]*?(?=\r?\n##\s|$)", plan_text)
     if not cold_spec or "GF-01" not in cold_spec.group(0):
         return False, "1º Portão Goldfish universal (I-01): plano requer 🐠 Relatório Cold Spec Review (GF-01)."

@@ -63,20 +63,22 @@ function buildPlanWritePayload(sandboxRepo, planContent, requestFeedback) {
   };
 }
 
+const VALID_GHERKIN_PLAN = [
+  '# Plano',
+  '## 🎯 Confidence Gate (≥ 95%)',
+  '- Item: 100%',
+  'Dado X Quando Y Então Z',
+  '## 🐠 Relatório Cold Spec Review',
+  '| GF-01 | OK |',
+].join('\n');
+
 function scenarioExpressUniversalGoldfish() {
   const sandboxRepo = createSandboxGitRepo({ 'src/utils/math.ts': 'export const add = (a: number, b: number) => a + b;\n' });
   try {
     const report = calculateBlastRadius('src/utils/math.ts', buildGraph(sandboxRepo));
-    recordBlastRadiusStamp(sandboxRepo, {
-      planGoldfishRequired: report.planGoldfishRequired,
-      codeGoldfishRequired: report.codeGoldfishRequired,
-      ceremonyTier: report.ceremonyTier,
-      evaluatedFiles: ['src/utils/math.ts'],
-    });
+    recordBlastRadiusStamp(sandboxRepo, { ...report, evaluatedFiles: ['src/utils/math.ts'] });
     const planDenied = evaluatePreToolUseHook(buildPlanWritePayload(sandboxRepo, '# Plano\n## 🎯 Confidence Gate (≥ 95%)\n- Item: 100%\n', true));
-    const planAllowed = evaluatePreToolUseHook(
-      buildPlanWritePayload(sandboxRepo, '# Plano\n## 🎯 Confidence Gate (≥ 95%)\n- Item: 100%\n## 🐠 Relatório Cold Spec Review\n| GF-01 | OK |\n', true)
-    );
+    const planAllowed = evaluatePreToolUseHook(buildPlanWritePayload(sandboxRepo, VALID_GHERKIN_PLAN, true));
     recordGateStamp(sandboxRepo, 'auditVerifyPassedAt');
     const commitWithoutReview = evaluatePreToolUseHook({
       cwd: sandboxRepo,

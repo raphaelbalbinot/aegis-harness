@@ -89,7 +89,7 @@ describe('aegis-hook-guard.mjs — Guardrail Determinístico Nativo (GF-01, GF-0
         name: 'write_file',
         args: {
           Path: 'C:/tmp/brain/123/implementation_plan.md',
-          Content: '# Plano Sem Goldfish\n## 🎯 Confidence Gate (≥ 95%)\n- Escopo e arquitetura: 100%\n\n## Objetivo\nTeste.',
+          Content: '# Plano Sem Goldfish\n## 🎯 Confidence Gate (≥ 95%)\n- Escopo e arquitetura: 100%\n\n## Cenários BDD\nDado X Quando Y Então Z\n',
           ArtifactMetadata: { RequestFeedback: true, Summary: 'Ready', UserFacing: true },
         },
       },
@@ -102,10 +102,10 @@ describe('aegis-hook-guard.mjs — Guardrail Determinístico Nativo (GF-01, GF-0
     const tmpDir = createTempWorkspace();
     const planFile = path.join(tmpDir, 'implementation_plan.md');
     try {
-      // Caso 1: Arquivo no disco já tem Confidence Gate + relatório Goldfish e o edit_file só altera o topo
+      // Caso 1: Arquivo no disco já tem Confidence Gate + Gherkin + relatório Goldfish e o edit_file só altera o topo
       fs.writeFileSync(
         planFile,
-        '# Plano\nStatus: DRAFT\n\n## 🎯 Confidence Gate (≥ 95%)\n- Escopo: 98%\n\n## 🐠 Relatório Cold Spec Review (EGM Goldfish)\n| **GF-01** | Cat | Achado | OK | Proceed |\n',
+        '# Plano\nStatus: DRAFT\n\n## 🎯 Confidence Gate (≥ 95%)\n- Escopo: 98%\n\n## Cenários Gherkin\nDado X Quando Y Então Z\n\n## 🐠 Relatório Cold Spec Review (EGM Goldfish)\n| **GF-01** | Cat | Achado | OK | Proceed |\n',
         'utf8'
       );
       const allowRes = evaluatePreToolUseHook({
@@ -222,18 +222,32 @@ describe('aegis-hook-guard.mjs — Guardrail Determinístico Nativo (GF-01, GF-0
       });
       assert.equal(fastPathWithoutGf.decision, 'deny', 'I-01: XS_EXPRESS agora exige 1º Portão Goldfish universal (GF-01)');
 
+      const missingGherkinDeny = evaluatePreToolUseHook({
+        cwd: tmpDir,
+        toolCall: {
+          name: 'write_file',
+          args: {
+            Path: path.join(tmpDir, 'implementation_plan.md'),
+            Content: '# Plano Sem Gherkin\n## 🎯 Confidence Gate (≥ 95%)\n- Escopo isolado: 100%\n## 🐠 Relatório Cold Spec Review\n| GF-01 | OK |\n',
+            ArtifactMetadata: { RequestFeedback: true, Summary: 'Sem Gherkin', UserFacing: true },
+          },
+        },
+      });
+      assert.equal(missingGherkinDeny.decision, 'deny', 'Deve bloquear RequestFeedback: true sem cláusulas Dado/Quando/Então');
+      assert.match(missingGherkinDeny.reason ?? '', /Gherkin/i);
+
       const fastPathWithGf = evaluatePreToolUseHook({
         cwd: tmpDir,
         toolCall: {
           name: 'write_file',
           args: {
             Path: path.join(tmpDir, 'implementation_plan.md'),
-            Content: '# Plano Tier 0\n## 🎯 Confidence Gate (≥ 95%)\n- Escopo isolado: 100%\n## 🐠 Relatório Cold Spec Review\n| GF-01 | OK |\n',
+            Content: '# Plano Tier 0\n## 🎯 Confidence Gate (≥ 95%)\n- Escopo isolado: 100%\n## Cenários Gherkin\nDado X Quando Y Então Z\n## 🐠 Relatório Cold Spec Review\n| GF-01 | OK |\n',
             ArtifactMetadata: { RequestFeedback: true, Summary: 'Tier 0', UserFacing: true },
           },
         },
       });
-      assert.equal(fastPathWithGf.decision, 'allow', 'XS_EXPRESS com Confidence Gate >= 95% + GF-01 deve liberar RequestFeedback: true');
+      assert.equal(fastPathWithGf.decision, 'allow', 'XS_EXPRESS com Confidence Gate >= 95% + Gherkin + GF-01 deve liberar RequestFeedback: true');
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }

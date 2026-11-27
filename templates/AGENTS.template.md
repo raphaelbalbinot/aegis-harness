@@ -28,28 +28,26 @@ Carregue sob demanda apenas os módulos aplicáveis ao escopo da tarefa:
 - **Confidence Gate (≥ 95%):** antes de `RequestFeedback: true` (inclusive em `XS_EXPRESS`), **todas** as decisões de arquitetura, escopo, contrato e UX devem ter **≥ 95% de certeza**. Qualquer ponto `< 95%` exige **parar e perguntar** (`interview-me`) antes de fechar o plano ou classificar `XS_EXPRESS`.
 - Todo `implementation_plan.md` (`<appDataDir>/brain/<conversation-id>/`) **DEVE** conter **`## 🎯 Confidence Gate (≥ 95%)`** (percentuais `≥ 95%`, zero decisões em aberto) e **BDD Gherkin (`Dado / Quando / Então`)**. Nunca grave planos em `tasks/todo.md`.
 
-### 1.3 Portões Proporcionais ao Risco (`blast-radius` + Duplo Portão 🐡 Goldfish)
-- Execute `node scripts/blast-radius.mjs <arquivos> --json` (ou equivalente em Python) **1 única vez na Fase `PLAN`**. O script decide deterministicamente e grava em `.git/aegis-gate-stamp.json`:
-  - **Tier 0 (`XS_EXPRESS` — `planGoldfishRequired: false`):** 1 arquivo de produção isolado (`0` consumidores, `LOW`). Apresente plano com **Gherkin** e `RequestFeedback: true` (sem subagentes DAG).
-  - **Tier 1+ (`FULL_EGM_DAG` — `planGoldfishRequired: true`):** 2+ arquivos de produção ou consumidores reversos/segurança. Grave rascunho com `RequestFeedback: false`, invoque **1º Goldfish (`Cold Spec Review`)**; incorpore `## 🐡 Relatório Cold Spec Review` (`GF-01..N`) + DAG e só então defina `RequestFeedback: true`.
-- **2º Portão 🐡 Goldfish (`codeGoldfishRequired: true`):** **SEMPRE obrigatório** antes do `git commit` para qualquer alteração de código. Rode `audit-verify` + `review` e invoque o Goldfish passando **apenas o caminho** `scratch/review_prompt.md` (NUNCA cole o conteúdo) até obter `APROVADO`.
+### 1.3 Duplo Portão 🐠 Goldfish Universal & Proporcionalidade (`blast-radius`)
+- Execute `node scripts/blast-radius.mjs <arquivos> --json` (ou `python scripts/blast-radius.py`) **1 única vez na Fase `PLAN`**. Todo plano exige **1º e 2º Portão 🐠 Goldfish (`planGoldfishRequired: true`, `codeGoldfishRequired: true`, `Model: "pro"`)**:
+  - **Passo 1 (`PLAN`):** grave rascunho de `implementation_plan.md` com `RequestFeedback: false`, invoque o **1º Goldfish (`Cold Spec Review`)**, consolide `## 🐠 Relatório Cold Spec Review` (`GF-01..N`) e só então defina `RequestFeedback: true` (bloqueado fisicamente sem Confidence Gate, Gherkin e `GF-01`).
+  - **Execução (`BUILD`):** **`XS_EXPRESS`** (1 arquivo folha `LOW` sem consumidores) roda sequencialmente na sessão principal sem ondas/subagentes DAG; **`FULL_EGM_DAG`** despacha subagentes `slice-executor` por onda com whitelists disjuntas.
+  - **Passo 2 (`REVIEW`):** **SEMPRE obrigatório** antes do `git commit`. Rode `audit-verify` + `review` e invoque o **2º Goldfish (`pro`)** passando **apenas o caminho** `scratch/review_prompt.md` até obter `APROVADO`.
 
-### 1.4 TDD, Verificação Real & Escopo Cirúrgico
-- Siga **🔴 RED → 🟢 GREEN → 🔵 REFACTOR** (usando `test-driven-development` + `code-review-and-quality`).
-- **Outer Loop Único:** no modo `/swarm`, workers rodam **micro-gate unitário** (APENAS seu próprio teste) e NUNCA rodam `audit-verify` global nem commitam. O Coordenador faz o portão final global (`audit-verify` + `review` + 2º Goldfish `pro`).
+### 1.4 TDD, Refactor de Qualidade & Escopo Cirúrgico
+- Siga **🔴 RED → 🟢 GREEN → 🔵 REFACTOR**: escreva o teste falhando primeiro (`using-agent-skills/references/test-driven-development.md`), implemente o mínimo e refatore com `code-review-and-quality` + `code-simplification` (`using-agent-skills/references/`) + `clean-code-audit` (`scan-clean-code.mjs`, 22 regras, `CRAP < 10`).
+- **Outer Loop Único:** no modo `/swarm` ou ondas DAG, workers rodam **apenas o micro-gate unitário** da própria fatia (e `scan-clean-code.mjs` nos próprios arquivos), nunca `audit-verify` global nem `git commit`. O Coordenador roda o portão final global 1x.
 
 ### 1.5 Segurança Básica Universal
 - Em JS/TS, use `??` em vez de `||` para defaults.
 - Execute subprocessos com lista de argumentos (`execFileSync` / `shell=False`), sem shell interpolation (`CWE-78`). Nunca vaze segredos em logs.
 
-### 1.6 Desambiguação Rápida de Skills (Overlay)
-- **Overlay `using-agent-skills`:**
-  - **Dúvidas de requisito / alinhamento:** `interview-me`
-  - **Segurança no dia a dia (Shift-Left):** `mantis-advise` | **Auditoria completa:** `mantis-meta-agent`
-  - **Refactor interno no TDD:** `code-review-and-quality` + `clean-code-audit`
-  - **Revisão adversarial (1º e 2º Portão):** `egm-goldfish-review`
-  - **Paralelismo por ondas DAG:** `dag-slice-orchestrator`
-  - **Diagramas de Arquitetura:** `[archify explainer: on-demand]` e `[archify pr: on-demand]`
+### 1.6 Mapa de Fases & Skills Consolidadas em Hubs (`.agents/skills/`)
+- **`DEFINE`:** `using-agent-skills/references/{interview-me,idea-refine,spec-driven-development,constraint-driven-development}.md`
+- **`PLAN`:** `egm-goldfish-review` + `using-agent-skills/references/planning-and-task-breakdown.md` + `dag-slice-orchestrator` + `mantis-advise` (Shift-Left)
+- **`BUILD` (TDD):** `using-agent-skills/references/{test-driven-development,incremental-implementation,code-simplification}.md` + `clean-code-audit`
+- **`VERIFY / REVIEW`:** `using-agent-skills/references/code-review-and-quality.md` (5 eixos full-stack) + `web-quality-audit` (UI) + `egm-goldfish-review` | Auditoria profunda: `mantis-meta-agent`
+- **`SHIP` & Arquitetura:** `using-agent-skills/references/{git-workflow-and-versioning,shipping-and-launch}.md` | `[archify explainer: on-demand]` e `[archify pr: on-demand]`
 
 ### 1.7 Transparência Enxuta no Chat
 Ao concluir uma entrega, apresente um **resumo executivo compacto (3–5 linhas)** do que mudou e os outputs exatos do micro-gate verde.

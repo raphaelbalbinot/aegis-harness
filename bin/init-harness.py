@@ -78,6 +78,7 @@ def parse_cli_options(argv: list[str] | None = None) -> dict[str, Any]:
     parser.add_argument("--runtime", default="auto")
     parser.add_argument("--offline", action="store_true")
     parser.add_argument("--force", action="store_true")
+    parser.add_argument("--upgrade", action="store_true")
     parser.add_argument("--update-cache", action="store_true")
     parser.add_argument("--skip-global-duplicates", action="store_true")
     parser.add_argument("--all-skills", action="store_true")
@@ -90,6 +91,7 @@ def parse_cli_options(argv: list[str] | None = None) -> dict[str, Any]:
         "runtime": chosen_rt,
         "offline": parsed.offline,
         "force": parsed.force,
+        "upgrade": parsed.upgrade,
         "updateCache": parsed.update_cache,
         "skipGlobalDuplicates": parsed.skip_global_duplicates,
         "allSkills": parsed.all_skills,
@@ -226,8 +228,67 @@ def _build_non_js_profile(target_dir: Path) -> dict[str, Any]:
     return _build_compiled_stack_profile(target_dir)
 
 
+MONOREPO_SUBDIRS = ("backend", "frontend", "api", "web", "server", "client", "app")
+
+
+def _build_subdir_js_profile(dir_path: Path, rel_prefix: str) -> dict[str, Any]:
+    has_ts = (dir_path / "tsconfig.json").is_file()
+    language = "typescript" if has_ts else "javascript"
+    pkg = json.loads((dir_path / "package.json").read_text(encoding="utf-8"))
+    deps = {**(pkg.get("dependencies") or {}), **(pkg.get("devDependencies") or {})}
+    fws = [label for dep, label in JS_FRAMEWORK_LABELS if dep in deps]
+    summary = ", ".join(fws) if fws else language.upper()
+    gates = [{"name": f"TypeScript Typecheck ({rel_prefix})", "command": f"npx tsc --noEmit -p {rel_prefix}/tsconfig.json"}] if has_ts else []
+    gates.append({"name": f"Frontend/Node Tests ({rel_prefix})", "command": f"npm --prefix {rel_prefix} test"})
+    return {"language": language, "stackSummary": f"{summary} ({rel_prefix})", "gates": gates}
+
+
+def _detect_dir_profile(dir_path: Path, rel_prefix: str) -> dict[str, Any] | None:
+    if (dir_path / "package.json").is_file():
+        return _build_subdir_js_profile(dir_path, rel_prefix) if rel_prefix else _build_js_profile(dir_path)
+    if (dir_path / "pyproject.toml").is_file() or (dir_path / "requirements.txt").is_file():
+        label = f"PYTHON ({rel_prefix})" if rel_prefix else "PYTHON"
+        cmd = f"pytest {rel_prefix}" if rel_prefix else "pytest"
+        gates = [{"name": f"Pytest Suite ({rel_prefix})", "command": cmd}] if rel_prefix else [{"name": "Test Naming Governance", "command": "python scripts/check-test-naming-governance.py"}, {"name": "Pytest Suite", "command": cmd}]
+        return {"language": "python", "stackSummary": label, "gates": gates}
+    non_js = _build_non_js_profile(dir_path)
+    if non_js["language"] == "polyglot":
+        return None
+    return {**non_js, "stackSummary": f"{non_js['stackSummary']} ({rel_prefix})"} if rel_prefix else non_js
+
+
+def _merge_polyglot_profiles(profiles: list[dict[str, Any]]) -> dict[str, Any]:
+    seen: set[str] = set()
+    merged: list[dict[str, str]] = []
+    extra = [
+        {"name": "Test Naming Governance", "command": "python scripts/check-test-naming-governance.py"},
+        {"name": "Clean Code 22 Rules Scan", "command": "node scripts/scan-clean-code.mjs --enforce-zero-rules"},
+    ]
+    for gate in [g for p in profiles for g in p["gates"]] + extra:
+        if gate["name"] not in seen:
+            seen.add(gate["name"])
+            merged.append(gate)
+    return {"language": "polyglot", "stackSummary": " + ".join(p["stackSummary"] for p in profiles), "gates": merged}
+
+
 def detect_project_stack(target_dir: Path) -> dict[str, Any]:
-    profile = _build_js_profile(target_dir) if (target_dir / "package.json").is_file() else _build_non_js_profile(target_dir)
+    detected: list[dict[str, Any]] = []
+    root_profile = _detect_dir_profile(target_dir, "")
+    if root_profile:
+        detected.append(root_profile)
+    for sub in MONOREPO_SUBDIRS:
+        sub_dir = target_dir / sub
+        if not sub_dir.is_dir():
+            continue
+        sub_profile = _detect_dir_profile(sub_dir, sub)
+        if sub_profile:
+            detected.append(sub_profile)
+    if not detected:
+        profile = {"language": "polyglot", "stackSummary": "POLYGLOT", "gates": [{"name": "Test Naming Governance", "command": "python scripts/check-test-naming-governance.py"}]}
+    elif len(detected) == 1:
+        profile = detected[0]
+    else:
+        profile = _merge_polyglot_profiles(detected)
     return {"projectName": target_dir.name, **profile, "testDomains": discover_test_domains(target_dir)}
 
 
@@ -448,9 +509,10 @@ def install_git_pre_commit_hook(target_dir: Path, force: bool = False) -> None:
     hook_file.chmod(0o755)
 
 
-def _write_constitution_files(target_dir: Path, stack: dict[str, Any], force: bool, host: str) -> None:
+def _write_constitution_files(target_dir: Path, stack: dict[str, Any], force: bool, host: str, upgrade: bool = False) -> None:
+    force_motor = force or upgrade
     agent_dir = target_dir / ".agent" if (target_dir / ".agent").exists() else target_dir / ".agents"
-    copy_flat_files(HARNESS_ROOT / "templates" / "rules", agent_dir / "rules", force, ".md")
+    copy_flat_files(HARNESS_ROOT / "templates" / "rules", agent_dir / "rules", force_motor, ".md")
     cfg_path = target_dir / "harness.config.json"
     if not cfg_path.exists() or force:
         payload = {
@@ -461,33 +523,36 @@ def _write_constitution_files(target_dir: Path, stack: dict[str, Any], force: bo
         }
         cfg_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
     agents_md = target_dir / "AGENTS.md"
-    if not agents_md.exists() or force:
+    if not agents_md.exists() or force_motor:
         tpl = (HARNESS_ROOT / "templates" / "AGENTS.template.md").read_text(encoding="utf-8")
         agents_md.write_text(render_template(tpl, stack), encoding="utf-8")
 
 
 def install_bridges_and_constitution(target_dir: Path, stack: dict[str, Any], opts: dict[str, Any], host: str) -> None:
     force = bool(opts["force"])
+    upgrade = bool(opts.get("upgrade", False))
+    force_motor = force or upgrade
     runtime = str(opts["runtime"])
-    _write_constitution_files(target_dir, stack, force, host)
+    _write_constitution_files(target_dir, stack, force, host, upgrade)
     if host in ("claude", "all"):
         claude_dst = target_dir / "CLAUDE.md"
         claude_tpl = HARNESS_ROOT / "templates" / "CLAUDE.template.md"
-        if claude_tpl.is_file() and (not claude_dst.exists() or force):
+        if claude_tpl.is_file() and (not claude_dst.exists() or force_motor):
             claude_dst.write_text(render_template(claude_tpl.read_text(encoding="utf-8"), stack), encoding="utf-8")
-        copy_flat_files(HARNESS_ROOT / "templates" / "claude-agents", target_dir / ".claude" / "agents", force, ".md")
-        _write_hook_json(HARNESS_ROOT / "templates" / "claude-settings.template.json", target_dir / ".claude" / "settings.json", force, runtime)
+        copy_flat_files(HARNESS_ROOT / "templates" / "claude-agents", target_dir / ".claude" / "agents", force_motor, ".md")
+        _write_hook_json(HARNESS_ROOT / "templates" / "claude-settings.template.json", target_dir / ".claude" / "settings.json", force_motor, runtime)
     if host in ("opencode", "all"):
-        copy_flat_files(HARNESS_ROOT / "templates" / "opencode" / "plugins", target_dir / ".opencode" / "plugins", force, ".mjs")
-        copy_flat_files(HARNESS_ROOT / "templates" / "opencode" / "agents", target_dir / ".opencode" / "agents", force, ".md")
+        copy_flat_files(HARNESS_ROOT / "templates" / "opencode" / "plugins", target_dir / ".opencode" / "plugins", force_motor, ".mjs")
+        copy_flat_files(HARNESS_ROOT / "templates" / "opencode" / "agents", target_dir / ".opencode" / "agents", force_motor, ".md")
     if host in ("kiro", "all"):
-        copy_flat_files(HARNESS_ROOT / "templates" / "kiro" / "steering", target_dir / ".kiro" / "steering", force, ".md")
+        copy_flat_files(HARNESS_ROOT / "templates" / "kiro" / "steering", target_dir / ".kiro" / "steering", force_motor, ".md")
     if host in ("cursor", "all"):
-        _write_hook_json(HARNESS_ROOT / "templates" / "cursor" / "hooks.json", target_dir / ".cursor" / "hooks.json", force, runtime)
+        _write_hook_json(HARNESS_ROOT / "templates" / "cursor" / "hooks.json", target_dir / ".cursor" / "hooks.json", force_motor, runtime)
 
 
 def main(argv: list[str] | None = None) -> int:
     opts = parse_cli_options(argv)
+    force_motor = bool(opts["force"]) or bool(opts.get("upgrade", False))
     target_dir: Path = opts["target"]
     host = detect_agent_host(target_dir, str(opts["agent"]))
     stack = detect_project_stack(target_dir)
@@ -501,11 +566,11 @@ def main(argv: list[str] | None = None) -> int:
     if not opts["allSkills"]:
         consolidate_skill_hubs(skills_root)
 
-    copy_template_scripts(target_dir, bool(opts["force"]))
+    copy_template_scripts(target_dir, force_motor)
     install_docs_and_configs(target_dir, stack, bool(opts["force"]), str(opts["runtime"]))
     install_bridges_and_constitution(target_dir, stack, opts, host)
-    install_git_pre_commit_hook(target_dir, bool(opts["force"]))
-    cli_print(f"🎉 [Aegis Harness v2.0 Python | host={host} | stack={stack['language']}] Instalação concluída em {target_dir}!")
+    install_git_pre_commit_hook(target_dir, force_motor)
+    cli_print(f"🎉 [Aegis Harness v2.1 Python | host={host} | stack={stack['language']}] {'Upgrade do motor' if opts.get('upgrade') else 'Instalação'} concluído em {target_dir}!")
     return 0
 
 
