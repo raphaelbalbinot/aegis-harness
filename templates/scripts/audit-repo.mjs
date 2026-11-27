@@ -91,9 +91,10 @@ function runOptionalPackageScript(root, subDir, scriptName) {
 
 function runRepoGuardrailChecks(root) {
   const depTarget = fs.existsSync(path.join(root, 'src')) ? 'src' : '.';
-  const depCruiserContent = fs.existsSync(path.join(root, '.dependency-cruiser.js'))
-    ? runSafeCommand({ cmd: 'npx', args: ['depcruise', '--config', '.dependency-cruiser.js', depTarget], cwd: root, fallbackMessage: 'Sem violações reportadas.' })
-    : 'Não configurado (.dependency-cruiser.js ausente)';
+  const depCfg = ['.dependency-cruiser.cjs', '.dependency-cruiser.js'].find((f) => fs.existsSync(path.join(root, f)));
+  const depCruiserContent = depCfg
+    ? runSafeCommand({ cmd: 'npx', args: ['depcruise', '--config', depCfg, depTarget], cwd: root, fallbackMessage: 'Sem violações reportadas.' })
+    : 'Não configurado (.dependency-cruiser.cjs ausente)';
   const tscRoot = runOptionalPackageScript(root, '', 'typecheck');
   const tscFront = runOptionalPackageScript(root, 'frontend', 'typecheck');
   const tscBack = runOptionalPackageScript(root, 'backend', 'typecheck');

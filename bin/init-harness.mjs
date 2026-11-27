@@ -197,7 +197,7 @@ function buildJsStackProfile(targetDir, hasFile) {
     { name: 'Lockfile Sync Check', command: 'node scripts/check-lockfile-sync.mjs' },
     { name: 'AST Guardrails (ast-grep)', command: 'npx -p @ast-grep/cli ast-grep scan' },
     { name: 'Dead Code & Orphans (knip)', command: 'npx knip' },
-    { name: 'Module Boundaries (dependency-cruiser)', command: 'npx depcruise --config .dependency-cruiser.js .' },
+    { name: 'Module Boundaries (dependency-cruiser)', command: 'npx depcruise --config .dependency-cruiser.cjs .' },
     ...(hasFile('tsconfig.json') ? [{ name: 'TypeScript Strict Typecheck', command: 'npx tsc --noEmit' }] : []),
     { name: 'Test Naming Governance', command: 'node scripts/check-test-naming-governance.mjs' },
     { name: 'Clean Code 22 Rules Scan', command: 'node scripts/scan-clean-code.mjs --enforce-zero-rules' },
@@ -475,7 +475,7 @@ function installDocsAndConfigs(targetDir, stack, { force = false, runtime = 'nod
   copyDirRecursive(path.join(cfgDir, 'ast-grep', 'rules'), path.join(targetDir, 'rules'), { force });
   if (stack.language === 'typescript' || stack.language === 'javascript') {
     copyFileIfAllowed(path.join(cfgDir, 'knip.jsonc'), path.join(targetDir, 'knip.jsonc'), force);
-    copyFileIfAllowed(path.join(cfgDir, '.dependency-cruiser.js'), path.join(targetDir, '.dependency-cruiser.js'), force);
+    copyFileIfAllowed(path.join(cfgDir, '.dependency-cruiser.cjs'), path.join(targetDir, '.dependency-cruiser.cjs'), force);
   }
   copyFileIfAllowed(path.join(cfgDir, 'repomix.config.json'), path.join(targetDir, 'repomix.config.json'), force);
   const agentDir = fs.existsSync(path.join(targetDir, '.agent')) ? path.join(targetDir, '.agent') : path.join(targetDir, '.agents');

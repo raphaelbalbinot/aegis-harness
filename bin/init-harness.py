@@ -194,7 +194,7 @@ def _build_js_profile(target_dir: Path) -> dict[str, Any]:
         {"name": "Lockfile Sync Check", "command": "node scripts/check-lockfile-sync.mjs"},
         {"name": "AST Guardrails (ast-grep)", "command": "npx -p @ast-grep/cli ast-grep scan"},
         {"name": "Dead Code & Orphans (knip)", "command": "npx knip"},
-        {"name": "Module Boundaries (dependency-cruiser)", "command": "npx depcruise --config .dependency-cruiser.js ."},
+        {"name": "Module Boundaries (dependency-cruiser)", "command": "npx depcruise --config .dependency-cruiser.cjs ."},
     ]
     if has_ts:
         gates.append({"name": "TypeScript Strict Typecheck", "command": "npx tsc --noEmit"})
@@ -443,7 +443,7 @@ def install_docs_and_configs(target_dir: Path, stack: dict[str, Any], force: boo
     copy_dir_recursive(cfg_dir / "ast-grep" / "rules", target_dir / "rules", {"force": force})
     if stack.get("language") in ("typescript", "javascript"):
         copy_file_if_allowed(cfg_dir / "knip.jsonc", target_dir / "knip.jsonc", force)
-        copy_file_if_allowed(cfg_dir / ".dependency-cruiser.js", target_dir / ".dependency-cruiser.js", force)
+        copy_file_if_allowed(cfg_dir / ".dependency-cruiser.cjs", target_dir / ".dependency-cruiser.cjs", force)
     copy_file_if_allowed(cfg_dir / "repomix.config.json", target_dir / "repomix.config.json", force)
 
     agent_dir = target_dir / ".agent" if (target_dir / ".agent").exists() else target_dir / ".agents"

@@ -5,6 +5,9 @@
     ".agents/**",
     ".agent/**"
   ],
+  "ignoreBinaries": [
+    "where.exe"
+  ],
   "rules": {
     "duplicates": "off",
     "types": "off",
