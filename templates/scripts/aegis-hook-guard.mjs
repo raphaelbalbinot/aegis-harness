@@ -332,23 +332,28 @@ export function checkSkillsFrontmatterBudget(repoRoot, options = {}) {
   return { ok: true, warn, estimatedTokens, globalDuplicates, message: `Skills frontmatter ~${estimatedTokens} tokens` };
 }
 
-function buildDenyDecision(reason) {
-  return {
-    decision: 'deny',
-    reason,
-    hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason },
-    permission: 'deny',
-    user_message: reason,
-    agent_message: reason,
-  };
+function buildDenyDecision(reason, host = 'antigravity') {
+  if (host === 'claude') {
+    return { decision: 'deny', reason, hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } };
+  }
+  if (host === 'cursor') {
+    return { decision: 'deny', reason, permission: 'deny', user_message: reason, agent_message: reason };
+  }
+  return { decision: 'deny', reason };
 }
 
-function buildAllowDecision() {
-  return {
-    decision: 'allow',
-    hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'allow' },
-    permission: 'allow',
-  };
+function buildAllowDecision(host = 'antigravity') {
+  if (host === 'claude') {
+    return { decision: 'allow', hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'allow' } };
+  }
+  if (host === 'cursor') {
+    return { decision: 'allow', permission: 'allow' };
+  }
+  return { decision: 'allow' };
+}
+
+function formatDecisionForHost(res, host) {
+  return res.decision === 'deny' ? buildDenyDecision(res.reason ?? 'Bloqueado pelo Aegis Hook Guard.', host) : buildAllowDecision(host);
 }
 
 function normAntigravityPayload(payload) {
@@ -544,12 +549,12 @@ export function evaluatePreToolUseHook(payload) {
     if (!normReq) return buildDenyDecision('Payload de hook inválido ou formato de IDE desconhecido (fail-closed).');
     if (WRITE_TOOL_NAMES.has(normReq.tool)) {
       const writeDecision = evaluateWriteGuard(normReq);
-      if (writeDecision) return writeDecision;
+      if (writeDecision) return formatDecisionForHost(writeDecision, normReq.host);
     }
     if (normReq.command && isGitCommitCommand(normReq.command)) {
-      return evaluateGitCommitGuard(normReq.command, normReq.cwd);
+      return formatDecisionForHost(evaluateGitCommitGuard(normReq.command, normReq.cwd), normReq.host);
     }
-    return buildAllowDecision();
+    return buildAllowDecision(normReq.host);
   } catch (err) {
     const detail = err instanceof Error ? err.message : String(err);
     return buildDenyDecision(`Erro interno fail-closed no Aegis Hook Guard: ${detail}`);

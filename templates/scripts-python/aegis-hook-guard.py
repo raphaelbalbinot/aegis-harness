@@ -179,23 +179,24 @@ def check_skills_frontmatter_budget(repo_root: Path) -> dict[str, Any]:
     return {"ok": True, "warn": estimated_tokens > SKILLS_WARN_TOKEN_THRESHOLD, "estimatedTokens": estimated_tokens}
 
 
-def _build_deny(reason: str) -> dict[str, Any]:
-    return {
-        "decision": "deny",
-        "reason": reason,
-        "hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": reason},
-        "permission": "deny",
-        "user_message": reason,
-        "agent_message": reason,
-    }
+def _build_deny(reason: str, host: str = "antigravity") -> dict[str, Any]:
+    if host == "claude":
+        return {"decision": "deny", "reason": reason, "hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": reason}}
+    if host == "cursor":
+        return {"decision": "deny", "reason": reason, "permission": "deny", "user_message": reason, "agent_message": reason}
+    return {"decision": "deny", "reason": reason}
 
 
-def _build_allow() -> dict[str, Any]:
-    return {
-        "decision": "allow",
-        "hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "allow"},
-        "permission": "allow",
-    }
+def _build_allow(host: str = "antigravity") -> dict[str, Any]:
+    if host == "claude":
+        return {"decision": "allow", "hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "allow"}}
+    if host == "cursor":
+        return {"decision": "allow", "permission": "allow"}
+    return {"decision": "allow"}
+
+
+def _format_for_host(res: dict[str, Any], host: str) -> dict[str, Any]:
+    return _build_deny(str(res.get("reason") or "Bloqueado pelo Aegis Hook Guard."), host) if res.get("decision") == "deny" else _build_allow(host)
 
 
 def _norm_antigravity(payload: dict[str, Any]) -> dict[str, Any]:
@@ -354,10 +355,10 @@ def _dispatch_normalized_hook(req: dict[str, Any]) -> dict[str, Any]:
     if req["tool"] in WRITE_TOOL_NAMES:
         write_res = _evaluate_write_guard(req)
         if write_res is not None:
-            return write_res
+            return _format_for_host(write_res, req["host"])
     if req["command"] and _is_git_commit_cmd(req["command"]):
-        return evaluate_git_commit_guard(req["command"], req["cwd"])
-    return _build_allow()
+        return _format_for_host(evaluate_git_commit_guard(req["command"], req["cwd"]), req["host"])
+    return _build_allow(req["host"])
 
 
 def evaluate_pre_tool_use_hook(payload: dict[str, Any]) -> dict[str, Any]:
