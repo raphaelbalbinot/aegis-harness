@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// @ts-check
 /**
  * templates/scripts/aegis-hook-guard.mjs — Fiscal Determinístico Multi-IDE do Aegis Harness
  *

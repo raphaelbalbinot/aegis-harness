@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// @ts-check
 /**
  * templates/scripts/check-test-naming-governance.mjs — Governança Semântica Políglota de Testes
  *

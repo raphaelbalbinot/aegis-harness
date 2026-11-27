@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// @ts-check
 /**
  * scripts/aegis-finops-telemetry.mjs — Motor de Telemetria FinOps por Fase & Modelo (GF-13, GF-14)
  *

@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// @ts-check
 /**
  * templates/scripts/check-lockfile-sync.mjs — Verificador Políglota/Monorepo de Lockfiles (F-21)
  *

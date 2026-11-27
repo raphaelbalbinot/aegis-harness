@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// @ts-check
 /**
  * templates/scripts/run-mcp-e2e-scenario.mjs — Leitor Declarativo Seguro de Roteiros MCP E2E
  *

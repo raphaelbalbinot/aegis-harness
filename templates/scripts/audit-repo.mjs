@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// @ts-check
 /**
  * templates/scripts/audit-repo.mjs — Auditoria Estrutural Multi-OS (CWE-78 & Fence-Break Safe)
  *
