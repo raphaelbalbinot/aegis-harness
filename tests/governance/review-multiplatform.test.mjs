@@ -125,3 +125,88 @@ test('GF-06 / Ad-hoc Review without Issue or Plan supports optional context', ()
         fs.rmSync(rootDir, { recursive: true, force: true });
     }
 });
+
+test('Mantis F-01 / F-12 / GF-07 — audit-verify.{mjs,py} bloqueia CWE-78, eval inline e gates vazios, e grava verifiedBlobs', async () => {
+    const { execFileSync, spawnSync } = await import('node:child_process');
+    const auditMjs = path.resolve(process.cwd(), 'templates/scripts/audit-verify.mjs');
+    const auditPy = path.resolve(process.cwd(), 'templates/scripts-python/audit-verify.py');
+    const tmpRepo = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-audit-verify-'));
+    try {
+        execFileSync('git', ['init'], { cwd: tmpRepo, stdio: 'ignore' });
+        fs.writeFileSync(path.join(tmpRepo, 'AGENTS.md'), '# Curto\n', 'utf8');
+        fs.writeFileSync(path.join(tmpRepo, 'ok.mjs'), 'process.exit(0);\n', 'utf8');
+
+        // 1. Gates vazios -> exit 1 (F-12)
+        fs.writeFileSync(path.join(tmpRepo, 'harness.config.json'), JSON.stringify({ gates: [] }), 'utf8');
+        assert.notEqual(spawnSync(process.execPath, [auditMjs], { cwd: tmpRepo }).status, 0);
+        assert.notEqual(spawnSync('python', [auditPy, '--root', tmpRepo], { cwd: tmpRepo }).status, 0);
+
+        // 2. Metacaractere de shell e eval inline -> exit 1 (F-01)
+        fs.writeFileSync(path.join(tmpRepo, 'harness.config.json'), JSON.stringify({ gates: [{ name: 'inj', command: 'node ok.mjs; whoami' }] }), 'utf8');
+        assert.notEqual(spawnSync(process.execPath, [auditMjs], { cwd: tmpRepo }).status, 0);
+        fs.writeFileSync(path.join(tmpRepo, 'harness.config.json'), JSON.stringify({ gates: [{ name: 'eval', command: 'node -e process.exit(0)' }] }), 'utf8');
+        assert.notEqual(spawnSync('python', [auditPy, '--root', tmpRepo], { cwd: tmpRepo }).status, 0);
+
+        // 3. Comando seguro -> exit 0 + grava auditVerifyPassedAt e verifiedBlobs
+        fs.writeFileSync(path.join(tmpRepo, 'harness.config.json'), JSON.stringify({ gates: [{ name: 'ok', command: ['node', 'ok.mjs'] }] }), 'utf8');
+        assert.equal(spawnSync(process.execPath, [auditMjs], { cwd: tmpRepo }).status, 0);
+        const stamp = JSON.parse(fs.readFileSync(path.join(tmpRepo, '.git', 'aegis-gate-stamp.json'), 'utf8'));
+        assert.ok(stamp.auditVerifyPassedAt);
+        assert.ok(stamp.verifiedBlobs['ok.mjs']);
+    } finally {
+        fs.rmSync(tmpRepo, { recursive: true, force: true });
+    }
+});
+
+test('Mantis F-21 / F-22 / F-23 / F-34 / GF-08 — MCP declarativo sem eval, Lockfile Workspaces, Porcelain XY, PHP e review.py', async () => {
+    const { execFileSync } = await import('node:child_process');
+    const { parseDeclarativeScenarioText } = await import('../../templates/scripts/run-mcp-e2e-scenario.mjs');
+    const { checkLockfileSync } = await import('../../templates/scripts/check-lockfile-sync.mjs');
+    const { resolveChangedFiles, scanCodeQuality } = await import('../../skills/sovereign/clean-code-audit/scripts/scan-clean-code.mjs');
+
+    // 1. F-23: extrator estático sem new Function
+    const parsedScenario = parseDeclarativeScenarioText("export const loginFlow: McpScenarioDefinition = { id: 'login', title: 'Login', route: '/auth', steps: [] };");
+    assert.equal(parsedScenario.id, 'login');
+    assert.throws(() => parseDeclarativeScenarioText('export const pwn = (() => { process.exit(99); })();'));
+
+    // 2. F-21: check-lockfile-sync tolera composer.lock e valida node_modules/<dep>
+    const lockTmp = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-lock-'));
+    try {
+        fs.writeFileSync(path.join(lockTmp, 'package.json'), JSON.stringify({ name: 'x', dependencies: { zod: '^3.0.0' } }), 'utf8');
+        fs.writeFileSync(path.join(lockTmp, 'pnpm-lock.yaml'), 'lockfileVersion: 9.0\n', 'utf8');
+        assert.equal(checkLockfileSync(lockTmp).ok, true);
+
+        fs.unlinkSync(path.join(lockTmp, 'pnpm-lock.yaml'));
+        fs.writeFileSync(path.join(lockTmp, 'package-lock.json'), JSON.stringify({ packages: { '': { dependencies: { zod: '^3.0.0' } } } }), 'utf8');
+        assert.equal(checkLockfileSync(lockTmp).ok, false, 'Deve reprovar quando packages["node_modules/zod"] está ausente');
+    } finally {
+        fs.rmSync(lockTmp, { recursive: true, force: true });
+    }
+
+    // 3. F-34 + GF-08 + review.py: git status --porcelain com espaço inicial (" M ") e PHP silent catch
+    const phpRepo = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-php-scan-'));
+    try {
+        execFileSync('git', ['init'], { cwd: phpRepo, stdio: 'ignore' });
+        execFileSync('git', ['config', 'user.email', 't@aegis.local'], { cwd: phpRepo, stdio: 'ignore' });
+        execFileSync('git', ['config', 'user.name', 'Test'], { cwd: phpRepo, stdio: 'ignore' });
+        const phpFile = path.join(phpRepo, 'Service.php');
+        fs.writeFileSync(phpFile, '<?php\nclass Service {}\n', 'utf8');
+        execFileSync('git', ['add', '.'], { cwd: phpRepo, stdio: 'ignore' });
+        execFileSync('git', ['commit', '-m', 'init'], { cwd: phpRepo, stdio: 'ignore' });
+
+        const emptyBraces = ['{', '}'].join('');
+        fs.writeFileSync(phpFile, `<?php\ntry { work(); } catch (\\Throwable $e) ${emptyBraces}\n`, 'utf8');
+        const changed = resolveChangedFiles(phpRepo);
+        assert.equal(changed.length, 1);
+        assert.ok(changed[0].endsWith('Service.php'), 'F-34: não pode truncar Service.php com trim() prematuro');
+
+        const scanRes = await scanCodeQuality(phpRepo, { explicitFiles: changed });
+        assert.ok(scanRes.findings.some((f) => f.ruleId === 'R13'), 'GF-08: deve detectar silent catch em PHP');
+
+        const reviewPy = path.resolve(process.cwd(), 'templates/scripts-python/review.py');
+        execFileSync('python', [reviewPy, '--context', 'Teste PHP', '--root', phpRepo], { cwd: phpRepo, stdio: 'ignore' });
+        assert.ok(fs.existsSync(path.join(phpRepo, 'scratch', 'review_prompt.md')));
+    } finally {
+        fs.rmSync(phpRepo, { recursive: true, force: true });
+    }
+});

@@ -27,38 +27,32 @@ Carregue sob demanda apenas os módulos aplicáveis ao escopo da tarefa:
 - **NUNCA** inicie `BUILD` sem autorização expressa do usuário.
 - **Confidence Gate (≥ 95%):** antes de `RequestFeedback: true` (inclusive em `XS_EXPRESS`), **todas** as decisões de arquitetura, escopo, contrato e UX devem ter **≥ 95% de certeza**. Qualquer ponto `< 95%` exige **parar e perguntar** (`interview-me`) antes de fechar o plano ou classificar `XS_EXPRESS`.
 - Todo `implementation_plan.md` (`<appDataDir>/brain/<conversation-id>/`) **DEVE** conter **`## 🎯 Confidence Gate (≥ 95%)`** (percentuais `≥ 95%`, zero decisões em aberto) e **BDD Gherkin (`Dado / Quando / Então`)**. Nunca grave planos em `tasks/todo.md`.
-- **Evolução Proativa:** em `DEFINE`/`PLAN`, sugira em **1–2 linhas + trade-off** alternativas superiores para gargalos recorrentes, mas **NUNCA** instale/substitua sem autorização expressa.
 
-### 1.3 Portões Proporcionais ao Risco (`blast-radius` + Duplo Portão 🐠 Goldfish)
-- Execute `node scripts/blast-radius.mjs <arquivos> --json` (ou `python scripts/blast-radius.py <arquivos> --json`) **1 única vez na Fase `PLAN`**. O script decide deterministicamente (em contexto limpo) e grava o carimbo em `.git/aegis-gate-stamp.json`:
-  - **Tier 0 (`XS_EXPRESS` — `planGoldfishRequired: false`):** 1 arquivo de produção isolado (`0` consumidores, `LOW`, fora de segurança/infra). Apresente plano curto com **Gherkin** e `RequestFeedback: true` diretamente.
-  - **Tier 1+ (`FULL_EGM_DAG` — `planGoldfishRequired: true`):** 2+ arquivos de produção, qualquer consumidor reverso ou superfície de segurança/infra. Siga o **Protocolo Semáforo**: (1) grave o rascunho com `RequestFeedback: false`, invoque o **1º Goldfish (`Cold Spec Review`)** e encerre o turno; (2) incorpore `## 🐠 Relatório Cold Spec Review` (`GF-01..N`) + DAG e só então defina `RequestFeedback: true`.
-- **2º Portão 🐠 Goldfish (`codeGoldfishRequired: true`):** **SEMPRE obrigatório** antes do `git commit` para qualquer alteração de código (dispensado apenas para docs puros `*.md`). Rode `audit-verify` + `review.{mjs,ps1}` e invoque o Goldfish passando **apenas o caminho** `scratch/review_prompt.md` (**NUNCA** cole o conteúdo do arquivo nem tabelas FinOps no chat) até obter veredito `APROVADO`.
+### 1.3 Portões Proporcionais ao Risco (`blast-radius` + Duplo Portão 🐡 Goldfish)
+- Execute `node scripts/blast-radius.mjs <arquivos> --json` (ou equivalente em Python) **1 única vez na Fase `PLAN`**. O script decide deterministicamente e grava em `.git/aegis-gate-stamp.json`:
+  - **Tier 0 (`XS_EXPRESS` — `planGoldfishRequired: false`):** 1 arquivo de produção isolado (`0` consumidores, `LOW`). Apresente plano com **Gherkin** e `RequestFeedback: true` (sem subagentes DAG).
+  - **Tier 1+ (`FULL_EGM_DAG` — `planGoldfishRequired: true`):** 2+ arquivos de produção ou consumidores reversos/segurança. Grave rascunho com `RequestFeedback: false`, invoque **1º Goldfish (`Cold Spec Review`)**; incorpore `## 🐡 Relatório Cold Spec Review` (`GF-01..N`) + DAG e só então defina `RequestFeedback: true`.
+- **2º Portão 🐡 Goldfish (`codeGoldfishRequired: true`):** **SEMPRE obrigatório** antes do `git commit` para qualquer alteração de código. Rode `audit-verify` + `review` e invoque o Goldfish passando **apenas o caminho** `scratch/review_prompt.md` (NUNCA cole o conteúdo) até obter `APROVADO`.
 
 ### 1.4 TDD, Verificação Real & Escopo Cirúrgico
 - Siga **🔴 RED → 🟢 GREEN → 🔵 REFACTOR** (usando `test-driven-development` + `code-review-and-quality`).
-- **Outer Loop Único:** execute `audit-verify` (`0`) 1x ao final; em `/swarm`/`/teamwork`, workers rodam `audit-verify` sem commit e o Coordenador faz o portão final (`audit-verify` + `review` + 2º Goldfish `pro`).
-- **Trava Anti-Burla:** `aegis-hook-guard.mjs` valida `git diff --cached --name-only` contra `blast-radius`.
-- **Simplicidade & Zero Compatibilidade Zumbi:** ao evoluir contratos, remova o formato antigo; sem abstrações prematuras.
+- **Outer Loop Único:** no modo `/swarm`, workers rodam **micro-gate unitário** (APENAS seu próprio teste) e NUNCA rodam `audit-verify` global nem commitam. O Coordenador faz o portão final global (`audit-verify` + `review` + 2º Goldfish `pro`).
 
 ### 1.5 Segurança Básica Universal
-- Em JS/TS, use `??` (*Nullish Coalescing*) em vez de `||` para fallbacks.
+- Em JS/TS, use `??` em vez de `||` para defaults.
 - Execute subprocessos com lista de argumentos (`execFileSync` / `shell=False`), sem shell interpolation (`CWE-78`). Nunca vaze segredos em logs.
 
-### 1.6 Desambiguação Rápida de Skills
-Use `recommendedSkills` do `blast-radius` como **piso mínimo garantido** (catálogo permanece aberto):
-- **Dúvidas de requisito / alinhamento:** `interview-me`
-- **Segurança no dia a dia (Shift-Left):** `mantis-advise` | **Auditoria de segurança completa:** `mantis-meta-agent`
-- **Refactor interno no TDD:** `code-review-and-quality` + `clean-code-audit`
-- **Revisão adversarial (1º e 2º Portão):** `egm-goldfish-review`
-- **Paralelismo por ondas DAG (`>= 2` fatias independentes):** `dag-slice-orchestrator`
+### 1.6 Desambiguação Rápida de Skills (Overlay)
+- **Overlay `using-agent-skills`:**
+  - **Dúvidas de requisito / alinhamento:** `interview-me`
+  - **Segurança no dia a dia (Shift-Left):** `mantis-advise` | **Auditoria completa:** `mantis-meta-agent`
+  - **Refactor interno no TDD:** `code-review-and-quality` + `clean-code-audit`
+  - **Revisão adversarial (1º e 2º Portão):** `egm-goldfish-review`
+  - **Paralelismo por ondas DAG:** `dag-slice-orchestrator`
+  - **Diagramas de Arquitetura:** `[archify explainer: on-demand]` e `[archify pr: on-demand]`
 
 ### 1.7 Transparência Enxuta no Chat
-Ao concluir uma entrega, apresente um **resumo executivo compacto (3–5 linhas)**:
-1. O que mudou e quais arquivos foram tocados;
-2. Verificações determinísticas que passaram (`audit-verify`, testes, 2º Goldfish);
-3. Suposições ou riscos residuais (se houver).
-Detalhes completos (dossiê de review, telemetria, logs) ficam em `scratch/` ou artefatos.
+Ao concluir uma entrega, apresente um **resumo executivo compacto (3–5 linhas)** do que mudou e os outputs exatos do micro-gate verde.
 
 ---
 

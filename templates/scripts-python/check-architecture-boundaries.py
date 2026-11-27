@@ -1,24 +1,32 @@
-"""Gate 4: Verificador determinístico de Fronteiras Arquiteturais e Zero Ciclos de Importação em Python (app/).
-
-Garante:
-1. Ausência total de dependências circulares diretas ou indiretas (A <-> B) entre módulos de app/.
-2. Blindagem estrita de camadas: módulos de contratos puros (app/schemas.py, app/config.py e app/prompts/*)
-   são terminantemente proibidos de importar app/main.py ou app/services/*.
-"""
-
-from __future__ import annotations
-
 import ast
+import json
 import sys
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
-_PURE_CONTRACT_PREFIXES = ("app.schemas", "app.config", "app.prompts")
-_FORBIDDEN_UPPER_PREFIXES = ("app.main", "app.services")
+def _load_config(root_dir: Path) -> dict:
+    cfg = root_dir / "harness.config.json"
+    if not cfg.exists():
+        return {
+            "sourceDirs": ["app"],
+            "pureContractPrefixes": ["app.schemas", "app.config", "app.prompts"],
+            "forbiddenUpperPrefixes": ["app.main", "app.services"]
+        }
+    try:
+        config_payload = json.loads(cfg.read_text(encoding="utf-8"))
+        return config_payload.get("architectureBoundaries", {
+            "sourceDirs": ["app"],
+            "pureContractPrefixes": ["app.schemas", "app.config", "app.prompts"],
+            "forbiddenUpperPrefixes": ["app.main", "app.services"]
+        })
+    except Exception:
+        return {
+            "sourceDirs": ["app"],
+            "pureContractPrefixes": ["app.schemas", "app.config", "app.prompts"],
+            "forbiddenUpperPrefixes": ["app.main", "app.services"]
+        }
 
 
 def _file_to_module_name(py_file: Path, root_dir: Path) -> str:
-    """Converte o caminho de um arquivo .py em nome de módulo pontilhado relativo à raiz."""
     rel_parts = list(py_file.relative_to(root_dir).with_suffix("").parts)
     if rel_parts and rel_parts[-1] == "__init__":
         rel_parts.pop()
@@ -26,7 +34,6 @@ def _file_to_module_name(py_file: Path, root_dir: Path) -> str:
 
 
 def _extract_node_imports(node: ast.AST, known_modules: set[str]) -> set[str]:
-    """Extrai módulos internos referenciados em um único nó Import ou ImportFrom."""
     if isinstance(node, ast.Import):
         return {alias.name for alias in node.names if alias.name in known_modules}
     if isinstance(node, ast.ImportFrom) and node.module:
@@ -36,7 +43,6 @@ def _extract_node_imports(node: ast.AST, known_modules: set[str]) -> set[str]:
 
 
 def _extract_internal_imports(py_file: Path, known_modules: set[str]) -> set[str]:
-    """Extrai o conjunto de módulos internos de app/ importados por py_file via AST."""
     tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
     imported: set[str] = set()
     for node in ast.walk(tree):
@@ -44,12 +50,11 @@ def _extract_internal_imports(py_file: Path, known_modules: set[str]) -> set[str
     return imported
 
 
-def _detect_layer_violations(graph: dict[str, set[str]]) -> list[str]:
-    """Detecta importações proibidas da camada de contratos puros para serviços ou main."""
+def _detect_layer_violations(graph: dict[str, set[str]], pure_prefixes: tuple[str, ...], forbidden_prefixes: tuple[str, ...]) -> list[str]:
     errors: list[str] = []
-    pure_mods = [m for m in sorted(graph) if m.startswith(_PURE_CONTRACT_PREFIXES)]
+    pure_mods = [m for m in sorted(graph) if m.startswith(pure_prefixes)]
     for mod in pure_mods:
-        forbidden_deps = [d for d in sorted(graph[mod]) if d.startswith(_FORBIDDEN_UPPER_PREFIXES)]
+        forbidden_deps = [d for d in sorted(graph[mod]) if d.startswith(forbidden_prefixes)]
         for dep in forbidden_deps:
             errors.append(
                 f"[BOUNDARY VIOLATION] Camada pura '{mod}' não pode importar camada superior (esperado=apenas contratos, recebido='{dep}')."
@@ -64,7 +69,6 @@ def _visit_graph_node(
     active_stack: list[str],
     errors: list[str],
 ) -> None:
-    """Visita recursivamente um nó do grafo em profundidade para detectar ciclos."""
     visited.add(node)
     active_stack.append(node)
     for neighbor in sorted(graph.get(node, set())):
@@ -80,7 +84,6 @@ def _visit_graph_node(
 
 
 def _detect_import_cycles(graph: dict[str, set[str]]) -> list[str]:
-    """Detecta ciclos diretos e transitivos no grafo de importação via busca em profundidade."""
     visited: set[str] = set()
     active_stack: list[str] = []
     errors: list[str] = []
@@ -90,10 +93,18 @@ def _detect_import_cycles(graph: dict[str, set[str]]) -> list[str]:
     return errors
 
 
-def check_architecture_boundaries(root_dir: Path = REPO_ROOT) -> tuple[bool, list[str]]:
-    """Constroi o grafo AST de app/ e retorna se as fronteiras e aciclicidade estão íntegras."""
-    app_dir = root_dir / "app"
-    py_files = [p for p in app_dir.rglob("*.py") if p.name != "__init__.py"]
+def check_architecture_boundaries(root_dir: Path) -> tuple[bool, list[str]]:
+    cfg = _load_config(root_dir)
+    source_dirs = cfg.get("sourceDirs", ["app"])
+    pure_prefixes = tuple(cfg.get("pureContractPrefixes", ["app.schemas", "app.config", "app.prompts"]))
+    forbidden_prefixes = tuple(cfg.get("forbiddenUpperPrefixes", ["app.main", "app.services"]))
+
+    py_files = []
+    for d in source_dirs:
+        d_path = root_dir / d
+        if d_path.exists():
+            py_files.extend(p for p in d_path.rglob("*.py") if p.name != "__init__.py" and ".agents" not in p.parts and ".agent" not in p.parts)
+    
     module_map = {_file_to_module_name(f, root_dir): f for f in py_files}
     known_modules = set(module_map.keys())
 
@@ -101,18 +112,18 @@ def check_architecture_boundaries(root_dir: Path = REPO_ROOT) -> tuple[bool, lis
     for mod_name, file_path in module_map.items():
         graph[mod_name] = _extract_internal_imports(file_path, known_modules) - {mod_name}
 
-    errors = _detect_layer_violations(graph) + _detect_import_cycles(graph)
+    errors = _detect_layer_violations(graph, pure_prefixes, forbidden_prefixes) + _detect_import_cycles(graph)
     return len(errors) == 0, errors
 
 
 def main() -> int:
-    """Executa a verificação de fronteiras arquiteturais via linha de comando."""
-    ok, errors = check_architecture_boundaries(REPO_ROOT)
+    root = Path.cwd()
+    ok, errors = check_architecture_boundaries(root)
     if not ok:
         for err in errors:
             sys.stderr.write(f"{err}\n")
         return 1
-    sys.stdout.write("OK - Fronteiras arquiteturais e DAG acíclico de app/ validados.\n")
+    sys.stdout.write("OK - Fronteiras arquiteturais e DAG acíclico validados.\n")
     return 0
 
 

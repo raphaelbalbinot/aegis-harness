@@ -13,7 +13,7 @@
  *   node .agents/skills/clean-code-audit/scripts/scan-clean-code.mjs --changed
  */
 
-import { execSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -74,8 +74,8 @@ export const ZERO_TOLERANCE_RULE_IDS = [
   'R22',
 ];
 
-const SUPPORTED_EXTENSIONS = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.py', '.rb']);
-const IGNORED_DIRS = new Set(['node_modules', '.next', 'dist', 'build', 'coverage', '.git', '.firebase', 'playwright-report', 'test-results', 'scratch', '.agents']);
+const SUPPORTED_EXTENSIONS = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.py', '.rb', '.php']);
+const IGNORED_DIRS = new Set(['node_modules', '.next', 'dist', 'build', 'coverage', '.git', '.firebase', 'playwright-report', 'test-results', 'scratch', 'vendor', 'fallback-cache', '.agents', '.agent']);
 const VAGUE_DIRECTORY_NAMES = new Set(['misc', 'helpers2', 'util2', 'utils2', 'stuff', 'temp', 'tmp', 'dump', 'old']);
 const GENERIC_IDENTIFIER_NAMES = new Set(['data', 'temp', 'tmp', 'info', 'obj', 'val', 'stuff']);
 const ALLOWED_NUMERIC_LITERALS = new Set([0, 1, 2, 3, -1, 10, 16, 36, 60, 100, 200, 201, 204, 300, 500, 400, 401, 403, 404, 409, 422, 429, 502, 503, 504]);
@@ -162,19 +162,27 @@ function countLineDecisionPoints(cleanLine) {
   return points;
 }
 
+const CLOSING_PUNCT_ONLY_RE = new RegExp('^[}\\]);,]+$');
+
 function isClosingPunctuationOnly(trimmed) {
-  return /^[}\]);,]+$/.test(trimmed);
+  return CLOSING_PUNCT_ONLY_RE.test(trimmed);
 }
 
+const DOUBLE_QUOTED_STR_RE = new RegExp('"(?:\\\\.|[^"\\\\])*"', 'g');
+const SINGLE_QUOTED_STR_RE = new RegExp("'(?:\\\\.|[^'\\\\])*'", 'g');
+const BACKTICK_STR_RE = new RegExp('`(?:\\\\.|[^`\\\\])*`', 'g');
+const LEADING_REGEX_LIT_RE = new RegExp('^\\s*\\/(?![/*])(?:\\\\.|[^/\\\\])*\\/[gimsuy]*', 'g');
+const EXPR_REGEX_LIT_RE = new RegExp('(?:=[=~]?|[(:[!,]|return)\\s*\\/(?![/*])(?:\\\\.|[^/\\\\])*\\/[gimsuy]*', 'g');
+const LINE_COMMENT_RE = new RegExp('\\/\\/.*$');
+
 function stripStringsAndComments(line) {
-  let stripped = line
-    .replace(/"(?:\\.|[^"\\])*"/g, '""')
-    .replace(/'(?:\\.|[^'\\])*'/g, "''")
-    .replace(/`(?:\\.|[^`\\])*`/g, '``')
-    .replace(/^\s*\/(?![/*])(?:\\.|[^/\\])*\/[gimsuy]*/g, '""')
-    .replace(/(?:=[=~]?|[(:[!,]|return)\s*\/(?![/*])(?:\\.|[^/\\])*\/[gimsuy]*/g, '""')
-    .replace(/\/\/.*$/, '');
-  return stripped;
+  return line
+    .replace(DOUBLE_QUOTED_STR_RE, '""')
+    .replace(SINGLE_QUOTED_STR_RE, "''")
+    .replace(BACKTICK_STR_RE, '``')
+    .replace(LEADING_REGEX_LIT_RE, '""')
+    .replace(EXPR_REGEX_LIT_RE, '""')
+    .replace(LINE_COMMENT_RE, '');
 }
 
 function isTestFilePath(filePath) {
@@ -206,11 +214,20 @@ function isTestOrClientOnlyFile(filePath, lines) {
  */
 export function resolveChangedFiles(cwd = process.cwd()) {
   try {
-    const out = execSync('git status --porcelain', { cwd, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] });
+    const out = execFileSync('git', ['status', '--porcelain'], {
+      cwd,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+      shell: false,
+    });
     return out
       .split(/\r?\n/)
-      .filter((rawLine) => rawLine.trim().length > 0)
-      .map((rawLine) => path.resolve(cwd, rawLine.slice(3).trim().replace(/^"(.*)"$/, '$1')))
+      .filter((rawLine) => rawLine.length >= 4 && !rawLine.slice(0, 2).includes('D'))
+      .map((rawLine) => {
+        const rawRel = rawLine.slice(3);
+        const unquoted = rawRel.startsWith('"') ? JSON.parse(rawRel) : rawRel;
+        return path.resolve(cwd, unquoted);
+      })
       .filter((fullPath) => {
         const relSegments = path.relative(cwd, fullPath).split(/[/\\]/);
         if (relSegments.some((seg) => IGNORED_DIRS.has(seg))) return false;
@@ -218,7 +235,7 @@ export function resolveChangedFiles(cwd = process.cwd()) {
       });
   } catch (err) {
     const reason = err instanceof Error ? err.message : String(err);
-    throw new Error(`Falha ao consultar git status em resolveChangedFiles: recebido cwd=${cwd}, erro=${reason}`);
+    throw new Error(`Falha ao consultar git status em resolveChangedFiles: recebido cwd=${cwd}, erro=${reason}`, { cause: err });
   }
 }
 
@@ -1099,68 +1116,64 @@ function isDryCandidateLine(trimmed) {
   );
 }
 
+function extractDryCandidatesForEntry(entry) {
+  const meaningfulLines = [];
+  for (let idx = 0; idx < entry.lines.length; idx++) {
+    const trimmed = entry.lines[idx].trim();
+    if (isDryCandidateLine(trimmed)) {
+      meaningfulLines.push({ norm: trimmed.replace(/\s+/g, ' '), line: idx + 1 });
+    }
+  }
+  return meaningfulLines;
+}
+
+function createDryFinding(filePath, line, firstOccurrence) {
+  const isCrossFile = firstOccurrence.file !== filePath;
+  return {
+    ruleId: 'R6',
+    severity: 'warning',
+    easeAndRisk: isCrossFile ? '🔴 Estrutural (Alto Blast Radius)' : '🟡 Refatoração Local (Risco Baixo)',
+    file: filePath,
+    line,
+    message: `Bloco de código duplicado (DRY) com ${path.basename(firstOccurrence.file)}:${firstOccurrence.line}.`,
+    suggestion: isCrossFile
+      ? 'Extrair a lógica compartilhada para uma função utilitária canônica e reutilizá-la nos dois módulos.'
+      : 'Extrair subfunção auxiliar dentro do próprio arquivo para eliminar a repetição.',
+  };
+}
+
+function scanEntryDryWindows(entry, seenBlocks, dryFindings) {
+  const scopePrefix = `prod:${path.extname(entry.filePath).toLowerCase()}:`;
+  const meaningfulLines = extractDryCandidatesForEntry(entry);
+  for (let idx = 0; idx <= meaningfulLines.length - DRY_WINDOW_SIZE; idx++) {
+    const slice = meaningfulLines.slice(idx, idx + DRY_WINDOW_SIZE);
+    const fingerprint = `${scopePrefix}${slice.map((s) => s.norm).join('\n')}`;
+    const firstHit = seenBlocks.get(fingerprint);
+    if (!firstHit) {
+      seenBlocks.set(fingerprint, { file: entry.filePath, line: slice[0].line });
+      continue;
+    }
+    const duplicateNearby = dryFindings.some((f) => f.file === entry.filePath && Math.abs(f.line - slice[0].line) < DRY_WINDOW_SIZE);
+    if (!duplicateNearby) dryFindings.push(createDryFinding(entry.filePath, slice[0].line, firstHit));
+  }
+}
+
 /**
- * Detecta duplicação de blocos de código (R6 - DRY) entre arquivos ou dentro do mesmo arquivo.
+ * Detecta duplicação de blocos de código (R6 - DRY) por família de linguagem.
  */
 function detectDryViolations(fileEntries) {
   const seenBlocks = new Map();
   const dryFindings = [];
-
   for (const entry of fileEntries) {
     const normPath = entry.filePath.replace(/\\/g, '/');
-    if (
-      isTestFilePath(entry.filePath) ||
-      normPath.endsWith('/dictionaries.ts') ||
-      normPath.endsWith('/tailwind.config.ts')
-    ) {
-      continue;
-    }
-    const scopePrefix = 'prod::';
-    const meaningfulLines = [];
-    for (let i = 0; i < entry.lines.length; i++) {
-      const t = entry.lines[i].trim();
-      if (isDryCandidateLine(t)) {
-        meaningfulLines.push({ norm: t.replace(/\s+/g, ' '), line: i + 1 });
-      }
-    }
-
-    for (let i = 0; i <= meaningfulLines.length - DRY_WINDOW_SIZE; i++) {
-      const slice = meaningfulLines.slice(i, i + DRY_WINDOW_SIZE);
-      const fingerprint = `${scopePrefix}${slice.map((s) => s.norm).join('\n')}`;
-      const firstOccurrence = seenBlocks.get(fingerprint);
-
-      if (firstOccurrence) {
-        const isCrossFile = firstOccurrence.file !== entry.filePath;
-        const alreadyReported = dryFindings.some((f) => f.file === entry.filePath && Math.abs(f.line - slice[0].line) < DRY_WINDOW_SIZE);
-        if (!alreadyReported) {
-          dryFindings.push({
-            ruleId: 'R6',
-            severity: 'warning',
-            easeAndRisk: isCrossFile ? '🔴 Estrutural (Alto Blast Radius)' : '🟡 Refatoração Local (Risco Baixo)',
-            file: entry.filePath,
-            line: slice[0].line,
-            message: `Bloco de código duplicado (DRY) com ${path.basename(firstOccurrence.file)}:${firstOccurrence.line}.`,
-            suggestion: isCrossFile
-              ? 'Extrair a lógica compartilhada para uma função utilitária canônica e reutilizá-la nos dois módulos.'
-              : 'Extrair subfunção auxiliar dentro do próprio arquivo para eliminar a repetição.',
-          });
-        }
-      } else {
-        seenBlocks.set(fingerprint, { file: entry.filePath, line: slice[0].line });
-      }
-    }
+    if (isTestFilePath(entry.filePath) || normPath.endsWith('/dictionaries.ts') || normPath.endsWith('/tailwind.config.ts')) continue;
+    scanEntryDryWindows(entry, seenBlocks, dryFindings);
   }
   return dryFindings;
 }
 
-/**
- * Detecta dependências circulares (R21) entre os arquivos analisados.
- */
-function detectCircularDependencies(fileEntries) {
+function buildLocalImportGraph(fileEntries, knownFiles) {
   const importGraph = new Map();
-  const knownFiles = new Set(fileEntries.map((e) => path.normalize(e.filePath)));
-  const cycleFindings = [];
-
   for (const entry of fileEntries) {
     const fromNorm = path.normalize(entry.filePath);
     const targets = new Set();
@@ -1168,38 +1181,74 @@ function detectCircularDependencies(fileEntries) {
       const match = line.match(/^\s*import\s+.*from\s+['"](\.[^'"]+)['"]/);
       if (!match) continue;
       const base = path.resolve(path.dirname(fromNorm), match[1]);
-      for (const candidate of [base, `${base}.ts`, `${base}.tsx`, `${base}.js`, `${base}.mjs`, path.join(base, 'index.ts')]) {
-        const norm = path.normalize(candidate);
-        if (knownFiles.has(norm)) {
-          targets.add(norm);
-          break;
-        }
-      }
+      const found = [base, `${base}.ts`, `${base}.tsx`, `${base}.js`, `${base}.mjs`, `${base}.cjs`, path.join(base, 'index.ts')]
+        .map((c) => path.normalize(c))
+        .find((norm) => knownFiles.has(norm));
+      if (found) targets.add(found);
     }
     importGraph.set(fromNorm, targets);
   }
+  return importGraph;
+}
 
+/**
+ * Detecta dependências circulares (R21) entre os arquivos analisados.
+ */
+function detectCircularDependencies(fileEntries) {
+  const knownFiles = new Set(fileEntries.map((e) => path.normalize(e.filePath)));
+  const importGraph = buildLocalImportGraph(fileEntries, knownFiles);
   const reportedPairs = new Set();
+  const cycleFindings = [];
   for (const [fileA, targetsA] of importGraph.entries()) {
     for (const fileB of targetsA) {
-      if (importGraph.get(fileB)?.has(fileA)) {
-        const pairKey = [fileA, fileB].sort().join('<->');
-        if (!reportedPairs.has(pairKey)) {
-          reportedPairs.add(pairKey);
-          cycleFindings.push({
-            ruleId: 'R21',
-            severity: 'critical',
-            easeAndRisk: '🔴 Estrutural (Alto Blast Radius)',
-            file: fileA,
-            line: 1,
-            message: `Dependência circular detectada entre ${path.basename(fileA)} ↔ ${path.basename(fileB)}.`,
-            suggestion: 'Extrair contratos/tipos ou funções comuns para um terceiro módulo folha sem importação reversa.',
-          });
-        }
-      }
+      const pairKey = [fileA, fileB].sort().join('<->');
+      if (!importGraph.get(fileB)?.has(fileA) || reportedPairs.has(pairKey)) continue;
+      reportedPairs.add(pairKey);
+      cycleFindings.push({
+        ruleId: 'R21',
+        severity: 'critical',
+        easeAndRisk: '🔴 Estrutural (Alto Blast Radius)',
+        file: fileA,
+        line: 1,
+        message: `Dependência circular detectada entre ${path.basename(fileA)} ↔ ${path.basename(fileB)}.`,
+        suggestion: 'Extrair contratos/tipos ou funções comuns para um terceiro módulo folha sem importação reversa.',
+      });
     }
   }
   return cycleFindings;
+}
+
+function checkPhpTextualAnomalies(fileCtx) {
+  const { filePath, lines } = fileCtx;
+  const fullText = lines.join('\n');
+  const phpFindings = [];
+  const silentCatchMatch = fullText.match(/catch\s*\([^)]+\)\s*\{\s*\}/);
+  if (silentCatchMatch && silentCatchMatch.index !== undefined) {
+    const lineNo = fullText.slice(0, silentCatchMatch.index).split(/\r?\n/).length;
+    phpFindings.push({
+      ruleId: 'R13',
+      severity: 'critical',
+      easeAndRisk: '🟢 Quick Win (Risco Zero)',
+      file: filePath,
+      line: lineNo,
+      message: 'Bloco catch PHP vazio (Silent Catch) engole exceções em produção.',
+      suggestion: 'Registrar log estruturado ou relançar exceção de domínio preservando $previous.',
+    });
+  }
+  lines.forEach((line, idx) => {
+    if (/\b(?:eval|shell_exec)\s*\(/.test(line) && !isCommentText(line.trim())) {
+      phpFindings.push({
+        ruleId: 'R20',
+        severity: 'critical',
+        easeAndRisk: '🟡 Refatoração Local (Risco Baixo)',
+        file: filePath,
+        line: idx + 1,
+        message: 'Uso inseguro de eval() / shell_exec() em PHP.',
+        suggestion: 'Substituir por parsing declarativo e Symfony Process / proc_open sem shell.',
+      });
+    }
+  });
+  return phpFindings;
 }
 
 /**
@@ -1238,6 +1287,28 @@ function resolveRuleStatus(count, hasCritical) {
  * @param {{ explicitFiles?: string[] }} [options] Opções adicionais (ex.: arquivos filtrados via --changed)
  * @returns {Promise<{ targetPath: string; scannedFilesCount: number; findings: Array<any>; matrix: Array<any>; hotspots: Array<any> }>}
  */
+function buildRulesSummaryMatrix(findings) {
+  return RULES_CATALOG.map((rule) => {
+    const ruleFindings = findings.filter((f) => f.ruleId === rule.id);
+    const hasCritical = ruleFindings.some((f) => f.severity === 'critical');
+    return {
+      ruleId: rule.id,
+      title: rule.title,
+      status: resolveRuleStatus(ruleFindings.length, hasCritical),
+      count: ruleFindings.length,
+      easeAndRisk: ruleFindings.length > 0 ? ruleFindings[0].easeAndRisk : rule.defaultEaseAndRisk,
+      summary: ruleFindings.length === 0 ? 'Nenhum desvio detectado.' : `${ruleFindings.length} desvio(s) identificado(s).`,
+    };
+  });
+}
+
+/**
+ * Executa a auditoria determinística completa das 22 regras sobre um arquivo, diretório ou lista de arquivos.
+ * Exemplo: const report = await scanCodeQuality('./backend/src');
+ *
+ * @param {string} targetPath Caminho do arquivo ou diretório a ser auditado
+ * @param {{ explicitFiles?: string[]; coverageByFunction?: Record<string, number> }} [options]
+ */
 export async function scanCodeQuality(targetPath, options = {}) {
   const resolvedTarget = path.resolve(targetPath);
   const rootDir = fs.existsSync(resolvedTarget) && fs.statSync(resolvedTarget).isDirectory() ? resolvedTarget : path.dirname(resolvedTarget);
@@ -1250,39 +1321,73 @@ export async function scanCodeQuality(targetPath, options = {}) {
     const ext = path.extname(filePath).toLowerCase();
     const fileCtx = { filePath, lines, ext, rootDir, coverageByFunction: options.coverageByFunction };
     fileEntries.push({ filePath, lines });
-
-    findings.push(
-      ...checkModuleStructureAndCohesion(fileCtx),
-      ...checkFunctionSizeAndNesting(fileCtx),
-      ...checkLineLevelRules(fileCtx),
-      ...checkTestBehaviorAndNamingQuality(fileCtx),
-      ...checkDomainStateModeling(fileCtx)
-    );
+    if (ext === '.php') {
+      findings.push(...checkPhpTextualAnomalies(fileCtx));
+    } else {
+      findings.push(
+        ...checkModuleStructureAndCohesion(fileCtx),
+        ...checkFunctionSizeAndNesting(fileCtx),
+        ...checkLineLevelRules(fileCtx),
+        ...checkTestBehaviorAndNamingQuality(fileCtx),
+        ...checkDomainStateModeling(fileCtx)
+      );
+    }
   }
-
   findings.push(...detectDryViolations(fileEntries), ...detectCircularDependencies(fileEntries));
+  return { targetPath: resolvedTarget, scannedFilesCount: files.length, findings, matrix: buildRulesSummaryMatrix(findings), hotspots: buildHotspotsRanking(findings) };
+}
 
-  const matrix = RULES_CATALOG.map((rule) => {
-    const ruleFindings = findings.filter((f) => f.ruleId === rule.id);
-    const hasCritical = ruleFindings.some((f) => f.severity === 'critical');
-    const status = resolveRuleStatus(ruleFindings.length, hasCritical);
-    return {
-      ruleId: rule.id,
-      title: rule.title,
-      status,
-      count: ruleFindings.length,
-      easeAndRisk: ruleFindings.length > 0 ? ruleFindings[0].easeAndRisk : rule.defaultEaseAndRisk,
-      summary: ruleFindings.length === 0 ? 'Nenhum desvio detectado.' : `${ruleFindings.length} desvio(s) identificado(s).`,
-    };
+function renderHotspotRows(hotspots) {
+  if (hotspots.length === 0) return ['| - | Nenhum hotspot identificado | 0 | 0 | 0 | 0 |'];
+  return hotspots.map((h, idx) => {
+    const normalized = h.file.replace(/\\/g, '/');
+    return `| **#${idx + 1}** | [${path.basename(h.file)}](file:///${normalized}) | **${h.total}** | ${h.quickWins} | ${h.localRefactors} | ${h.structural} |`;
   });
+}
 
-  return {
-    targetPath: resolvedTarget,
-    scannedFilesCount: files.length,
-    findings,
-    matrix,
-    hotspots: buildHotspotsRanking(findings),
-  };
+function renderCatalogRows(findings) {
+  if (findings.length === 0) return ['Nenhum desvio encontrado nos arquivos analisados.'];
+  return findings.slice(0, MAX_CATALOG_FINDINGS).flatMap((f) => {
+    const normalizedPath = f.file.replace(/\\/g, '/');
+    return [
+      `- **[${f.ruleId}] [${path.basename(f.file)}:${f.line}](file:///${normalizedPath}#L${f.line})** — *${f.easeAndRisk}*`,
+      `  - **Desvio:** ${f.message}`,
+      `  - **Como corrigir:** ${f.suggestion}`,
+    ];
+  });
+}
+
+function buildMarkdownDocument(ctx) {
+  const { report, matrixRows, hotspotRows, catalogRows } = ctx;
+  return [
+    '# Relatório de Auditoria de Qualidade de Código (`clean-code-audit`)',
+    '',
+    `- **Escopo Auditado:** \`${report.targetPath}\``,
+    `- **Arquivos Analisados:** ${report.scannedFilesCount}`,
+    `- **Total de Desvios:** ${report.findings.length}`,
+    '',
+    '## 1. Matriz Resumo das 22 Regras',
+    '',
+    '| # | Regra | Status | Desvios | Facilidade / Risco de Regressão | Diagnóstico Sintético |',
+    '| :-: | :--- | :-: | :-: | :--- | :--- |',
+    ...matrixRows,
+    '',
+    '## 2. Top 5 Arquivos Mais Críticos (Hotspots)',
+    '',
+    '| Posição | Arquivo | Total de Desvios | 🟢 Quick Wins | 🟡 Refatorações Locais | 🔴 Estruturais |',
+    '| :-: | :--- | :-: | :-: | :-: | :-: |',
+    ...hotspotRows,
+    '',
+    '## 3. Catálogo Acionável de Desvios',
+    '',
+    ...catalogRows,
+    '',
+    '## 4. Plano de Ação Recomendado por Facilidade / Risco de Regressão',
+    '',
+    '- **Fase 1 — `🟢 Quick Win (Risco Zero)`:** Enriquecer erros com contexto (R10), remover comentários óbvios (R11), docstrings (R4), JSON logs (R12), eliminar silent catch (R13), constantes nomeadas (R14) e simplificar ternários (R22).',
+    '- **Fase 2 — `🟡 Refatoração Local (Risco Baixo)`:** Guard clauses / CRAP < 10 (R9), subfunções <= 25 linhas (R1), nomes semânticos (R3), tipos (R5), testes comportamentais (R8), objetos de opções (R15), imutabilidade (R16), await/Anti-Freeze (R17), Fail-Fast (R18) e schemas na fronteira (R20).',
+    '- **Fase 3 — `🔴 Estrutural (Alto Blast Radius)`:** Desacoplar SRP (R2), uniões discriminadas (R5), DRY entre módulos (R6), diretórios canônicos (R7), DI (R8), stateless (R19) e zero ciclos (R21).',
+  ].join('\n');
 }
 
 /**
@@ -1294,59 +1399,13 @@ export async function scanCodeQuality(targetPath, options = {}) {
  * @returns {string} Relatório completo em Markdown
  */
 export function formatMarkdownReport(report) {
-  const matrixRows = report.matrix.map(
-    (row) => `| **${row.ruleId}** | ${row.title} | ${row.status} | ${row.count} | ${row.easeAndRisk} | ${row.summary} |`
-  );
-  const hotspots = report.hotspots ?? [];
-  const hotspotRows =
-    hotspots.length === 0
-      ? [`| - | Nenhum hotspot identificado | 0 | 0 | 0 | 0 |`]
-      : hotspots.map((h, idx) => {
-          const normalized = h.file.replace(/\\/g, '/');
-          return `| **#${idx + 1}** | [${path.basename(h.file)}](file:///${normalized}) | **${h.total}** | ${h.quickWins} | ${h.localRefactors} | ${h.structural} |`;
-        });
-  const catalogRows =
-    report.findings.length === 0
-      ? [`Nenhum desvio encontrado nos arquivos analisados.`]
-      : report.findings.slice(0, MAX_CATALOG_FINDINGS).flatMap((f) => {
-          const normalizedPath = f.file.replace(/\\/g, '/');
-          const baseName = path.basename(f.file);
-          return [
-            `- **[${f.ruleId}] [${baseName}:${f.line}](file:///${normalizedPath}#L${f.line})** — *${f.easeAndRisk}*`,
-            `  - **Desvio:** ${f.message}`,
-            `  - **Como corrigir:** ${f.suggestion}`,
-          ];
-        });
-
-  return [
-    `# Relatório de Auditoria de Qualidade de Código (\`clean-code-audit\`)`,
-    ``,
-    `- **Escopo Auditado:** \`${report.targetPath}\``,
-    `- **Arquivos Analisados:** ${report.scannedFilesCount}`,
-    `- **Total de Desvios:** ${report.findings.length}`,
-    ``,
-    `## 1. Matriz Resumo das 22 Regras`,
-    ``,
-    `| # | Regra | Status | Desvios | Facilidade / Risco de Regressão | Diagnóstico Sintético |`,
-    `| :-: | :--- | :-: | :-: | :--- | :--- |`,
-    ...matrixRows,
-    ``,
-    `## 2. Top 5 Arquivos Mais Críticos (Hotspots)`,
-    ``,
-    `| Posição | Arquivo | Total de Desvios | 🟢 Quick Wins | 🟡 Refatorações Locais | 🔴 Estruturais |`,
-    `| :-: | :--- | :-: | :-: | :-: | :-: |`,
-    ...hotspotRows,
-    ``,
-    `## 3. Catálogo Acionável de Desvios`,
-    ``,
-    ...catalogRows,
-    ``,
-    `## 4. Plano de Ação Recomendado por Facilidade / Risco de Regressão`,
-    ``,
-    `- **Fase 1 — \`🟢 Quick Win (Risco Zero)\`:** Enriquecer mensagens de erro com contexto (R10), remover comentários óbvios (R11), documentar proveniência/docstrings (R4), estruturar logs em JSON (R12), eliminar silent catch (R13), extrair constantes para números mágicos (R14) e simplificar ternários aninhados (R22).`,
-    `- **Fase 2 — \`🟡 Refatoração Local (Risco Baixo)\`:** Aplicar guard clauses / early returns e reduzir índice CRAP < 10 (R9), extrair subfunções privadas de 4–20 linhas (R1), renomear variáveis locais genéricas (R3), explicitar tipos (R5), substituir testes teatrais/de lote por testes comportamentais de domínio (R8), agrupar listas longas de parâmetros (R15), evitar mutação de argumentos (R16), garantir await/Anti-Freeze Cloud Run (R17), Fail-Fast (R18) e validar schemas na fronteira (R20).`,
-    `- **Fase 3 — \`🔴 Estrutural (Alto Blast Radius)\`:** Desacoplar módulos por SRP (R2), substituir flags booleanas soltas de estado por uniões discriminadas (R5), unificar duplicações entre arquivos (R6), padronizar diretórios (R7), injetar dependências de I/O (R8), eliminar estado global em memória (R19) e quebrar ciclos de importação (R21).`,
-  ].join('\n');
+  const matrixRows = report.matrix.map((row) => `| **${row.ruleId}** | ${row.title} | ${row.status} | ${row.count} | ${row.easeAndRisk} | ${row.summary} |`);
+  return buildMarkdownDocument({
+    report,
+    matrixRows,
+    hotspotRows: renderHotspotRows(report.hotspots ?? []),
+    catalogRows: renderCatalogRows(report.findings),
+  });
 }
 
 const isMainModule = process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));

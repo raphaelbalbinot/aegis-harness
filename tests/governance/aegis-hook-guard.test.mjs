@@ -33,8 +33,9 @@ describe('aegis-hook-guard.mjs — Guardrail Determinístico Nativo (GF-01, GF-0
       tplBytes <= MAX_RULE_FILE_BYTES,
       `templates/AGENTS.template.md (${tplBytes} B) deve ter <= ${MAX_RULE_FILE_BYTES} B`
     );
+    const MAX_COMPACT_CONSTITUTION_BYTES = 6000;
     const tplText = fs.readFileSync(tplPath, 'utf8');
-    assert.ok(tplBytes <= 6000, `templates/AGENTS.template.md v2 (${tplBytes} B) deve ser enxuto (<= 6000 B)`);
+    assert.ok(tplBytes <= MAX_COMPACT_CONSTITUTION_BYTES, `templates/AGENTS.template.md v2 (${tplBytes} B) deve ser enxuto (<= ${MAX_COMPACT_CONSTITUTION_BYTES} B)`);
     assert.match(tplText, /## 🧭 0\. Roteamento Modular/);
     assert.match(tplText, /RequestFeedback:\s*false/);
     assert.match(tplText, /BDD Gherkin/i);
@@ -208,7 +209,7 @@ describe('aegis-hook-guard.mjs — Guardrail Determinístico Nativo (GF-01, GF-0
         }),
         'utf8'
       );
-      const fastPathPlanAllow = evaluatePreToolUseHook({
+      const fastPathWithoutGf = evaluatePreToolUseHook({
         cwd: tmpDir,
         toolCall: {
           name: 'write_file',
@@ -219,7 +220,20 @@ describe('aegis-hook-guard.mjs — Guardrail Determinístico Nativo (GF-01, GF-0
           },
         },
       });
-      assert.equal(fastPathPlanAllow.decision, 'allow', 'Tier 0 XS_EXPRESS com Confidence Gate >= 95% deve liberar RequestFeedback: true sem GF-01');
+      assert.equal(fastPathWithoutGf.decision, 'deny', 'I-01: XS_EXPRESS agora exige 1º Portão Goldfish universal (GF-01)');
+
+      const fastPathWithGf = evaluatePreToolUseHook({
+        cwd: tmpDir,
+        toolCall: {
+          name: 'write_file',
+          args: {
+            Path: path.join(tmpDir, 'implementation_plan.md'),
+            Content: '# Plano Tier 0\n## 🎯 Confidence Gate (≥ 95%)\n- Escopo isolado: 100%\n## 🐠 Relatório Cold Spec Review\n| GF-01 | OK |\n',
+            ArtifactMetadata: { RequestFeedback: true, Summary: 'Tier 0', UserFacing: true },
+          },
+        },
+      });
+      assert.equal(fastPathWithGf.decision, 'allow', 'XS_EXPRESS com Confidence Gate >= 95% + GF-01 deve liberar RequestFeedback: true');
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
@@ -389,5 +403,89 @@ describe('aegis-hook-guard.mjs — Guardrail Determinístico Nativo (GF-01, GF-0
       'Modelos com 0 chamadas (gemini-4-carbon) NÃO devem aparecer na Tabela 2 (GF-14)'
     );
     assert.doesNotMatch(markdown, /Últimas 5 Horas/i, 'Não deve existir Tabela 3 de janela renovável');
+  });
+
+  it('Cenário 10: Multi-IDE (Claude Code Write/Bash, Cursor beforeShellExecution, OpenCode) + F-07 Guardrail Protection + GF-06 Deleted Blobs + Paridade Python', async () => {
+    const { execFileSync } = await import('node:child_process');
+    const { buildOpenCodeHookPayload } = await import('../../templates/opencode/plugins/aegis-hook-guard.mjs');
+
+    // 1. Claude Code Write sem GF-01 -> hookSpecificOutput.permissionDecision = deny
+    const claudeDeny = evaluatePreToolUseHook({
+      cwd: REPO_ROOT,
+      tool_name: 'Write',
+      tool_input: {
+        file_path: 'C:/tmp/implementation_plan.md',
+        content: '# Plano Final\n## 🎯 Confidence Gate (≥ 95%)\n- Item: 100%\n',
+      },
+    });
+    assert.equal(claudeDeny.decision, 'deny');
+    assert.equal(claudeDeny.hookSpecificOutput?.permissionDecision, 'deny');
+
+    // 2. Cursor beforeShellExecution top-level { command, cwd } com --no-verify -> permission = deny
+    const cursorDeny = evaluatePreToolUseHook({
+      command: 'git -C . commit --no-verify -m "feat: bypass"',
+      cwd: REPO_ROOT,
+    });
+    assert.equal(cursorDeny.decision, 'deny');
+    assert.equal(cursorDeny.permission, 'deny');
+
+    // 3. Mensagem citada mencionando "git commit -a" em outro comando ou commit NÃO causa falso positivo de flag -a
+    const echoAllow = evaluatePreToolUseHook({
+      cwd: REPO_ROOT,
+      toolCall: { name: 'run_command', args: { CommandLine: 'echo "never run git commit -a"' } },
+    });
+    assert.equal(echoAllow.decision, 'allow');
+
+    // 4. Proteção F-07 contra sobrescrita autônoma de harness.config.json e .agents/hooks.json
+    const guardrailDeny = evaluatePreToolUseHook({
+      cwd: REPO_ROOT,
+      toolCall: { name: 'write_file', args: { Path: 'C:/proj/harness.config.json', Content: '{}' } },
+    });
+    assert.equal(guardrailDeny.decision, 'deny');
+
+    // 5. OpenCode multiedit + âncora de rascunho apenas nas 5 primeiras linhas (F-13, F-29)
+    const openCodePayload = buildOpenCodeHookPayload(
+      REPO_ROOT,
+      { tool: 'multiedit' },
+      { args: { filePath: 'implementation_plan.md', edits: [{ oldString: 'a', newString: '\n\n\n\n\n\nStatus: DRAFT no corpo' }] } }
+    );
+    assert.equal(openCodePayload?.toolCall.args.ArtifactMetadata?.RequestFeedback, true);
+
+    // 6. Deleção rastreada no staging (GF-06 DELETED_BLOB_SHA) + Paridade aegis-hook-guard.py
+    const gitTmp = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-del-blob-'));
+    try {
+      execFileSync('git', ['init'], { cwd: gitTmp, stdio: 'ignore' });
+      execFileSync('git', ['config', 'user.email', 't@aegis.local'], { cwd: gitTmp, stdio: 'ignore' });
+      execFileSync('git', ['config', 'user.name', 'Test'], { cwd: gitTmp, stdio: 'ignore' });
+      fs.writeFileSync(path.join(gitTmp, 'obsolete.txt'), 'bye\n', 'utf8');
+      execFileSync('git', ['add', '.'], { cwd: gitTmp, stdio: 'ignore' });
+      execFileSync('git', ['commit', '-m', 'init'], { cwd: gitTmp, stdio: 'ignore' });
+
+      execFileSync('git', ['rm', 'obsolete.txt'], { cwd: gitTmp, stdio: 'ignore' });
+      fs.writeFileSync(path.join(gitTmp, 'added.txt'), 'verified line\n', 'utf8');
+      execFileSync('git', ['add', 'added.txt'], { cwd: gitTmp, stdio: 'ignore' });
+      recordGateStamp(gitTmp, 'auditVerifyPassedAt');
+      recordGateStamp(gitTmp, 'reviewDossierGeneratedAt');
+
+      const allowDeletedCommit = evaluatePreToolUseHook({
+        cwd: gitTmp,
+        toolCall: { name: 'run_command', args: { CommandLine: 'git commit -m "chore: remove obsolete"' } },
+      });
+      assert.equal(allowDeletedCommit.decision, 'allow', 'GF-06: deleção carimbada com DELETED_BLOB_SHA deve passar');
+
+      const pyGuard = path.join(REPO_ROOT, 'templates', 'scripts-python', 'aegis-hook-guard.py');
+      const pyOut = execFileSync(
+        'python',
+        [pyGuard],
+        {
+          cwd: gitTmp,
+          input: JSON.stringify({ cwd: gitTmp, tool_name: 'Bash', tool_input: { command: 'git commit -m "chore: remove obsolete"' } }),
+          encoding: 'utf8',
+        }
+      );
+      assert.equal(JSON.parse(pyOut).decision, 'allow', 'aegis-hook-guard.py deve aprovar deleção carimbada em paridade 1:1');
+    } finally {
+      fs.rmSync(gitTmp, { recursive: true, force: true });
+    }
   });
 });

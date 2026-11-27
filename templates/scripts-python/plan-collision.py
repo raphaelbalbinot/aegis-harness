@@ -45,7 +45,7 @@ def _normalize_path(file_path: str, target_root: Path = REPO_ROOT) -> str:
             cleaned = candidate.resolve().relative_to(target_root.resolve()).as_posix()
         except ValueError:
             cleaned = candidate.as_posix()
-    return cleaned.replace("\\", "/").lstrip("./").strip()
+    return cleaned.replace("\\", "/").removeprefix("./").strip()
 
 
 def _load_plans(target_root: Path = REPO_ROOT) -> dict[str, Any]:
@@ -141,14 +141,21 @@ def _build_single_file_snapshot(target_root: Path, rel_path: str) -> dict[str, A
     abs_path = target_root / rel_path
     if not abs_path.exists() or not abs_path.is_file():
         return {"existed": False, "sha256": None, "contentBase64": None}
+    
+    sha256_hash = hashlib.sha256()
+    with open(abs_path, "rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            sha256_hash.update(chunk)
+    
     file_size = abs_path.stat().st_size
-    if file_size > MAX_SNAPSHOT_BASE64_BYTES:
-        return {"existed": True, "sha256": f"size:{file_size}", "contentBase64": None}
-    raw_bytes = abs_path.read_bytes()
+    content_b64 = None
+    if file_size <= MAX_SNAPSHOT_BASE64_BYTES:
+        content_b64 = base64.b64encode(abs_path.read_bytes()).decode("ascii")
+
     return {
         "existed": True,
-        "sha256": hashlib.sha256(raw_bytes).hexdigest(),
-        "contentBase64": base64.b64encode(raw_bytes).decode("ascii"),
+        "sha256": sha256_hash.hexdigest(),
+        "contentBase64": content_b64,
     }
 
 
@@ -182,15 +189,19 @@ def _is_file_modified_since_baseline(
     if not abs_path.exists() or not abs_path.is_file():
         return bool(snapshot_entry.get("existed"))
     expected_sha = str(snapshot_entry.get("sha256") or "")
-    if expected_sha.startswith("size:"):
-        return f"size:{abs_path.stat().st_size}" != expected_sha
-    current_sha = hashlib.sha256(abs_path.read_bytes()).hexdigest()
+    
+    sha256_hash = hashlib.sha256()
+    with open(abs_path, "rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            sha256_hash.update(chunk)
+    current_sha = sha256_hash.hexdigest()
+    
     return current_sha != expected_sha
 
 
 def _revert_from_git_or_unlink(target_root: Path, rel_path: str, abs_path: Path) -> None:
     tracked = subprocess.run(
-        ["git", "ls-files", "--error-unmatch", rel_path],
+        ["git", "ls-files", "--error-unmatch", "--", rel_path],
         cwd=str(target_root),
         capture_output=True,
         check=False,
@@ -207,7 +218,15 @@ def _revert_single_unauthorized_file(
     rel_path: str,
     snapshot_entry: dict[str, Any] | None,
 ) -> None:
-    abs_path = target_root / rel_path
+    real_root = target_root.resolve()
+    abs_path = (target_root / rel_path).resolve()
+    try:
+        abs_path.relative_to(real_root)
+    except ValueError:
+        return
+    if abs_path.exists() and abs_path.is_symlink():
+        return
+
     if isinstance(snapshot_entry, dict):
         if snapshot_entry.get("existed") and snapshot_entry.get("contentBase64") is not None:
             abs_path.parent.mkdir(parents=True, exist_ok=True)
@@ -274,9 +293,9 @@ def _handle_verify_slice(
         sys.stdout.write(f"{json.dumps(err, indent=2, ensure_ascii=False)}\n")
         return 1
     extra_allowed = [_normalize_path(f, target_root) for f in raw_files.split(",") if f.strip()]
-    union_allowed = _build_union_allowed_set(plans, slice_id, extra_allowed)
+    slice_allowed = set(slice_entry.get("allowedFiles", [])) | set(extra_allowed)
     baseline_files = slice_entry.get("baselineFiles", {})
-    unauthorized = _collect_unauthorized_files(target_root, baseline_files, union_allowed)
+    unauthorized = _collect_unauthorized_files(target_root, baseline_files, slice_allowed)
     reverted: list[str] = []
     if revert_unauthorized:
         for rel_path in unauthorized:

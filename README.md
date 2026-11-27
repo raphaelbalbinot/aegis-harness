@@ -1,5 +1,9 @@
 # 🛡️ Aegis Harness (`aegis-harness`)
 
+
+> **Pré-Requisitos Obrigatórios:** `Node.js >= 20` OU `Python >= 3.10` + `Git`. Basta apenas um dos runtimes (você pode usar comandos equivalentes `node bin/init-harness.mjs` ou `python bin/init-harness.py`).
+> Conta com **60 Agent Skills** consolidadas em **11 Hubs** (incluindo Hallmark v2.0), suporte a matriz políglota (incluindo **PHP**) e opção `--skip-global-duplicates`.
+
 **Adversarial Engineering Governance & Intelligent Skills** — Um *Engineering Harness* determinístico, adversarial, políglota e **100% agnóstico de nuvem e de ferramenta agêntica** para transformar agentes de IA em engenheiros de software seniores auditáveis em qualquer linguagem (TypeScript/Node.js, Python, Go, Rust, Java, C#).
 
 > *"Um LLM de fronteira é um motor probabilístico de altíssima potência, mas sem freios nativos. Sem um **Harness** (arreio, sensores e trilhos determinísticos), ele corre rápido na direção errada. O **Engineering Harness** não reduz a potência do modelo — ele canaliza 100% dessa força bruta para dentro de barreiras físico-matemáticas onde alucinações, regressões e dívida técnica são fisicamente bloqueadas."*  

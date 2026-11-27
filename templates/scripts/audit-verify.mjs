@@ -1,78 +1,104 @@
 #!/usr/bin/env node
 // @ts-check
-/**
- * scripts/audit-verify.mjs (Aegis Harness Polyglot Gate Runner — GF-11)
- *
- * Executa os portões determinísticos definidos em `harness.config.json` na raiz do projeto,
- * diagnostica bloqueios por Issues paralelas via `.git/active-plans.json` sem ignorar testes,
- * valida o orçamento de 22 KB das Rules e grava `auditVerifyPassedAt`.
- */
-
 import fs from 'node:fs';
 import path from 'node:path';
-import { execSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import {
   checkRuleFilesBudget,
+  checkSkillsFrontmatterBudget,
   diagnoseParallelIssueBlocker,
   recordGateStamp,
 } from './aegis-hook-guard.mjs';
 
-/** @param {string} msg */
-function writeOut(msg) {
-  process.stdout.write(`${msg}\n`);
+const TIMEOUT_MS = 120000;
+const ALLOWED_BINS = new Set(['node', 'npm', 'npx', 'pnpm', 'yarn', 'python', 'python3', 'pytest', 'uv', 'ruff', 'mypy', 'php', 'composer', 'phpunit', 'pest', 'phpstan', 'vendor/bin/phpunit', 'vendor/bin/pest', 'vendor/bin/phpstan', 'go', 'cargo', 'mvn', 'gradle', 'dotnet']);
+const METACHARS = /([;|&><$`'"\r\n])/;
+const EVAL_FLAGS = new Set(['-e', '--eval', '-c', '-r']);
+const TOKEN_REGEX = /^[a-zA-Z0-9_./\\@:=+-]+$/;
+
+function parseGateCommand(command) {
+  const args = Array.isArray(command) ? command : command.split(/\s+/).filter(Boolean);
+  if (args.length === 0) throw new Error('Vazio', { cause: 'empty_command' });
+  return args;
 }
 
-/** @param {string} msg */
-function writeErr(msg) {
-  process.stderr.write(`${msg}\n`);
+function validateSafety(args) {
+  const executable = args[0];
+  if (!ALLOWED_BINS.has(executable)) return false;
+  for (const token of args) {
+    if (METACHARS.test(token)) return false;
+    if (EVAL_FLAGS.has(token) && ['node', 'python', 'python3', 'php'].includes(executable)) return false;
+  }
+  return true;
 }
 
-const configPath = path.resolve(process.cwd(), 'harness.config.json');
-
-if (!fs.existsSync(configPath)) {
-  writeErr('❌ [audit-verify] Arquivo harness.config.json não encontrado na raiz do projeto.');
-  process.exit(1);
-}
-
-const config = JSON.parse(fs.readFileSync(configPath, 'utf-8'));
-const gates = Array.isArray(config.gates) ? config.gates : [];
-const issueArgIdx = process.argv.indexOf('--issue');
-const currentIssueId = issueArgIdx >= 0 ? String(process.argv[issueArgIdx + 1] ?? '') : '';
-
-writeOut(`\n🛡️  [Aegis Harness] Iniciando Esteira Determinística (${config.language.toUpperCase()} — ${gates.length} Portões)...\n`);
-
-for (let i = 0; i < gates.length; i++) {
-  const gate = gates[i];
-  const stepNum = String(i + 1).padStart(2, '0');
-  if (!gate.command) continue;
-
-  writeOut(`▶ [Portão ${stepNum}/${String(gates.length).padStart(2, '0')}] ${gate.name}: ${gate.command}`);
+function resolveWinCommand(executable, args, cwd) {
+  if (executable === 'npm' || executable === 'npx') {
+    const cliScript = `${executable}-cli.js`;
+    const binPath = path.join(path.dirname(process.execPath), 'node_modules', executable, 'bin', cliScript);
+    return { bin: process.execPath, finalArgs: [binPath, ...args.slice(1)] };
+  }
   try {
-    const out = execSync(gate.command, {
-      stdio: ['pipe', 'pipe', 'pipe'],
-      encoding: 'utf-8',
-      cwd: process.cwd(),
-    });
-    if (out) process.stdout.write(out);
-    writeOut(`✅ [Portão ${stepNum}] APROVADO\n`);
-  } catch (err) {
-    const errObj = /** @type {{ stdout?: string; stderr?: string; message?: string }} */ (err);
-    const combinedErr = `${errObj.stdout ?? ''}\n${errObj.stderr ?? ''}\n${errObj.message ?? ''}`;
-    writeErr(combinedErr);
-    const parallelDiag = diagnoseParallelIssueBlocker(process.cwd(), combinedErr, currentIssueId);
-    if (parallelDiag.blockedByParallelIssue) {
-      writeErr(`\n${parallelDiag.banner}`);
+    const whereOut = execFileSync('where.exe', [executable], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    const resolvedPath = (whereOut.split('\r\n')[0] ?? '');
+    if (resolvedPath.endsWith('.cmd') || resolvedPath.endsWith('.bat')) {
+      for (const token of args) {
+        if (!TOKEN_REGEX.test(token)) throw new Error('Invalido', { cause: 'untrusted_input' });
+      }
+      return { bin: process.env.ComSpec ?? 'cmd.exe', finalArgs: ['/d', '/s', '/c', resolvedPath, ...args.slice(1)] };
     }
-    writeErr(`\n❌ [Portão ${stepNum}] REPROVADO em "${gate.name}". Corrija o desvio antes de prosseguir.`);
-    process.exit(1);
+  } catch (error) {
+    // Falha silenciosa
+  }
+  return { bin: executable, finalArgs: args.slice(1) };
+}
+
+function runGateCommand(command, cwd) {
+  const args = parseGateCommand(command);
+  if (!validateSafety(args)) throw new Error('Bloqueado', { cause: 'unsafe_command' });
+  const isWin = process.platform === 'win32';
+  const { bin, finalArgs } = isWin ? resolveWinCommand(args[0], args, cwd) : { bin: args[0], finalArgs: args.slice(1) };
+  return execFileSync(bin, finalArgs, { cwd, shell: false, timeout: TIMEOUT_MS, stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8' });
+}
+
+function processGates(gates, currentIssueId) {
+  for (let idx = 0; idx < gates.length; idx++) {
+    const gate = gates[idx];
+    if (!gate.command) {
+      process.stderr.write('Gate sem comando\n');
+      process.exit(1);
+    }
+    try {
+      const out = runGateCommand(gate.command, process.cwd());
+      if (out) process.stdout.write(out);
+    } catch (err) {
+      const errObj = /** @type {any} */ (err);
+      const combined = `${errObj.stdout ?? ''}\n${errObj.stderr ?? ''}\n${errObj.message ?? ''}`;
+      process.stderr.write(combined + '\n');
+      const diag = diagnoseParallelIssueBlocker(process.cwd(), combined, currentIssueId);
+      if (diag.blockedByParallelIssue) process.stderr.write(`\n${diag.banner}\n`);
+      process.exit(1);
+    }
   }
 }
 
-const budgetResult = checkRuleFilesBudget(process.cwd());
-if (!budgetResult.ok) {
-  writeErr(`❌ [audit-verify] Arquivo(s) de regra acima do limite de 22 KB: ${JSON.stringify(budgetResult.violations)}`);
-  process.exit(1);
-}
-recordGateStamp(process.cwd(), 'auditVerifyPassedAt');
+function main() {
+  const configPath = path.resolve(process.cwd(), 'harness.config.json');
+  if (!fs.existsSync(configPath)) process.exit(1);
+  const config = JSON.parse(fs.readFileSync(configPath, 'utf-8'));
+  const gates = Array.isArray(config.gates) ? config.gates : [];
+  if (gates.length === 0) process.exit(1);
 
-writeOut('🟢 [Aegis Harness] Todos os portões determinísticos passaram com sucesso (exit code 0)!\n');
+  const issueArgIdx = process.argv.indexOf('--issue');
+  const currentIssueId = issueArgIdx >= 0 ? String(process.argv[issueArgIdx + 1] ?? '') : '';
+
+  processGates(gates, currentIssueId);
+
+  const budgetRes = checkRuleFilesBudget(process.cwd());
+  if (!budgetRes.ok) process.exit(1);
+  const skillsRes = checkSkillsFrontmatterBudget(process.cwd());
+  if (skillsRes.warn === true) process.stderr.write('[WARN] Limite de skills excedido\n');
+  recordGateStamp(process.cwd(), 'auditVerifyPassedAt');
+}
+
+main();

@@ -157,7 +157,7 @@ function formatTokensCompact(count) {
 function formatPhaseTableRow(bucket, isTotal = false) {
   const totalIn = bucket.inputTokens + bucket.cacheReadTokens;
   const hitPct = totalIn > 0 ? ((bucket.cacheReadTokens / totalIn) * PERCENT_SCALE).toFixed(1) : '0.0';
-  const title = isTotal ? `**🏆 ${bucket.label}**` : `**${bucket.label}**`;
+  const title = isTotal ? `**🏆 ${bucket.label.replace(/\|/g, '\\|')}**` : `**${bucket.label.replace(/\|/g, '\\|')}**`;
   const costCell = isTotal
     ? `**\`US$ ${bucket.realUsd.toFixed(2)}\`** *(Sem cache: \`US$ ${bucket.noCacheUsd.toFixed(2)}\`)*`
     : `\`US$ ${bucket.realUsd.toFixed(2)}\``;
@@ -169,7 +169,7 @@ function formatPhaseTableRow(bucket, isTotal = false) {
  * @param {ReturnType<typeof createEmptyBucket>} bucket
  */
 function formatModelTableRow(bucket) {
-  return `| \`${bucket.label}\` | ${bucket.tierLabel} | \`${bucket.calls}\` | \`${formatTokensCompact(bucket.inputTokens)}\` | \`${formatTokensCompact(bucket.cacheReadTokens)}\` | \`${formatTokensCompact(bucket.outputTokens)}\` | **\`US$ ${bucket.realUsd.toFixed(2)}\`** |`;
+  return `| \`${bucket.label.replace(/\|/g, '\\|')}\` | ${bucket.tierLabel} | \`${bucket.calls}\` | \`${formatTokensCompact(bucket.inputTokens)}\` | \`${formatTokensCompact(bucket.cacheReadTokens)}\` | \`${formatTokensCompact(bucket.outputTokens)}\` | **\`US$ ${bucket.realUsd.toFixed(2)}\`** |`;
 }
 
 /**

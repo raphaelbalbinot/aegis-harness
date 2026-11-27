@@ -1,44 +1,59 @@
 #!/usr/bin/env node
+// @ts-check
 /**
- * scripts/check-test-naming-governance.mjs (Aegis Harness Polyglot Test Governance)
+ * templates/scripts/check-test-naming-governance.mjs — Governança Semântica Políglota de Testes
  *
- * Bloqueia arquivos de teste nomeados com números de issue/PR/task e garante organização por domínio.
+ * Bloqueia arquivos de teste nomeados com IDs efêmeros (issue/PR/task/fatia) em TS/JS/Python/PHP/Go/Rust/Java/C#.
  */
-
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const BANNED_NAME_REGEX = /(issue[-_]?\d+|pr[-_]?\d+|task[-_]?\d+|fatia[-_]?\d+|stage[-_][a-z]|cluster[-_]|clean[-_]code|guard[-_]clauses)/i;
-const TEST_FILE_REGEX = /(\.test\.|\.spec\.|_test\.|^test_).+\.(ts|tsx|js|jsx|py|go|rs|java|cs)$/i;
+const __filename = fileURLToPath(import.meta.url);
+const BANNED_NAME_RE = /(issue[-_]?\d+|pr[-_]?\d+|task[-_]?\d+|fatia[-_]?\d+|stage[-_][a-z]|cluster[-_]|clean[-_]code|guard[-_]clauses)/i;
+const TEST_FILE_RE = /(?:\.(?:test|spec)|_test|^test_[^.]*|Test)\.(?:ts|tsx|js|jsx|mjs|cjs|py|go|rs|java|cs|php)$/i;
+const IGNORED_DIRS = new Set(['node_modules', '.git', 'dist', 'build', '.next', 'target', 'venv', '.venv', 'vendor', '.agents', '.agent', 'scratch']);
 
-function walk(dir, collected = []) {
-  if (!fs.existsSync(dir)) return collected;
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (['node_modules', '.git', 'dist', 'build', '.next', 'target', 'venv', '.venv'].includes(entry.name)) continue;
-    const full = path.join(dir, entry.name);
+/**
+ * Coleta imutavelmente arquivos de teste ignorando `.agents`, `.agent` e diretórios de build.
+ * Exemplo: const files = collectTestFiles(process.cwd());
+ * @param {string} startDir
+ * @returns {string[]}
+ */
+export function collectTestFiles(startDir) {
+  if (!fs.existsSync(startDir)) return [];
+  /** @type {string[]} */
+  const found = [];
+  for (const entry of fs.readdirSync(startDir, { withFileTypes: true })) {
+    if (IGNORED_DIRS.has(entry.name) || entry.isSymbolicLink()) continue;
+    const fullPath = path.join(startDir, entry.name);
     if (entry.isDirectory()) {
-      walk(full, collected);
-    } else if (TEST_FILE_REGEX.test(entry.name)) {
-      collected.push(full);
+      found.push(...collectTestFiles(fullPath));
+    } else if (TEST_FILE_RE.test(entry.name)) {
+      found.push(fullPath);
     }
   }
-  return collected;
+  return found;
 }
 
-const files = walk(process.cwd());
-const violations = [];
+/**
+ * Audita nomes de arquivos de teste contra padrões efêmeros banidos (Regra 1.14 / R8).
+ * Exemplo: const report = checkTestNamingGovernance(process.cwd());
+ * @param {string} [rootDir]
+ */
+export function checkTestNamingGovernance(rootDir = process.cwd()) {
+  const testFiles = collectTestFiles(rootDir);
+  const violations = testFiles
+    .filter((filePath) => BANNED_NAME_RE.test(path.basename(filePath)))
+    .map((filePath) => path.relative(rootDir, filePath).replace(/\\/g, '/'));
+  return { ok: violations.length === 0, checkedCount: testFiles.length, violations };
+}
 
-for (const file of files) {
-  const base = path.basename(file);
-  if (BANNED_NAME_REGEX.test(base)) {
-    violations.push(`Arquivo com nome efêmero banido (Regra 1.14): ${path.relative(process.cwd(), file)}`);
+if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(__filename)) {
+  const res = checkTestNamingGovernance(process.cwd());
+  if (!res.ok) {
+    process.stderr.write(`${JSON.stringify({ event: 'test_naming_violations', violations: res.violations })}\n`);
+    process.exit(1);
   }
+  process.stdout.write(`${JSON.stringify({ event: 'test_naming_ok', checkedCount: res.checkedCount })}\n`);
 }
-
-if (violations.length > 0) {
-  console.error('❌ [Test Naming Governance] Violações encontradas:');
-  for (const v of violations) console.error(`  - ${v}`);
-  process.exit(1);
-}
-
-console.log(`✅ [Test Naming Governance] ${files.length} arquivo(s) de teste verificados com 0 violações semânticas.`);

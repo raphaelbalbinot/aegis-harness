@@ -13,6 +13,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { computeIssueFinOpsMarkdown } from './aegis-finops-telemetry.mjs';
+import { recordGateStamp } from './aegis-hook-guard.mjs';
 
 const BDD_LINE_REGEX =
   /^\s*(?:#{1,6}\s+|\d+\.\s+|[-*]\s+)?(?:\*\*|__)?(?:Cen[aá]rio|Dado|Quando|Ent[aã]o|E\s)(?:\*\*|__|:|\b)/i;
@@ -48,6 +49,21 @@ export function extractBddClauses(rawText, emptyMessage) {
   return bddLines.length > 0 ? bddLines.join('\n') : emptyMessage;
 }
 
+function fetchIssueBodySafe(issueId, root) {
+  try {
+    return execFileSync('gh', ['issue', 'view', String(issueId)], {
+      cwd: root,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+      timeout: GH_CLI_TIMEOUT_MS,
+      env: NON_INTERACTIVE_CLI_ENV,
+    });
+  } catch (err) {
+    process.stderr.write(`[WARN] Falha ao consultar issue #${issueId}: ${err instanceof Error ? err.message : String(err)}\n`);
+    return '';
+  }
+}
+
 /**
  * Carrega requisitos da GitHub Issue (`gh issue view`), do plano local (`--plan`) ou de alteração pontual (`--context`).
  * @param {{ issueId?: string | number; planPath?: string; context?: string; root: string }} params
@@ -56,22 +72,10 @@ function readIssueOrPlanRequirements({ issueId, planPath, context, root }) {
   let issueContent = '';
   let planContent = '';
   let bddChecklistContent = '';
-
   if (issueId) {
-    try {
-      issueContent = execFileSync('gh', ['issue', 'view', String(issueId)], {
-        cwd: root,
-        encoding: 'utf8',
-        stdio: ['ignore', 'pipe', 'pipe'],
-        timeout: GH_CLI_TIMEOUT_MS,
-        env: NON_INTERACTIVE_CLI_ENV,
-      });
-      bddChecklistContent = extractBddClauses(
-        issueContent,
-        'Nenhuma cláusula BDD formal detectada automaticamente; valide os Critérios de Aceite da Issue.',
-      );
-    } catch (err) {
-      process.stderr.write(`[WARN] Falha ao consultar issue #${issueId}: ${err instanceof Error ? err.message : String(err)}\n`);
+    issueContent = fetchIssueBodySafe(issueId, root);
+    if (issueContent) {
+      bddChecklistContent = extractBddClauses(issueContent, 'Nenhuma cláusula BDD formal detectada automaticamente; valide os Critérios de Aceite da Issue.');
     }
   }
   if (planPath) {
@@ -84,12 +88,8 @@ function readIssueOrPlanRequirements({ issueId, planPath, context, root }) {
     }
   }
   if (!issueId && !planPath) {
-    planContent =
-      context && context.trim() !== ''
-        ? context.trim()
-        : 'Alteração pontual executada sem GitHub Issue e sem implementation_plan.md.';
-    bddChecklistContent =
-      'Alteração pontual (sem Issue/Plano formal): validar comportamento esperado, testes automatizados e ausência de regressões diretamente sobre o diff.';
+    planContent = context?.trim() ? context.trim() : 'Alteração pontual executada sem GitHub Issue e sem implementation_plan.md.';
+    bddChecklistContent = 'Alteração pontual (sem Issue/Plano formal): validar comportamento esperado, testes automatizados e ausência de regressões diretamente sobre o diff.';
   }
   return { issueContent, planContent, bddChecklistContent };
 }

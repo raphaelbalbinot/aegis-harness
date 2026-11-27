@@ -1,226 +1,105 @@
-"""
-Portão Determinístico Unificado de 12 Gates de Auditoria e Verificação do Awencanto (scripts/audit-verify.py).
+#!/usr/bin/env python3
+"""templates/scripts-python/audit-verify.py — Motor Políglota Sem Shell (100% Python Stdlib)."""
 
-Executa em sequência os 12 Portões Determinísticos (Regra 1.7.2 e Regra 1.18):
- 1. Lockfile & Dependency Sync (check-lockfile-sync.py)
- 2. Python Syntax & Bytecode Compile (py_compile)
- 3. Structural AST Security & Guardrails (ast-grep + Cloud Run static guardrails)
- 4. Architecture Boundaries & Zero Circular Imports (dependency-cruiser + check-architecture-boundaries.py)
- 5. Dead Code & Unused Symbols (knip + check-dead-code.py)
- 6. Prompt & Model Registry Integrity (prompt_models_registry.json + templates .md)
- 7. RVC v2 & Solfeggio Acoustic Safety (URI prefix validation + pickle-free serialization)
- 8. Triple Telemetry & Financial Buckets Contract (4 visões financeiras + is_test_account)
- 9. Archify 3D & Graph Anti-Drift (sync-architecture-graph.mjs --check)
-10. Semantic Test Naming Governance (check-test-naming-governance.py)
-11. Automated Pytest Suite (pytest nos 5 domínios)
-12. Clean Code 22/22 Zero Tolerance Audit (scan-clean-code.mjs --enforce-zero-rules)
-"""
-
-from __future__ import annotations
-
+import argparse
 import json
-from pathlib import Path
-import py_compile
+import os
+import re
+import runpy
 import shutil
 import subprocess
 import sys
+from pathlib import Path
+from typing import Any
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
-
-
-def _resolve_python_executable() -> str:
-    venv_win = REPO_ROOT / ".venv" / "Scripts" / "python.exe"
-    if venv_win.exists():
-        return str(venv_win)
-    venv_unix = REPO_ROOT / ".venv" / "bin" / "python"
-    if venv_unix.exists():
-        return str(venv_unix)
-    return sys.executable
-
-
-def _resolve_cli_binary(name: str) -> str:
-    found = shutil.which(name)
-    if found:
-        return found
-    win_cmd = shutil.which(f"{name}.cmd")
-    return win_cmd or name
+GATE_TIMEOUT_SECONDS = 120
+ALLOWED_BINS = {
+    "node", "npm", "npx", "pnpm", "yarn", "python", "python3", "pytest",
+    "uv", "ruff", "mypy", "php", "composer", "phpunit", "pest", "phpstan",
+    "vendor/bin/phpunit", "vendor/bin/pest", "vendor/bin/phpstan", "go",
+    "cargo", "mvn", "gradle", "dotnet",
+}
+SHELL_METACHARS = re.compile(r"[&|;<>`$'\"\r\n]")
+EVAL_FLAGS = {"-e", "--eval", "-c", "-r"}
+INTERPRETERS = {"node", "python", "python3", "php"}
 
 
-def _run_subprocess(args: list[str]) -> tuple[bool, str]:
-    proc = subprocess.run(
-        args,
-        cwd=str(REPO_ROOT),
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    output = f"{proc.stdout}\n{proc.stderr}".strip()
-    return proc.returncode == 0, output
+def _load_hook_guard_ns() -> dict[str, Any]:
+    return runpy.run_path(str(Path(__file__).with_name("aegis-hook-guard.py")))
 
 
-def gate_01_lockfile_sync() -> tuple[bool, str]:
-    script = REPO_ROOT / "scripts" / "check-lockfile-sync.py"
-    return _run_subprocess([_resolve_python_executable(), str(script)])
+def _parse_and_validate_gate(command: str | list[str]) -> list[str]:
+    if isinstance(command, str):
+        if SHELL_METACHARS.search(command):
+            raise ValueError(f"Metacaracteres/aspas proibidos em gate: recebido '{command}', esperado tokens limpos.")
+        tokens = [tok for tok in command.split() if tok]
+    else:
+        tokens = [str(tok) for tok in command if str(tok)]
+    if not tokens:
+        raise ValueError("Gate inválido: recebido comando vazio, esperado ao menos 1 executável.")
+    base_cmd = tokens[0].replace("\\", "/")
+    if not any(base_cmd == allowed or base_cmd.endswith(f"/{allowed}") for allowed in ALLOWED_BINS):
+        raise ValueError(f"Executável fora da allowlist: recebido '{base_cmd}', esperado item de ALLOWED_BINS.")
+    for tok in tokens:
+        if SHELL_METACHARS.search(tok):
+            raise ValueError(f"Token inseguro bloqueado: recebido '{tok}', esperado sem metacaracteres.")
+        if tok in EVAL_FLAGS and base_cmd in INTERPRETERS:
+            raise ValueError(f"Eval inline bloqueado: recebido flag '{tok}' em '{base_cmd}', esperado arquivo de script.")
+    return tokens
 
 
-def _compile_folder(folder: str) -> list[str]:
-    target_dir = REPO_ROOT / folder
-    if not target_dir.exists():
-        return []
-    errors: list[str] = []
-    for py_file in target_dir.rglob("*.py"):
-        try:
-            py_compile.compile(str(py_file), doraise=True)
-        except py_compile.PyCompileError as exc:
-            errors.append(str(exc))
-    return errors
+def _run_single_gate(command: str | list[str], repo_root: Path) -> None:
+    tokens = _parse_and_validate_gate(command)
+    resolved_bin = shutil.which(tokens[0], path=os.environ.get("PATH")) if "os" in globals() else shutil.which(tokens[0])
+    executable = resolved_bin or str(repo_root / tokens[0]) if (repo_root / tokens[0]).exists() else (resolved_bin or tokens[0])
+    try:
+        subprocess.run([executable, *tokens[1:]], cwd=repo_root, shell=False, timeout=GATE_TIMEOUT_SECONDS, check=True)
+    except subprocess.CalledProcessError as err:
+        raise RuntimeError(f"Gate falhou: comando={tokens}, recebido exit={err.returncode}, esperado 0.") from err
 
 
-def gate_02_py_compile() -> tuple[bool, str]:
-    errors: list[str] = []
-    for folder in ("app", "scripts", "tests"):
-        errors.extend(_compile_folder(folder))
-    if errors:
-        return False, "; ".join(errors)
-    return True, "Sintaxe Python (py_compile) validada em app/, scripts/ e tests/."
+def _read_gates_from_config(config_path: Path) -> list[dict[str, Any]]:
+    if not config_path.is_file():
+        raise FileNotFoundError(f"Configuração ausente: recebido {config_path}, esperado harness.config.json.")
+    parsed = json.loads(config_path.read_text(encoding="utf-8"))
+    gates = parsed.get("gates") or (parsed.get("auditVerify") or {}).get("gates") or []
+    if not isinstance(gates, list) or len(gates) == 0:
+        raise ValueError(f"Lista de gates vazia em {config_path}: recebido {len(gates) if isinstance(gates, list) else type(gates).__name__}, esperado >= 1 gate.")
+    return gates
 
 
-def _check_static_cloudrun_guardrails() -> list[str]:
-    errors: list[str] = []
-    for py_file in (REPO_ROOT / "app").rglob("*.py"):
-        content = py_file.read_text(encoding="utf-8", errors="ignore")
-        rel = py_file.relative_to(REPO_ROOT).as_posix()
-        if "fal_client.subscribe(" in content:
-            errors.append(f"[Regra 1.5.3] Uso proibido de fal_client.subscribe em {rel}.")
+def run_audit_verify(repo_root: Path) -> int:
+    guard_ns = _load_hook_guard_ns()
+    gates = _read_gates_from_config(repo_root / "harness.config.json")
+    for gate in gates:
+        raw_cmd = gate.get("command") if isinstance(gate, dict) else None
+        if not raw_cmd:
+            raise ValueError(f"Gate sem campo command: recebido {gate}, esperado string ou list[str].")
+        _run_single_gate(raw_cmd, repo_root)
 
-    main_content = (REPO_ROOT / "app" / "main.py").read_text(encoding="utf-8", errors="ignore")
-    if "hmac.compare_digest" not in main_content:
-        errors.append("[Regra 1.5.5] hmac.compare_digest ausente em app/main.py.")
-    if "shutil.rmtree" not in main_content:
-        errors.append("[Regra 1.5.4] shutil.rmtree ausente em app/main.py.")
-
-    for doc_name in ("PRD.md", "ARCHITECTURE.md", "DIRETRIZES_CRIATIVAS.md"):
-        if not (REPO_ROOT / "docs" / doc_name).exists():
-            errors.append(f"[Regra 1.4] Documento obrigatório ausente: docs/{doc_name}.")
-    return errors
-
-
-def gate_03_ast_grep_and_security_guardrails() -> tuple[bool, str]:
-    static_errs = _check_static_cloudrun_guardrails()
-    if static_errs:
-        return False, "; ".join(static_errs)
-    npx_bin = _resolve_cli_binary("npx")
-    ok_sg, out_sg = _run_subprocess([npx_bin, "ast-grep", "scan"])
-    if not ok_sg:
-        return False, out_sg
-    return True, "Guardrails AST (ast-grep) e Cloud Run/Segurança validados."
-
-
-def gate_04_architecture_boundaries() -> tuple[bool, str]:
-    npx_bin = _resolve_cli_binary("npx")
-    ok_dc, out_dc = _run_subprocess([npx_bin, "depcruise", "scripts", "--config", ".dependency-cruiser.cjs"])
-    if not ok_dc:
-        return False, out_dc
-    py_script = REPO_ROOT / "scripts" / "check-architecture-boundaries.py"
-    return _run_subprocess([_resolve_python_executable(), str(py_script)])
-
-
-def gate_05_dead_code_and_knip() -> tuple[bool, str]:
-    npx_bin = _resolve_cli_binary("npx")
-    ok_knip, out_knip = _run_subprocess([npx_bin, "knip", "--config", "knip.jsonc", "--no-progress"])
-    if not ok_knip:
-        return False, out_knip
-    py_script = REPO_ROOT / "scripts" / "check-dead-code.py"
-    return _run_subprocess([_resolve_python_executable(), str(py_script)])
-
-
-def gate_06_prompt_and_registry_integrity() -> tuple[bool, str]:
-    prompts_dir = REPO_ROOT / "app" / "prompts"
-    reg_path = prompts_dir / "prompt_models_registry.json"
-    if not reg_path.exists():
-        return False, "prompt_models_registry.json ausente em app/prompts/."
-    registry = json.loads(reg_path.read_text(encoding="utf-8")).get("prompts", {})
-    for stage_key in ("audio_diagnosis", "solfeggio_decision", "lyrics_composer", "music_generation"):
-        if stage_key not in registry:
-            return False, f"Estágio '{stage_key}' ausente em prompt_models_registry.json."
-    for md_file in ("audio_diagnosis.md", "lyrics_composer.md", "vocal_language_section.md", "music_generation_eclectic_celtic.md"):
-        if not (prompts_dir / md_file).exists():
-            return False, f"Template de prompt obrigatório ausente: app/prompts/{md_file}."
-    return True, "Integridade de templates .md/XML e prompt_models_registry.json validada."
-
-
-def gate_07_rvc_and_solfeggio_acoustic_safety() -> tuple[bool, str]:
-    rvc_text = (REPO_ROOT / "app" / "services" / "rvc_service.py").read_text(encoding="utf-8")
-    for required_token in ("validate_model_gcs_uri", "submit_process_song_job", "get_voice_acoustic_profile"):
-        if required_token not in rvc_text:
-            return False, f"Guardrail obrigatório RVC v2 ({required_token}) ausente em app/services/rvc_service.py."
-    if "pickle.loads" in rvc_text or "MAGIC_PTH_HEADER" in rvc_text:
-        return False, "Código sintético legado (MAGIC_PTH_HEADER) ou pickle.loads detectado em rvc_service.py."
-    for legacy_file in (
-        REPO_ROOT / "app" / "services" / "rvc_v2_models.py",
-        REPO_ROOT / "app" / "services" / "fal_audio_service.py",
-        REPO_ROOT / "scripts" / "train_rvc_cloudbuild.py",
-    ):
-        if legacy_file.exists():
-            return False, f"Arquivo legado proibido (Zero-Zombie Regra 1.12) ainda existe: {legacy_file.name}."
-    return True, "Segurança acústica RVC v2 Oficial (Cloud Run Job dispatch + validação de prefixo GCS) validada."
-
-
-def gate_08_triple_telemetry_contract() -> tuple[bool, str]:
-    tel_text = (REPO_ROOT / "app" / "services" / "telemetry_service.py").read_text(encoding="utf-8")
-    for required_token in ("invoice_total", "production", "failed_and_retries", "dev_and_test", "is_test_account"):
-        if required_token not in tel_text:
-            return False, f"Token obrigatório de telemetria '{required_token}' ausente em telemetry_service.py."
-    return True, "Contrato de Telemetria Tripla, 4 visões financeiras e is_test_account validados."
-
-
-def gate_09_archify_anti_drift() -> tuple[bool, str]:
-    node_bin = _resolve_cli_binary("node")
-    script = REPO_ROOT / "scripts" / "sync-architecture-graph.mjs"
-    return _run_subprocess([node_bin, str(script), "--check"])
-
-
-def gate_10_test_naming_governance() -> tuple[bool, str]:
-    script = REPO_ROOT / "scripts" / "check-test-naming-governance.py"
-    return _run_subprocess([_resolve_python_executable(), str(script)])
-
-
-def gate_11_pytest_suite() -> tuple[bool, str]:
-    return _run_subprocess([_resolve_python_executable(), "-m", "pytest", "-q"])
-
-
-def gate_12_clean_code_zero_tolerance() -> tuple[bool, str]:
-    node_bin = _resolve_cli_binary("node")
-    scanner = REPO_ROOT / ".agent" / "skills" / "clean-code-audit" / "scripts" / "scan-clean-code.mjs"
-    return _run_subprocess([node_bin, str(scanner), "--enforce-zero-rules"])
-
-
-def main() -> int:
-    sys.stdout.write("=== Awencanto 12-Gate Deterministic Audit (scripts/audit-verify.py) ===\n")
-    gates = [
-        ("01/12 Lockfile & Dependency Sync", gate_01_lockfile_sync),
-        ("02/12 Python Bytecode Compile", gate_02_py_compile),
-        ("03/12 Structural AST & Security Guardrails", gate_03_ast_grep_and_security_guardrails),
-        ("04/12 Architecture Boundaries & DAG", gate_04_architecture_boundaries),
-        ("05/12 Dead Code & Unused Symbols (Knip + AST)", gate_05_dead_code_and_knip),
-        ("06/12 Prompt & Model Registry Integrity", gate_06_prompt_and_registry_integrity),
-        ("07/12 RVC v2 & Solfeggio Acoustic Safety", gate_07_rvc_and_solfeggio_acoustic_safety),
-        ("08/12 Triple Telemetry & Financial Contract", gate_08_triple_telemetry_contract),
-        ("09/12 Archify 3D & Graph Anti-Drift", gate_09_archify_anti_drift),
-        ("10/12 Semantic Test Naming Governance", gate_10_test_naming_governance),
-        ("11/12 Automated Pytest Suite (5 Domains)", gate_11_pytest_suite),
-        ("12/12 Clean Code 22/22 Zero Tolerance", gate_12_clean_code_zero_tolerance),
-    ]
-    for label, gate_fn in gates:
-        ok, details = gate_fn()
-        status_str = "OK  " if ok else "FAIL"
-        sys.stdout.write(f"[{label}] {status_str} - {details}\n")
-        if not ok:
-            return 1
-
-    sys.stdout.write("=== RESULTADO FINAL: 12/12 GATES APROVADOS (Exit Code 0) ===\n")
+    budget = guard_ns["check_rule_files_budget"](repo_root)
+    if not budget["ok"]:
+        sys.stderr.write(json.dumps({"event": "rules_budget_failed", **budget}) + "\n")
+        return 1
+    skills_budget = guard_ns["check_skills_frontmatter_budget"](repo_root)
+    if skills_budget.get("warn"):
+        sys.stderr.write(json.dumps({"event": "skills_budget_warn", **skills_budget}) + "\n")
+    guard_ns["record_gate_stamp"](repo_root, "auditVerifyPassedAt")
+    sys.stdout.write(json.dumps({"event": "audit_verify_ok", "gatesCount": len(gates)}) + "\n")
     return 0
 
 
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Executa gates determinísticos sem shell (Python Stdlib).")
+    parser.add_argument("--root", help="Diretório raiz do repositório.")
+    args = parser.parse_args()
+    repo_root = Path(args.root).resolve() if args.root else Path.cwd()
+    try:
+        return run_audit_verify(repo_root)
+    except Exception as err:
+        sys.stderr.write(json.dumps({"event": "audit_verify_failed", "error": str(err)}) + "\n")
+        return 1
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    raise SystemExit(main())

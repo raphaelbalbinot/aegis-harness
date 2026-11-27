@@ -1,214 +1,186 @@
 #!/usr/bin/env node
+// @ts-check
 /**
- * scripts/audit-repo.mjs
+ * templates/scripts/audit-repo.mjs — Auditoria Estrutural Multi-OS (CWE-78 & Fence-Break Safe)
  *
- * Motor universal Multi-OS (Windows, Linux, macOS, Containers) de auditoria
- * estrutural e arquitetural do repositório (Aegis Engineering Harness).
- * Gera `scratch/repo_audit_prompt.md` com uso exclusivo de `execFileSync` (CWE-78 safe).
+ * Gera `scratch/repo_audit_prompt.md` com `execFileSync` (timeout + non-interactive env),
+ * diagnóstico explícito de erros (F-18) e cercas dinâmicas anti-fence-break (F-24).
  */
-
 import fs from 'node:fs';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { execFileSync } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
 
-const EXCLUDED_TREE_REGEX = /node_modules|\.git|dist|build|\.next|^workspace\/|^scratch\//;
+const CMD_TIMEOUT_MS = 15000;
+const MIN_FENCE_TICKS = 4;
+const EXCLUDED_TREE_RE = /node_modules|\.git|dist|build|\.next|^workspace\/|^scratch\//;
+const SAFE_CLI_ENV = {
+  ...process.env,
+  GH_PROMPT_DISABLED: '1',
+  GIT_TERMINAL_PROMPT: '0',
+};
+
+function resolveWinNodeCli(cmd, args) {
+  if (process.platform !== 'win32' || (cmd !== 'npm' && cmd !== 'npx')) return { bin: cmd, finalArgs: args };
+  const cliJs = path.join(path.dirname(process.execPath), 'node_modules', cmd, 'bin', `${cmd}-cli.js`);
+  return fs.existsSync(cliJs) ? { bin: process.execPath, finalArgs: [cliJs, ...args] } : { bin: cmd, finalArgs: args };
+}
 
 /**
- * Executa um comando externo via `execFileSync` retornando stdout ou mensagem de fallback.
- * @param {{ cmd: string; args: string[]; cwd: string; fallbackMessage: string }} execSpec
- * @returns {string}
+ * Envolve conteúdo arbitrário em cerca Markdown dinâmica imune a injeção de crases (F-24).
+ * Exemplo: wrapDynamicFence('a ``` b', 'text')
+ * @param {string} rawText
+ * @param {string} [lang]
  */
+export function wrapDynamicFence(rawText, lang = 'text') {
+  const safeBody = String(rawText ?? '');
+  const runs = safeBody.match(/`+/g) ?? [];
+  const maxRun = runs.reduce((acc, item) => Math.max(acc, item.length), MIN_FENCE_TICKS - 1);
+  const fence = '`'.repeat(maxRun + 1);
+  return `${fence}${lang}\n${safeBody}\n${fence}`;
+}
+
 function runSafeCommand({ cmd, args, cwd, fallbackMessage }) {
+  const { bin, finalArgs } = resolveWinNodeCli(cmd, args);
   try {
-    const out = execFileSync(cmd, args, {
+    const out = execFileSync(bin, finalArgs, {
       cwd,
       encoding: 'utf8',
+      timeout: CMD_TIMEOUT_MS,
+      env: SAFE_CLI_ENV,
       stdio: ['ignore', 'pipe', 'pipe'],
+      shell: false,
     });
     return out.trim() !== '' ? out.trim() : fallbackMessage;
   } catch (err) {
-    const stdout = err && typeof err === 'object' && 'stdout' in err ? String(err.stdout ?? '').trim() : '';
-    return stdout !== '' ? stdout : fallbackMessage;
+    const errObj = /** @type {{ stdout?: string; stderr?: string; status?: number; message?: string }} */ (err ?? {});
+    const stdOut = String(errObj.stdout ?? '').trim();
+    const stdErr = String(errObj.stderr ?? '').trim();
+    if (stdOut || stdErr) {
+      return `[Falha exit=${errObj.status ?? 'err'}]\n${[stdOut, stdErr].filter(Boolean).join('\n')}`;
+    }
+    return fallbackMessage;
   }
 }
 
-/**
- * Coleta a árvore de arquivos rastreados pelo Git filtrando diretórios efêmeros.
- * @param {string} root
- * @returns {string}
- */
 function collectRepoTree(root) {
   const raw = runSafeCommand({ cmd: 'git', args: ['ls-files'], cwd: root, fallbackMessage: '' });
-  if (raw === '') return 'Git não inicializado ou falha ao listar arquivos.';
-  return raw
-    .split(/\r?\n/)
-    .filter((f) => f && !EXCLUDED_TREE_REGEX.test(f))
-    .join('\n');
+  if (!raw || raw.startsWith('[Falha')) return 'Git não inicializado ou falha ao listar arquivos.';
+  return raw.split(/\r?\n/).filter((f) => f && !EXCLUDED_TREE_RE.test(f)).join('\n');
 }
 
-/**
- * Lê os manifestos `package.json` existentes na raiz e em subpacotes padrão.
- * @param {string} root
- * @returns {string}
- */
-function readWorkspacePackageManifests(root) {
-  const relCandidates = ['package.json', 'frontend/package.json', 'backend/package.json'];
+function readWorkspaceManifests(root) {
+  const candidates = ['package.json', 'frontend/package.json', 'backend/package.json', 'pyproject.toml', 'composer.json', 'go.mod', 'Cargo.toml'];
   const chunks = [];
-  for (const rel of relCandidates) {
+  for (const rel of candidates) {
     const abs = path.join(root, rel);
-    if (fs.existsSync(abs)) {
-      chunks.push(`// ${rel}\n${fs.readFileSync(abs, 'utf8')}`);
-    }
+    if (fs.existsSync(abs)) chunks.push(`// ${rel}\n${fs.readFileSync(abs, 'utf8')}`);
   }
-  return chunks.length > 0 ? chunks.join('\n') : '// Nenhum package.json encontrado';
+  return chunks.length > 0 ? chunks.join('\n\n') : '// Nenhum manifesto encontrado';
 }
 
-/**
- * Executa checagens opcionais de Dependency-Cruiser, TypeScript e Guardrails.
- * @param {string} root
- */
-function runRepoGuardrailChecks(root) {
-  const depCruiserContent = fs.existsSync(path.join(root, '.dependency-cruiser.js'))
-    ? runSafeCommand({
-        cmd: 'npx',
-        args: ['depcruise', '--config', '.dependency-cruiser.js', 'frontend/src', 'backend/src'],
-        cwd: root,
-        fallbackMessage: 'Sem violações reportadas.',
-      })
-    : 'Não executado';
+function runOptionalPackageScript(root, subDir, scriptName) {
+  const dir = subDir ? path.join(root, subDir) : root;
+  const pkgPath = path.join(dir, 'package.json');
+  if (!fs.existsSync(pkgPath)) return 'Não aplicável';
+  const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
+  if (!pkg.scripts?.[scriptName]) return `Script "${scriptName}" ausente em ${subDir || '.'}/package.json`;
+  const args = subDir ? ['run', scriptName, '--prefix', subDir] : ['run', scriptName];
+  return runSafeCommand({ cmd: 'npm', args, cwd: root, fallbackMessage: 'OK (sem saída)' });
+}
 
-  const tscFront = runSafeCommand({ cmd: 'npm', args: ['run', 'typecheck', '--prefix', 'frontend'], cwd: root, fallbackMessage: 'Não aplicável' });
-  const tscBack = runSafeCommand({ cmd: 'npm', args: ['run', 'typecheck', '--prefix', 'backend'], cwd: root, fallbackMessage: 'Não aplicável' });
-  const astOut = runSafeCommand({ cmd: 'npm', args: ['run', 'ast:scan'], cwd: root, fallbackMessage: 'Não aplicável' });
-  const knipOut = runSafeCommand({ cmd: 'npm', args: ['run', 'audit:dead-code'], cwd: root, fallbackMessage: 'Não aplicável' });
+function runRepoGuardrailChecks(root) {
+  const depTarget = fs.existsSync(path.join(root, 'src')) ? 'src' : '.';
+  const depCruiserContent = fs.existsSync(path.join(root, '.dependency-cruiser.js'))
+    ? runSafeCommand({ cmd: 'npx', args: ['depcruise', '--config', '.dependency-cruiser.js', depTarget], cwd: root, fallbackMessage: 'Sem violações reportadas.' })
+    : 'Não configurado (.dependency-cruiser.js ausente)';
+  const tscRoot = runOptionalPackageScript(root, '', 'typecheck');
+  const tscFront = runOptionalPackageScript(root, 'frontend', 'typecheck');
+  const tscBack = runOptionalPackageScript(root, 'backend', 'typecheck');
+  const astOut = runOptionalPackageScript(root, '', 'ast:scan');
+  const knipOut = runOptionalPackageScript(root, '', 'audit:dead-code');
 
   return {
     depCruiserContent,
-    tscContent: `// Frontend typecheck:\n${tscFront}\n\n// Backend typecheck:\n${tscBack}`,
+    tscContent: [`Root: ${tscRoot}`, `Frontend: ${tscFront}`, `Backend: ${tscBack}`].join('\n'),
     guardrailsContent: `// ast-grep:\n${astOut}\n\n// knip:\n${knipOut}`,
   };
 }
 
-/**
- * Extrai os cabeçalhos Markdown (`#`, `##`, `###`) do documento de arquitetura do projeto.
- * @param {string} root
- * @returns {string}
- */
 function readArchitectureHeadings(root) {
-  const candidates = [path.join(root, 'docs', 'ARCHITECTURE.md'), path.join(root, 'docs', 'architecture.md')];
-  const found = candidates.find((p) => fs.existsSync(p));
-  if (!found) return 'Arquivo docs/architecture.md não encontrado.';
-  const headings = fs
-    .readFileSync(found, 'utf8')
-    .split(/\r?\n/)
-    .filter((line) => /^#{1,3}\s+/.test(line));
+  const found = ['ARCHITECTURE.md', 'architecture.md'].map((n) => path.join(root, 'docs', n)).find((p) => fs.existsSync(p));
+  if (!found) return 'Arquivo docs/ARCHITECTURE.md não encontrado.';
+  const headings = fs.readFileSync(found, 'utf8').split(/\r?\n/).filter((line) => /^#{1,3}\s+/.test(line));
   return headings.length > 0 ? headings.join('\n') : 'Sem cabeçalhos detectados.';
 }
 
-/**
- * Monta o texto Markdown do dossiê de auditoria estrutural do repositório.
- * @param {Record<string, string>} auditSections
- * @returns {string}
- */
-function buildRepoAuditPromptText(auditSections) {
+function buildRepoAuditPromptText(sections) {
   return [
     'Papel: Arquiteto de Software e Auditor de Segurança Sênior.',
-    'Contexto:',
-    'Auditoria estrutural e arquitetural do repositório (Aegis Engineering Harness).',
+    'Contexto: Auditoria estrutural e arquitetural do repositório (Aegis Engineering Harness).',
     '',
     '0. Panorama Incremental (Issues Abertas e Índice Arquitetural):',
-    '```text',
-    auditSections.openIssuesContent,
-    '```',
-    '```text',
-    auditSections.archOutlineContent,
-    '```',
+    wrapDynamicFence(sections.openIssuesContent, 'text'),
+    wrapDynamicFence(sections.archOutlineContent, 'text'),
     '',
     '1. Árvore de arquivos do repositório:',
-    '```text',
-    auditSections.treeContent,
-    '```',
+    wrapDynamicFence(sections.treeContent, 'text'),
     '',
-    '2. Manifestos package.json:',
-    '```json',
-    auditSections.packageJsonContent,
-    '```',
+    '2. Manifestos do Projeto:',
+    wrapDynamicFence(sections.manifestsContent, 'json'),
     '',
     '3. Relatório de Fronteiras / Dependency-Cruiser:',
-    '```text',
-    auditSections.depCruiserContent,
-    '```',
+    wrapDynamicFence(sections.depCruiserContent, 'text'),
     '',
-    '4. Verificação de Tipos nos Workspaces:',
-    '```text',
-    auditSections.tscContent,
-    '```',
+    '4. Verificação de Tipos:',
+    wrapDynamicFence(sections.tscContent, 'text'),
     '',
     '5. Guardrails Sintáticos (ast-grep) e Código Morto (Knip):',
-    '```text',
-    auditSections.guardrailsContent,
-    '```',
+    wrapDynamicFence(sections.guardrailsContent, 'text'),
     '',
-    'Objetivo:',
-    '1. [Fronteiras, Estrutura e Drift Arquitetural]: Há violações de camadas ou divergência com docs/architecture.md?',
-    '2. [Saúde de Dependências]: Há dependências obsoletas, duplicadas ou órfãs?',
-    '3. [Tipagem e Governança]: Há falhas críticas de tipagem ou guardrails?',
-    '',
-    'Diretriz: Seja conciso. Agrupe problemas como "Propostas de Novas Issues Atômicas". Se íntegro, responda "APROVADO".',
+    'Objetivo: Aponte desvios estruturais como "Propostas de Novas Issues Atômicas" com Gherkin. Se íntegro, responda "APROVADO".',
   ].join('\n');
 }
 
 /**
- * Gera o dossiê completo de auditoria estrutural do repositório em `scratch/repo_audit_prompt.md`.
+ * Gera o dossiê completo de auditoria estrutural em `scratch/repo_audit_prompt.md` e `scratch/audit_prompt.md`.
  * Exemplo: generateRepoAuditDossier({ root: process.cwd() });
- *
- * @param {{ root?: string; scope?: string; maxFiles?: string | number; maxLinesPerFile?: string | number }} [options]
- * @returns {string}
+ * @param {{ root?: string }} [options]
  */
 export function generateRepoAuditDossier(options = {}) {
   const root = options.root ?? process.cwd();
   const checks = runRepoGuardrailChecks(root);
   const prompt = buildRepoAuditPromptText({
-    openIssuesContent: runSafeCommand({
-      cmd: 'gh',
-      args: ['issue', 'list', '--state', 'open', '--limit', '30'],
-      cwd: root,
-      fallbackMessage: 'Nenhuma issue aberta listada no momento.',
-    }),
+    openIssuesContent: runSafeCommand({ cmd: 'gh', args: ['issue', 'list', '--state', 'open', '--limit', '30'], cwd: root, fallbackMessage: 'Nenhuma issue aberta listada no momento.' }),
     archOutlineContent: readArchitectureHeadings(root),
     treeContent: collectRepoTree(root),
-    packageJsonContent: readWorkspacePackageManifests(root),
+    manifestsContent: readWorkspacePackageManifestsCompat(root),
     depCruiserContent: checks.depCruiserContent,
     tscContent: checks.tscContent,
     guardrailsContent: checks.guardrailsContent,
   });
 
   const scratchDir = path.join(root, 'scratch');
-  if (!fs.existsSync(scratchDir)) {
-    fs.mkdirSync(scratchDir, { recursive: true });
-  }
+  fs.mkdirSync(scratchDir, { recursive: true });
   fs.writeFileSync(path.join(scratchDir, 'repo_audit_prompt.md'), prompt, 'utf8');
+  fs.writeFileSync(path.join(scratchDir, 'audit_prompt.md'), prompt, 'utf8');
   return prompt;
 }
 
-/**
- * Faz o parsing dos argumentos CLI do `audit-repo.mjs`.
- * @param {string[]} argv
- */
+function readWorkspacePackageManifestsCompat(root) {
+  return readWorkspaceManifests(root);
+}
+
 function parseAuditCliArgs(argv) {
-  /** @type {Record<string, string>} */
-  const options = {};
+  /** @type {{ root?: string }} */
+  const parsed = {};
   for (let i = 0; i < argv.length; i++) {
-    if (argv[i] === '--root') options.root = argv[++i];
-    else if (argv[i] === '--scope') options.scope = argv[++i];
-    else if (argv[i] === '--max-files') options.maxFiles = argv[++i];
-    else if (argv[i] === '--max-lines-per-file') options.maxLinesPerFile = argv[++i];
+    if (argv[i] === '--root' && argv[i + 1]) parsed.root = argv[++i];
   }
-  return options;
+  return parsed;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   generateRepoAuditDossier(parseAuditCliArgs(process.argv.slice(2)));
-  process.stdout.write('[OK] Auditoria estrutural gerada com sucesso.\n');
+  process.stdout.write(`${JSON.stringify({ event: 'repo_audit_generated', output: 'scratch/repo_audit_prompt.md' })}\n`);
 }

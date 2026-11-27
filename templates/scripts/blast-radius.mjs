@@ -61,6 +61,8 @@ const GOVERNANCE_AXIS_RULES = [
   },
 ];
 
+const GOVERNANCE_SURFACE_REGEX = /^(?:harness\.config\.json|AGENTS\.md|CLAUDE\.md|\.github\/workflows\/.*|\.agents\/hooks\.json|\.claude\/settings\.json|\.cursor\/hooks\.json|scripts\/.*)$/i;
+
 const DEFAULT_SECURITY_SURFACE_REGEX =
   /(?:^|\/)(?:api|routes|webhooks?|auth|oidc|security|storage|ai|prompts|workers?)(?:\/|$)|(?:^|\/|[._-])(?:auth|oidc|security|webhook|prompt-shield|sanitize|jwt|oauth|rbac)(?:[._-]|\/|$)|(?:^|\/)(?:main\.py|schemas\.py|firestore\.rules|storage\.rules)$/i;
 
@@ -70,7 +72,7 @@ const WEB_FILE_REGEX = /\.(?:tsx|jsx|css|scss|html|vue|svelte)$/i;
  * Carrega padrões customizados de `harness.config.json` (se existir) para manter o script 100% agnóstico de projeto.
  * @param {string} [repoRoot]
  */
-function loadHarnessBlastConfig(repoRoot = ROOT) {
+function loadHarnessBlastConfig(repoRoot = process.cwd()) {
   try {
     const cfgPath = path.join(repoRoot, 'harness.config.json');
     if (!fs.existsSync(cfgPath)) return { securityRegexes: [] };
@@ -93,9 +95,10 @@ function loadHarnessBlastConfig(repoRoot = ROOT) {
  * @param {string} [repoRoot]
  * @returns {boolean}
  */
-export function isSecuritySurfaceFile(filePath, repoRoot = ROOT) {
+export function isSecuritySurfaceFile(filePath, repoRoot = process.cwd()) {
   const norm = String(filePath ?? '').replace(/\\/g, '/').replace(/^[./]+/, '');
   if (!norm || /\.(test|spec|mcp)\.[^/]+$/i.test(norm) || norm.startsWith('tests/')) return false;
+  if (GOVERNANCE_SURFACE_REGEX.test(norm)) return true;
   if (DEFAULT_SECURITY_SURFACE_REGEX.test(norm)) return true;
   const { securityRegexes } = loadHarnessBlastConfig(repoRoot);
   return securityRegexes.some((/** @type {RegExp} */ re) => re.test(norm));
@@ -146,6 +149,12 @@ function resolveGitDir(repoRoot) {
   }
 }
 
+/**
+ * Registra o resultado determinístico do Blast Radius em `<gitDir>/aegis-gate-stamp.json`.
+ * Exemplo: recordBlastRadiusStamp(process.cwd(), { ceremonyTier: 'XS_EXPRESS', planGoldfishRequired: true });
+ * @param {string} repoRoot
+ * @param {Record<string, any>} evaluation
+ */
 export function recordBlastRadiusStamp(repoRoot, evaluation) {
   const gitDir = resolveGitDir(repoRoot);
   if (!gitDir) return;
@@ -177,8 +186,8 @@ function resolveRelatedDocsForTarget(foundNorm, isTest) {
   };
 }
 
-const SCAN_EXTENSIONS = ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.md'];
-const RESOLVE_EXTENSIONS = ['', '.ts', '.tsx', '.js', '.jsx', '.mjs', '.md', '/index.ts', '/index.tsx', '/index.js', '/index.mjs'];
+const SCAN_EXTENSIONS = ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.md', '.php'];
+const RESOLVE_EXTENSIONS = ['', '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.md', '.php', '/index.ts', '/index.tsx', '/index.js', '/index.mjs', '/index.cjs', '/index.php'];
 const TARGET_SEARCH_PREFIXES = [
   '',
   'src/',
@@ -208,7 +217,7 @@ const IGNORED_DIRS = new Set([
   '.turbo',
   '.gemini',
 ]);
-const IMPORT_EXPORT_REGEX = /(?:import\s+(?:[\s\S]*?from\s+)?|export\s+(?:[\s\S]*?from\s+)|import\s*\(\s*)['"]([^'"]+)['"]/g;
+const IMPORT_EXPORT_REGEX = /(?:import\s+(?:[\s\S]*?from\s+)?|export\s+(?:[\s\S]*?from\s+)|import\s*\(\s*|require\s*\(\s*|(?:include|require)(?:_once)?\s*\(?\s*|use\s+)['"]([^'"]+)['"]/g;
 const NAMED_IMPORT_REGEX = /import\s+(?:type\s+)?\{([\s\S]*?)\}\s*from\s*['"]([^'"]+)['"]/g;
 const REEXPORT_FROM_REGEX = /export\s+(?:type\s+)?(\*|\{[\s\S]*?\})\s*from\s*['"]([^'"]+)['"]/g;
 const LATE_EXPORT_BLOCK_REGEX = /export\s+(?:type\s+)?\{([^}]+)\}(?!\s*from)/g;
@@ -561,12 +570,11 @@ function indexPromptSemanticEdges(fileMap) {
  */
 function linkSubpromptToParentCommonPrompt(promptNorm, promptNode, promptEntries) {
   const baseName = path.basename(promptNorm);
-  const subMatch = baseName.match(/^(\d+(?:-[CD])?)-[123](?:[A-D])?_(.+)\.md$/);
-  if (!subMatch) return;
-  const prefix = `${subMatch[1]}_`;
+  const matchBase = baseName.replace(/_[a-z0-9]+\.md$/i, '');
+  if (!matchBase || matchBase === baseName) return;
   for (const [candidateNorm, candidateNode] of promptEntries) {
     const candidateBase = path.basename(candidateNorm);
-    if (candidateBase.startsWith(prefix) && candidateBase.endsWith('_common.md')) {
+    if (candidateBase !== baseName && candidateBase.startsWith(matchBase) && candidateBase.includes('common')) {
       candidateNode.imports.add(promptNorm);
       promptNode.importedBy.add(candidateNorm);
     }
@@ -819,7 +827,7 @@ function buildConsumerSymbolMap(foundNorm, directConsumers, fileMap) {
  * @param {string[]} directConsumers
  */
 function computeRiskLevel(totalConsumers, directConsumers) {
-  const hasCriticalDirect = directConsumers.some((c) => c.includes('route.ts') || c.includes('AutoSave'));
+  const hasCriticalDirect = directConsumers.some((c) => c.includes('route.ts') || c.includes('api/') || c.includes('config'));
   if (totalConsumers > HIGH_RISK_CONSUMER_THRESHOLD || hasCriticalDirect) return 'HIGH';
   if (directConsumers.length > 0) return 'MEDIUM';
   return 'LOW';
@@ -831,8 +839,17 @@ function computeRiskLevel(totalConsumers, directConsumers) {
  */
 function formatRecommendedVitestCommand(impactedTestSuites) {
   if (impactedTestSuites.length === 0) return '';
+  const rootDir = process.cwd();
+  const hasFrontendPkg = fs.existsSync(path.join(rootDir, 'frontend', 'package.json'));
+  const isMjs = impactedTestSuites.every((s) => s.endsWith('.mjs'));
+  if (isMjs) {
+    return `node --test ${impactedTestSuites.join(' ')}`;
+  }
   const relSuites = impactedTestSuites.map((s) => (s.startsWith('frontend/') ? s.slice('frontend/'.length) : s));
-  return `npm test --prefix frontend -- ${relSuites.join(' ')}`;
+  if (hasFrontendPkg) {
+    return `npm test --prefix frontend -- ${relSuites.join(' ')}`;
+  }
+  return `npm test -- ${impactedTestSuites.join(' ')}`;
 }
 
 /**
@@ -852,14 +869,14 @@ function formatRecommendedPlaywrightCommand(impactedE2ESuites) {
  * @param {Record<string, any>} r
  */
 function isReportEligibleForExpress(r) {
+  if (r.securitySurfaceTouched) return false;
   const totalConsumers =
     (r.metrics?.directConsumersCount ?? r.directConsumers?.length ?? 0) +
     (r.metrics?.transitiveConsumersCount ?? r.transitiveConsumers?.length ?? 0);
   return (
     totalConsumers === 0 &&
     r.riskLevel === 'LOW' &&
-    r.governanceAxis !== 'B_SECURITY_HARDENING' &&
-    !r.securitySurfaceTouched
+    r.governanceAxis !== 'B_SECURITY_HARDENING'
   );
 }
 
@@ -881,17 +898,14 @@ export function computeCeremonyTier(validReports, scopeHeterogeneity) {
 
 /**
  * Constrói o objeto de métricas numéricas de dependentes e suítes impactadas (GF-01).
- * @param {string[]} directConsumers
- * @param {Set<string>} transitiveConsumers
- * @param {string[]} impactedTestSuites
- * @param {string[]} impactedE2ESuites
+ * @param {{ directConsumers: string[]; transitiveConsumers: Set<string>; impactedTestSuites: string[]; impactedE2ESuites: string[] }} countsInput
  */
-function buildTargetMetrics(directConsumers, transitiveConsumers, impactedTestSuites, impactedE2ESuites) {
+function buildTargetMetrics(countsInput) {
   return {
-    directConsumersCount: directConsumers.length,
-    transitiveConsumersCount: transitiveConsumers.size,
-    impactedTestsCount: impactedTestSuites.length,
-    impactedE2ECount: impactedE2ESuites.length,
+    directConsumersCount: countsInput.directConsumers.length,
+    transitiveConsumersCount: countsInput.transitiveConsumers.size,
+    impactedTestsCount: countsInput.impactedTestSuites.length,
+    impactedE2ECount: countsInput.impactedE2ESuites.length,
   };
 }
 
@@ -926,7 +940,7 @@ function createTargetReportObject(ctx) {
     impactedE2ESuites,
     recommendedTestCommand: formatRecommendedVitestCommand(impactedTestSuites),
     recommendedE2ECommand: formatRecommendedPlaywrightCommand(impactedE2ESuites),
-    metrics: buildTargetMetrics(directConsumers, transitiveConsumers, impactedTestSuites, impactedE2ESuites),
+    metrics: buildTargetMetrics({ directConsumers, transitiveConsumers, impactedTestSuites, impactedE2ESuites }),
     /** @type {'XS_EXPRESS' | 'FULL_EGM_DAG'} */ ceremonyTier: 'FULL_EGM_DAG',
   };
 }
@@ -952,9 +966,9 @@ function buildTargetBlastReport(foundNorm, fileMap) {
     fileMap,
   });
   report.ceremonyTier = computeCeremonyTier([report], { stopAndWarnTriggered: false });
-  report.planGoldfishRequired = report.ceremonyTier !== 'XS_EXPRESS';
-  report.codeGoldfishRequired = !String(report.target ?? '').endsWith('.md');
-  report.goldfishRequired = report.codeGoldfishRequired;
+  report.planGoldfishRequired = true;
+  report.codeGoldfishRequired = true;
+  report.goldfishRequired = true;
   report.recommendedSkills = computeRecommendedSkills([report]);
   return report;
 }
@@ -999,6 +1013,27 @@ function evaluateScopeHeterogeneity(validReports) {
   return { axesTouched, stopAndWarnTriggered, reason };
 }
 
+function createConsolidatedBlastPayload(bundle) {
+  const { targets, validReports, ceremonyTier, scopeHeterogeneity } = bundle;
+  const allVitestSuites = Array.from(new Set(validReports.flatMap((r) => r.impactedTestSuites ?? [])));
+  const allE2ESuites = Array.from(new Set(validReports.flatMap((r) => r.impactedE2ESuites ?? [])));
+  return {
+    targets,
+    ceremonyTier,
+    planGoldfishRequired: true,
+    codeGoldfishRequired: true,
+    goldfishRequired: true,
+    recommendedSkills: computeRecommendedSkills(validReports.map((r) => ({ ...r, ceremonyTier }))),
+    securitySurfaceTouched: validReports.some((r) => Boolean(r.securitySurfaceTouched)),
+    relatedDocs: Array.from(new Set(validReports.flatMap((r) => r.relatedDocs ?? []))),
+    scopeHeterogeneity,
+    consolidatedTestSuites: allVitestSuites,
+    consolidatedE2ESuites: allE2ESuites,
+    recommendedTestCommand: formatRecommendedVitestCommand(allVitestSuites),
+    recommendedE2ECommand: formatRecommendedPlaywrightCommand(allE2ESuites),
+  };
+}
+
 /**
  * Consolida a análise de Blast Radius para múltiplos arquivos-alvo reutilizando uma única construção do grafo,
  * avaliando heterogeneidade de escopo nos 5 Eixos (Regra 1.11) e deduplicando comandos Vitest e E2E.
@@ -1012,33 +1047,8 @@ export function calculateMultiTargetBlastRadius(targetPaths, existingFileMap) {
   const targets = targetPaths.map((targetPath) => calculateBlastRadius(targetPath, fileMap));
   const validReports = targets.filter((t) => !t.error);
   const scopeHeterogeneity = evaluateScopeHeterogeneity(validReports);
-  const hasInvalidTarget = targets.some((t) => Boolean(t.error));
-  const ceremonyTier = hasInvalidTarget
-    ? 'FULL_EGM_DAG'
-    : computeCeremonyTier(validReports, scopeHeterogeneity);
-  const planGoldfishRequired = ceremonyTier !== 'XS_EXPRESS';
-  const codeGoldfishRequired = hasInvalidTarget || validReports.some((r) => !String(r.target ?? '').endsWith('.md'));
-  const allVitestSuites = Array.from(new Set(validReports.flatMap((r) => r.impactedTestSuites ?? [])));
-  const allE2ESuites = Array.from(new Set(validReports.flatMap((r) => r.impactedE2ESuites ?? [])));
-  const recommendedSkills = computeRecommendedSkills(
-    validReports.map((r) => ({ ...r, ceremonyTier }))
-  );
-
-  return {
-    targets,
-    ceremonyTier,
-    planGoldfishRequired,
-    codeGoldfishRequired,
-    goldfishRequired: codeGoldfishRequired,
-    recommendedSkills,
-    securitySurfaceTouched: validReports.some((r) => Boolean(r.securitySurfaceTouched)),
-    relatedDocs: Array.from(new Set(validReports.flatMap((r) => r.relatedDocs ?? []))),
-    scopeHeterogeneity,
-    consolidatedTestSuites: allVitestSuites,
-    consolidatedE2ESuites: allE2ESuites,
-    recommendedTestCommand: formatRecommendedVitestCommand(allVitestSuites),
-    recommendedE2ECommand: formatRecommendedPlaywrightCommand(allE2ESuites),
-  };
+  const ceremonyTier = targets.some((t) => Boolean(t.error)) ? 'FULL_EGM_DAG' : computeCeremonyTier(validReports, scopeHeterogeneity);
+  return createConsolidatedBlastPayload({ targets, validReports, ceremonyTier, scopeHeterogeneity });
 }
 
 /**

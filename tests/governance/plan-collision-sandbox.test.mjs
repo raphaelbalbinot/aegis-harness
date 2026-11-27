@@ -70,7 +70,7 @@ test('GF-01 Sandbox: Plan Collision Slice (isolated rootDir without process.chdi
     fs.writeFileSync(path.join(TEMP_DIR, 'src/p2.ts'), 'modificado f2');
     
     const res1 = verifySliceWhitelist({ sliceId: slice1, allowedFiles: allowed1, revertUnauthorized: false, rootDir: TEMP_DIR });
-    assert.strictEqual(res1.ok, true);
-    assert.ok(!res1.unauthorizedFiles.includes('src/p2.ts'));
+    assert.strictEqual(res1.ok, false);
+    assert.ok(res1.unauthorizedFiles.includes('src/p2.ts'));
   });
 });

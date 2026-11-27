@@ -55,7 +55,7 @@ export function normalizeFilePath(rawPath, rootDir = process.cwd()) {
  * @param {string} [registryFile] Caminho customizado opcional
  * @returns {{ plans: Record<string, any>; slices: Record<string, any> }}
  */
-export function loadActivePlans(registryFile = REGISTRY_PATH) {
+export function loadActivePlans(registryFile = resolveRegistryPath()) {
   if (!fs.existsSync(registryFile)) {
     return { plans: {}, slices: {} };
   }
@@ -77,7 +77,7 @@ export function loadActivePlans(registryFile = REGISTRY_PATH) {
  * @param {{ plans: Record<string, any>; slices?: Record<string, any> }} state
  * @param {string} [registryFile] Caminho customizado opcional
  */
-export function saveActivePlans(state, registryFile = REGISTRY_PATH) {
+export function saveActivePlans(state, registryFile = resolveRegistryPath()) {
   const dir = path.dirname(registryFile);
   if (!fs.existsSync(dir)) {
     fs.mkdirSync(dir, { recursive: true });
@@ -236,7 +236,12 @@ function isFileModifiedSinceBaseline({ rootDir, relPath, baselineFiles, dirtySet
  * @param {{ existed: boolean; sha256: string | null; contentBase64: string | null } | undefined} baseEntry
  */
 function revertSingleUnauthorizedFile(rootDir, relPath, baseEntry) {
-  const absPath = path.resolve(rootDir, relPath);
+  const realRoot = fs.realpathSync(rootDir);
+  const absPath = path.resolve(realRoot, relPath);
+  const relativeToRoot = path.relative(realRoot, absPath);
+  if (relativeToRoot.startsWith('..') || path.isAbsolute(relativeToRoot)) return;
+  if (fs.existsSync(absPath) && fs.lstatSync(absPath).isSymbolicLink()) return;
+
   if (baseEntry) {
     if (baseEntry.existed && baseEntry.contentBase64 !== null) {
       fs.writeFileSync(absPath, Buffer.from(baseEntry.contentBase64, 'base64'));
@@ -246,7 +251,7 @@ function revertSingleUnauthorizedFile(rootDir, relPath, baseEntry) {
     return;
   }
   try {
-    execFileSync('git', ['ls-files', '--error-unmatch', relPath], { cwd: rootDir, stdio: 'ignore' });
+    execFileSync('git', ['ls-files', '--error-unmatch', '--', relPath], { cwd: rootDir, stdio: 'ignore' });
     execFileSync('git', ['checkout', 'HEAD', '--', relPath], { cwd: rootDir });
   } catch {
     if (fs.existsSync(absPath)) fs.unlinkSync(absPath);
@@ -268,14 +273,14 @@ export function verifySliceWhitelist({ sliceId, allowedFiles = [], revertUnautho
   }
 
   const normalizedExtra = allowedFiles.map((f) => normalizeFilePath(f, rootDir)).filter(Boolean);
-  const unionAllowed = buildUnionAllowedSet(state, sliceId, normalizedExtra);
+  const sliceAllowed = new Set([...(sliceEntry.allowedFiles ?? []), ...normalizedExtra]);
   const dirtyFiles = getDirtyFiles(rootDir);
   const dirtySet = new Set(dirtyFiles);
   const baselineFiles = sliceEntry.baselineFiles ?? {};
   const filesToCheck = Array.from(new Set([...dirtyFiles, ...Object.keys(baselineFiles)]));
 
   const unauthorizedFiles = filesToCheck.filter(
-    (relPath) => isFileModifiedSinceBaseline({ rootDir, relPath, baselineFiles, dirtySet }) && !unionAllowed.has(relPath),
+    (relPath) => isFileModifiedSinceBaseline({ rootDir, relPath, baselineFiles, dirtySet }) && !sliceAllowed.has(relPath),
   );
   const reverted = [];
   if (revertUnauthorized) {
@@ -329,7 +334,7 @@ function handleRegisterOrCheck({ action, issue, files, state }) {
     process.exit(1);
   }
   const report = detectCollisions(issue, files, state);
-  if (action === 'register') {
+  if (action === 'register' && !report.hasCollision) {
     state.plans[issue] = { issue, files, updatedAt: new Date().toISOString() };
     saveActivePlans(state);
   }
@@ -342,6 +347,9 @@ function handleRegisterOrCheck({ action, issue, files, state }) {
     statusBanner: formatCollisionBanner(report),
   };
   process.stdout.write(`${JSON.stringify(payload, null, 2)}\n`);
+  if (report.hasCollision) {
+    process.exit(1);
+  }
 }
 
 function handleSliceCliAction({ action, slice, files, revertUnauthorized }) {

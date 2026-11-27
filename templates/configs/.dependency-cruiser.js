@@ -23,6 +23,7 @@ module.exports = {
     },
   ],
   options: {
+    exclude: 'node_modules|\\.agents|\\.agent',
     doNotFollow: {
       path: 'node_modules',
     },

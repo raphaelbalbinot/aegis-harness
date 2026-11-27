@@ -1,131 +1,119 @@
+#!/usr/bin/env node
 // @ts-check
+/**
+ * templates/scripts/check-lockfile-sync.mjs — Verificador Políglota/Monorepo de Lockfiles (F-21)
+ *
+ * Suporta globs em npm `workspaces` (`packages/*`), valida instalação em `packages["node_modules/<dep>"]`
+ * e trata graciosamente projetos com `pnpm-lock.yaml`, `yarn.lock` ou `composer.lock`.
+ */
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const rootDir = path.resolve(__dirname, '..');
+const ALTERNATIVE_LOCKFILES = ['pnpm-lock.yaml', 'yarn.lock', 'bun.lockb', 'bun.lock', 'composer.lock', 'poetry.lock', 'uv.lock'];
 
-/**
- * Valida as dependências de um único tipo (`dependencies` ou `devDependencies`) para um workspace.
- * @param {string} label
- * @param {string} depType
- * @param {{ pkgDeps: Record<string, string>; lockDeps: Record<string, string> }} depsPair
- * @returns {string[]}
- */
-function validateDependencyTypeMap(label, depType, depsPair) {
-  const { pkgDeps, lockDeps } = depsPair;
+function expandWorkspacePatterns(rootDir, rawWorkspaces) {
+  const patterns = Array.isArray(rawWorkspaces) ? rawWorkspaces : (rawWorkspaces?.packages ?? []);
+  /** @type {string[]} */
+  const expanded = [];
+  for (const pattern of patterns) {
+    const clean = String(pattern).replace(/\\/g, '/').replace(/\/+$/, '');
+    if (!clean.endsWith('/*')) {
+      if (fs.existsSync(path.join(rootDir, clean, 'package.json'))) expanded.push(clean);
+      continue;
+    }
+    const parentRel = clean.slice(0, -2);
+    const parentAbs = path.join(rootDir, parentRel);
+    if (!fs.existsSync(parentAbs) || !fs.statSync(parentAbs).isDirectory()) continue;
+    for (const entry of fs.readdirSync(parentAbs, { withFileTypes: true })) {
+      const candidateRel = `${parentRel}/${entry.name}`;
+      if (entry.isDirectory() && fs.existsSync(path.join(rootDir, candidateRel, 'package.json'))) {
+        expanded.push(candidateRel);
+      }
+    }
+  }
+  return expanded;
+}
+
+function hasResolvedNodeModule(wsKey, depName, lockPackages) {
+  const scopedKey = wsKey ? `${wsKey}/node_modules/${depName}` : `node_modules/${depName}`;
+  return Boolean(lockPackages[scopedKey] ?? lockPackages[`node_modules/${depName}`]);
+}
+
+function validateDeclaredDeps(ctx) {
+  const { pkgInfo, depField, pkgDeps, lockEntry, lockPackages } = ctx;
   /** @type {string[]} */
   const errors = [];
-  for (const [depName, expectedVersion] of Object.entries(pkgDeps)) {
-    const actualVersion = lockDeps[depName];
-    if (!actualVersion) {
-      errors.push(
-        `Dependência "${depName}" (${expectedVersion}) presente em ${label} [${depType}], mas AUSENTE em package-lock.json.`
-      );
-    } else if (actualVersion !== expectedVersion) {
-      errors.push(
-        `Versão divergente para "${depName}" em ${label}: esperado "${expectedVersion}", lockfile contém "${actualVersion}".`
-      );
+  const lockDeps = lockEntry[depField] ?? {};
+  for (const [depName, expectedRange] of Object.entries(pkgDeps)) {
+    const recordedRange = lockDeps[depName];
+    if (!recordedRange) {
+      errors.push(`Dependência "${depName}" (${expectedRange}) em ${pkgInfo.label} [${depField}] ausente no package-lock.json.`);
+    } else if (recordedRange !== expectedRange) {
+      errors.push(`Versão divergente para "${depName}" em ${pkgInfo.label}: esperado "${expectedRange}", recebido "${recordedRange}".`);
+    } else if (!String(expectedRange).startsWith('workspace:') && !hasResolvedNodeModule(pkgInfo.key, depName, lockPackages)) {
+      errors.push(`Pacote resolvido "node_modules/${depName}" ausente em packages do package-lock.json (${pkgInfo.label}).`);
     }
   }
   return errors;
 }
 
-/**
- * Valida um único pacote/workspace contra a entrada correspondente em `package-lock.json`.
- * @param {{ key: string; dir: string; label: string }} pkgInfo
- * @param {Record<string, any>} lockPackages
- * @returns {string[]}
- */
-function validateWorkspacePackageEntry(pkgInfo, lockPackages) {
-  const pkgJsonPath = path.join(pkgInfo.dir, 'package.json');
-  if (!fs.existsSync(pkgJsonPath)) return [];
-
-  const pkgJson = JSON.parse(fs.readFileSync(pkgJsonPath, 'utf8'));
-  const lockEntry = lockPackages[pkgInfo.key] ?? null;
-  if (!lockEntry) {
-    return [`Workspace "${pkgInfo.key}" ausente no package-lock.json (packages["${pkgInfo.key}"]).`];
-  }
-
-  return [
-    ...validateDependencyTypeMap(pkgInfo.label, 'dependencies', {
-      pkgDeps: pkgJson.dependencies ?? {},
-      lockDeps: lockEntry.dependencies ?? {},
-    }),
-    ...validateDependencyTypeMap(pkgInfo.label, 'devDependencies', {
-      pkgDeps: pkgJson.devDependencies ?? {},
-      lockDeps: lockEntry.devDependencies ?? {},
-    }),
-  ];
-}
-
-/**
- * @param {string[]} workspaces
- * @param {Array<{ key: string; dir: string; label: string }>} packagesToCheck
- * @param {Record<string, any>} lockPackages
- * @returns {string[]}
- */
-function collectLockfileErrors(workspaces, packagesToCheck, lockPackages) {
+function collectWorkspaceErrors(rootDir, workspaces, lockPackages) {
   /** @type {string[]} */
   const errors = [];
   for (const ws of workspaces) {
     if (fs.existsSync(path.join(rootDir, ws, 'package-lock.json'))) {
-      errors.push(
-        `Lockfile duplicado detectado em "${ws}/package-lock.json". Em npm workspaces, apenas o package-lock.json da raiz deve existir.`
-      );
+      errors.push(`Lockfile duplicado em "${ws}/package-lock.json"; mantenha apenas o package-lock.json da raiz.`);
     }
   }
-  for (const pkgInfo of packagesToCheck) {
-    errors.push(...validateWorkspacePackageEntry(pkgInfo, lockPackages));
+  const entries = [
+    { key: '', dir: rootDir, label: 'raiz (package.json)' },
+    ...workspaces.map((ws) => ({ key: ws, dir: path.join(rootDir, ws), label: `workspace ${ws}` })),
+  ];
+  for (const pkgInfo of entries) {
+    const pkgJson = JSON.parse(fs.readFileSync(path.join(pkgInfo.dir, 'package.json'), 'utf8'));
+    const lockEntry = lockPackages[pkgInfo.key] ?? null;
+    if (!lockEntry) {
+      errors.push(`Workspace "${pkgInfo.key}" ausente em package-lock.json.`);
+      continue;
+    }
+    errors.push(
+      ...validateDeclaredDeps({ pkgInfo, depField: 'dependencies', pkgDeps: pkgJson.dependencies ?? {}, lockEntry, lockPackages }),
+      ...validateDeclaredDeps({ pkgInfo, depField: 'devDependencies', pkgDeps: pkgJson.devDependencies ?? {}, lockEntry, lockPackages })
+    );
   }
   return errors;
 }
 
 /**
- * Verifica a sincronização estrita entre o package-lock.json da raiz e os workspaces npm.
- * Exemplo: const ok = checkLockfileSync();
- *
- * @returns {boolean}
+ * Verifica a sincronização entre `package.json` (incluindo workspaces `packages/*`) e `package-lock.json`.
+ * Exemplo: const ok = checkLockfileSync(process.cwd());
+ * @param {string} [rootDir]
  */
-export function checkLockfileSync() {
+export function checkLockfileSync(rootDir = process.cwd()) {
   const rootPkgPath = path.join(rootDir, 'package.json');
-  const lockfilePath = path.join(rootDir, 'package-lock.json');
+  if (!fs.existsSync(rootPkgPath)) return { ok: true, skipped: true, reason: 'no_package_json' };
 
+  const lockfilePath = path.join(rootDir, 'package-lock.json');
   if (!fs.existsSync(lockfilePath)) {
-    process.stderr.write('❌ package-lock.json não encontrado na raiz!\n');
-    process.exit(1);
+    const alt = ALTERNATIVE_LOCKFILES.find((name) => fs.existsSync(path.join(rootDir, name)));
+    if (alt) return { ok: true, skipped: true, reason: `alternative_lockfile:${alt}` };
+    return { ok: false, errors: ['package-lock.json ausente na raiz do projeto npm.'] };
   }
 
   const rootPkg = JSON.parse(fs.readFileSync(rootPkgPath, 'utf8'));
   const lockfile = JSON.parse(fs.readFileSync(lockfilePath, 'utf8'));
-  /** @type {string[]} */
-  const workspaces = rootPkg.workspaces ?? [];
-  const packagesToCheck = [
-    { key: '', dir: rootDir, label: 'raiz (package.json)' },
-    ...workspaces.map((ws) => ({
-      key: ws,
-      dir: path.join(rootDir, ws),
-      label: `workspace ${ws} (${ws}/package.json)`,
-    })),
-  ];
-
-  const errors = collectLockfileErrors(workspaces, packagesToCheck, lockfile.packages ?? {});
-  if (errors.length > 0) {
-    process.stderr.write('\n❌ [Lockfile Drift Detected] Dessincronização no package-lock.json:\n');
-    for (const err of errors) {
-      process.stderr.write(`   • ${err}\n`);
-    }
-    process.stderr.write('\n💡 Execute "npm install" na raiz do monorepo para sincronizar o lockfile.\n\n');
-    process.exit(1);
-  }
-
-  process.stdout.write('✔ package-lock.json 100% sincronizado com todos os workspaces.\n');
-  return true;
+  const workspaces = expandWorkspacePatterns(rootDir, rootPkg.workspaces);
+  const errors = collectWorkspaceErrors(rootDir, workspaces, lockfile.packages ?? {});
+  return { ok: errors.length === 0, errors };
 }
 
-const isMain = process.argv[1] && path.resolve(process.argv[1]) === path.resolve(__filename);
-if (isMain) {
-  checkLockfileSync();
+if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(__filename)) {
+  const result = checkLockfileSync(process.cwd());
+  if (!result.ok) {
+    process.stderr.write(`${JSON.stringify({ event: 'lockfile_drift', errors: result.errors })}\n`);
+    process.exit(1);
+  }
+  process.stdout.write(`${JSON.stringify({ event: 'lockfile_sync_ok', skipped: result.skipped ?? false })}\n`);
 }

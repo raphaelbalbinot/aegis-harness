@@ -112,6 +112,17 @@
       "pinnedCommit": "c23bc198063a9db706303c54d8afb305d0c055d2"
     },
     {
+      "id": "hallmark",
+      "repo": "https://github.com/nutlope/hallmark.git",
+      "branch": "main",
+      "remoteSubdir": "skills",
+      "fallbackDir": "skills/fallback-cache/hallmark",
+      "skills": ["hallmark"],
+      "pinnedCommit": "04977e15f3d6ee4b74c887dac3eb52665d6c92",
+      "excludeDirs": ["scripts/fixtures"],
+      "excludeFileSuffixes": [".test.mjs"]
+    },
+    {
       "id": "aegis-sovereign",
       "repo": null,
       "fallbackDir": "skills/sovereign",
