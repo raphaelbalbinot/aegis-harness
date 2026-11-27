@@ -30,7 +30,7 @@ Before writing any code, operate in read-only mode:
 - Map dependencies between components
 - Note risks and unknowns
 
-**Do NOT write code during planning.** The goal is a shared understanding of the work before any implementation begins.
+**Do NOT write code during planning.** The output is a plan document saved to `tasks/plan.md` and a task list recorded in the task list target (see Output Files; default `tasks/todo.md`), not implementation.
 
 ### Step 2: Identify the Dependency Graph
 
@@ -93,9 +93,6 @@ Each task follows this structure, whether it lands in the markdown task list or 
 - [ ] Tests pass: [the repository's focused-test command]
 - [ ] Build succeeds: [the repository's build command]
 - [ ] Manual check: [description of what to verify]
-
-**BDD Gherkin Acceptance Scenarios (`Dado... Quando... Então...`):**
-- Every vertical slice MUST include formal Gherkin scenarios from initial conception, where each `Então` (`Then`) clause maps directly to a concrete test assertion in the TDD red-green-refactor cycle.
 
 **Dependencies:** [Task numbers this depends on, or "None"]
 
@@ -163,7 +160,6 @@ The task list target is where tasks and checkpoints are recorded. It is defined 
 
 - **Default: a checklist-style markdown file at `tasks/todo.md`.** This is the convention the `/build` command and other downstream tooling expect. Use it unless the project says otherwise.
 - **External tracker:** if the project's agent rules (`CLAUDE.md`, `AGENTS.md`, etc.) or the user designate an issue tracker (e.g. GitHub Issues, Jira, Linear, `bd`/beads), create one tracker item per task instead of writing `tasks/todo.md`. Map the Step 4 structure onto the tracker's fields: acceptance criteria and verification steps in the item body, dependencies via the tracker's linking mechanism (`bd dep add`, "blocked by", etc.). Record Step 5 checkpoints as tracker items too, or as a checklist in the plan document if the tracker has no natural equivalent.
-- **Bidirectional 1:1 Mirroring (`implementation_plan.md` ↔ GitHub Issue):** In projects using GitHub Issues, both the GitHub Issue and the `implementation_plan.md` MUST contain the full per-slice BDD Gherkin scenarios from initial conception. Whenever the user approves a revision to the plan or scope, immediately update both `implementation_plan.md` and the GitHub Issue (`gh issue edit`) so they remain 1:1 synchronized. Never mutate the plan or issue during exploratory Q&A before explicit user approval.
 
 When using an external tracker, note it in `tasks/plan.md` (e.g. "Tasks tracked in Linear project FOO") so downstream steps and future sessions know where to look, and keep the plan document's Task List section as an ordered index of tracker item IDs or links rather than a duplicate checklist.
 
@@ -171,6 +167,8 @@ When using an external tracker, note it in `tasks/plan.md` (e.g. "Tasks tracked 
 
 ```markdown
 # Implementation Plan: [Feature/Project Name]
+
+Source spec: [path to the spec this plan was generated from, e.g. SPEC.md or SPEC-<change>.md; omit if no spec]
 
 ## Overview
 [One paragraph summary of what we're building]
@@ -258,4 +256,4 @@ Before starting implementation, confirm:
 
 ## See Also
 
-Acceptance criteria are per-task and answer "did we build the right thing?". They sit on top of the project-wide Definition of Done, the standing bar every task clears before it counts as done. See `../../references/definition-of-done.md`.
+Acceptance criteria are per-task and answer "did we build the right thing?". They sit on top of the project-wide Definition of Done, the standing bar every task clears before it counts as done. See `references/shared/definition-of-done.md`.

@@ -1,7 +1,7 @@
 {
   "name": "aegis-harness",
   "version": "1.0.0",
-  "description": "Adversarial Engineering Governance & Intelligent Skills — Polyglot AI Engineering Harness",
+  "description": "Adversarial Engineering Governance & Intelligent Skills \u2014 Polyglot AI Engineering Harness",
   "upstreams": [
     {
       "id": "addyosmani-agent-skills",
@@ -10,6 +10,7 @@
       "remoteSubdir": "skills",
       "fallbackDir": "skills/fallback-cache/addyosmani-agent-skills",
       "skills": [
+        "accessibility-engineering",
         "api-and-interface-design",
         "browser-testing-with-devtools",
         "ci-cd-and-automation",
@@ -35,7 +36,8 @@
         "spec-driven-development",
         "test-driven-development",
         "using-agent-skills"
-      ]
+      ],
+      "pinnedCommit": "e997ac5b9a74eab332d5e9793bb38a38c8cfdd74"
     },
     {
       "id": "addyosmani-web-quality",
@@ -50,16 +52,34 @@
         "performance",
         "seo",
         "web-quality-audit"
+      ],
+      "pinnedCommit": "afa8da942115f2961fdbfa80807ea0b232ff6c00"
+    },
+    {
+      "id": "googlechrome-modern-web-guidance",
+      "repo": "https://github.com/GoogleChrome/modern-web-guidance.git",
+      "branch": "main",
+      "remoteSubdir": "skills",
+      "pinnedCommit": "2b4aa13a72dd47cd135b06ce5abfccd92e19b24f",
+      "fallbackDir": "skills/fallback-cache/googlechrome-modern-web-guidance",
+      "skills": [
+        "chrome-extensions",
+        "modern-web-guidance"
       ]
     },
     {
       "id": "archify",
       "repo": "https://github.com/tt-a1i/archify.git",
       "branch": "main",
-      "remoteSubdir": "skills",
+      "remoteSubdir": "",
       "fallbackDir": "skills/fallback-cache/archify",
       "skills": [
-        "archify"
+        "archify",
+        "archify-pr"
+      ],
+      "pinnedCommit": "d6b0f71f25a3337ed2fcd09c973cacf67be7baba",
+      "excludeDirs": [
+        "modules/code-analysis/test"
       ]
     },
     {
@@ -88,7 +108,8 @@
         "mantis-structural-index",
         "mantis-summarize",
         "mantis-threat-model"
-      ]
+      ],
+      "pinnedCommit": "c23bc198063a9db706303c54d8afb305d0c055d2"
     },
     {
       "id": "aegis-sovereign",
