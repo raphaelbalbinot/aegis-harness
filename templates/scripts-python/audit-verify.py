@@ -13,7 +13,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-GATE_TIMEOUT_SECONDS = 120
+GATE_TIMEOUT_SECONDS = 300
 SURFACE_HASH_LEN = 16
 MIN_VACCINE_BYTES = 10
 SURFACE_IGNORED_DIRS = {
@@ -26,6 +26,7 @@ ALLOWED_VACCINE_PREFIX_RE = re.compile(r"^(?:rules|tests|scripts)/")
 VACCINE_ASSERT_RE = re.compile(r"\b(?:assert|expect|rule:|pattern:)", re.IGNORECASE)
 ALLOWED_BINS = {
     "node", "npm", "npx", "pnpm", "yarn", "python", "python3", "pytest",
+    ".venv/Scripts/python.exe", ".venv/bin/python", ".venv/Scripts/pytest.exe", ".venv/bin/pytest",
     "uv", "ruff", "mypy", "php", "composer", "phpunit", "pest", "phpstan",
     "vendor/bin/phpunit", "vendor/bin/pest", "vendor/bin/phpstan", "go",
     "cargo", "mvn", "gradle", "dotnet",

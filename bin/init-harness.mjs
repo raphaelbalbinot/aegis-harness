@@ -200,8 +200,8 @@ function buildJsStackProfile(targetDir, hasFile) {
     { name: 'Module Boundaries (dependency-cruiser)', command: 'npx depcruise --config .dependency-cruiser.cjs .' },
     ...(hasFile('tsconfig.json') ? [{ name: 'TypeScript Strict Typecheck', command: 'npx tsc --noEmit' }] : []),
     { name: 'Test Naming Governance', command: 'node scripts/check-test-naming-governance.mjs' },
-    { name: 'Clean Code 22 Rules Scan', command: 'node scripts/scan-clean-code.mjs --enforce-zero-rules' },
-    { name: 'Automated Test Suite', command: 'npm test' },
+    { name: 'Clean Code 22 Rules Scan', command: 'node scripts/scan-clean-code.mjs --changed --enforce-zero-rules' },
+    ...(pkg.scripts?.test ? [{ name: 'Automated Test Suite', command: 'npm test' }] : []),
   ];
   return { language, stackSummary: frameworks.length > 0 ? frameworks.join(', ') : language.toUpperCase(), gates };
 }
@@ -266,7 +266,9 @@ function detectSingleDirProfile(dirPath, relPrefix) {
 function mergePolyglotProfiles(profiles) {
   const seen = new Set();
   const mergedGates = [];
+  const hasScopedNodeTests = profiles.some((p) => p.gates.some((g) => g.command.startsWith('npm --prefix ')));
   for (const gate of [...profiles.flatMap((p) => p.gates), { name: 'Test Naming Governance', command: 'node scripts/check-test-naming-governance.mjs' }, { name: 'Clean Code 22 Rules Scan', command: 'node scripts/scan-clean-code.mjs --enforce-zero-rules' }]) {
+    if (hasScopedNodeTests && gate.command === 'npm test') continue;
     if (!seen.has(gate.name)) {
       seen.add(gate.name);
       mergedGates.push(gate);

@@ -75,7 +75,7 @@ export const ZERO_TOLERANCE_RULE_IDS = [
 ];
 
 const SUPPORTED_EXTENSIONS = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.py', '.rb', '.php']);
-const IGNORED_DIRS = new Set(['node_modules', '.next', 'dist', 'build', 'coverage', '.git', '.firebase', 'playwright-report', 'test-results', 'scratch', 'vendor', 'fallback-cache', '.agents', '.agent']);
+const IGNORED_DIRS = new Set(['node_modules', '.next', 'dist', 'build', 'coverage', '.git', '.firebase', 'playwright-report', 'test-results', 'scratch', 'vendor', 'fallback-cache', '.agents', '.agent', '.venv', 'venv', '__pycache__', '.pytest_cache']);
 const VAGUE_DIRECTORY_NAMES = new Set(['misc', 'helpers2', 'util2', 'utils2', 'stuff', 'temp', 'tmp', 'dump', 'old']);
 const GENERIC_IDENTIFIER_NAMES = new Set(['data', 'temp', 'tmp', 'info', 'obj', 'val', 'stuff']);
 const ALLOWED_NUMERIC_LITERALS = new Set([0, 1, 2, 3, -1, 10, 16, 36, 60, 100, 200, 201, 204, 300, 500, 400, 401, 403, 404, 409, 422, 429, 502, 503, 504]);

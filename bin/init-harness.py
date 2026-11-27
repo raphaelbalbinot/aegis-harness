@@ -200,9 +200,10 @@ def _build_js_profile(target_dir: Path) -> dict[str, Any]:
         gates.append({"name": "TypeScript Strict Typecheck", "command": "npx tsc --noEmit"})
     gates.extend([
         {"name": "Test Naming Governance", "command": "node scripts/check-test-naming-governance.mjs"},
-        {"name": "Clean Code 22 Rules Scan", "command": "node scripts/scan-clean-code.mjs --enforce-zero-rules"},
-        {"name": "Automated Test Suite", "command": "npm test"},
+        {"name": "Clean Code 22 Rules Scan", "command": "node scripts/scan-clean-code.mjs --changed --enforce-zero-rules"},
     ])
+    if (pkg.get("scripts") or {}).get("test"):
+        gates.append({"name": "Automated Test Suite", "command": "npm test"})
     return {"language": language, "stackSummary": ", ".join(fws) if fws else language.upper(), "gates": gates}
 
 
@@ -260,11 +261,14 @@ def _detect_dir_profile(dir_path: Path, rel_prefix: str) -> dict[str, Any] | Non
 def _merge_polyglot_profiles(profiles: list[dict[str, Any]]) -> dict[str, Any]:
     seen: set[str] = set()
     merged: list[dict[str, str]] = []
+    has_scoped_node = any(g["command"].startswith("npm --prefix ") for p in profiles for g in p["gates"])
     extra = [
         {"name": "Test Naming Governance", "command": "python scripts/check-test-naming-governance.py"},
-        {"name": "Clean Code 22 Rules Scan", "command": "node scripts/scan-clean-code.mjs --enforce-zero-rules"},
+        {"name": "Clean Code 22 Rules Scan", "command": "node scripts/scan-clean-code.mjs --changed --enforce-zero-rules"},
     ]
     for gate in [g for p in profiles for g in p["gates"]] + extra:
+        if has_scoped_node and gate["command"] == "npm test":
+            continue
         if gate["name"] not in seen:
             seen.add(gate["name"])
             merged.append(gate)

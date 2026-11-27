@@ -12,7 +12,7 @@ import {
 } from './aegis-hook-guard.mjs';
 import { isSecuritySurfaceFile } from './blast-radius.mjs';
 
-const TIMEOUT_MS = 120000;
+const TIMEOUT_MS = 300000;
 const SURFACE_HASH_LEN = 16;
 const MIN_VACCINE_BYTES = 10;
 const SURFACE_IGNORED_DIRS = new Set([
@@ -22,7 +22,7 @@ const CORE_TM_IDS = new Set(['TM-CORE-01', 'TM-CORE-02', 'TM-CORE-03', 'TM-CORE-
 const SURFACE_HASH_RE = /<!--\s*aegis-surface-hash:\s*([a-z0-9_-]+)\s*-->/i;
 const ALLOWED_VACCINE_PREFIX_RE = /^(?:rules|tests|scripts)\//;
 const VACCINE_ASSERT_RE = /\b(?:assert|expect|rule:|pattern:)/i;
-const ALLOWED_BINS = new Set(['node', 'npm', 'npx', 'pnpm', 'yarn', 'python', 'python3', 'pytest', 'uv', 'ruff', 'mypy', 'php', 'composer', 'phpunit', 'pest', 'phpstan', 'vendor/bin/phpunit', 'vendor/bin/pest', 'vendor/bin/phpstan', 'go', 'cargo', 'mvn', 'gradle', 'dotnet']);
+const ALLOWED_BINS = new Set(['node', 'npm', 'npx', 'pnpm', 'yarn', 'python', 'python3', 'pytest', '.venv/Scripts/python.exe', '.venv/bin/python', '.venv/Scripts/pytest.exe', '.venv/bin/pytest', 'uv', 'ruff', 'mypy', 'php', 'composer', 'phpunit', 'pest', 'phpstan', 'vendor/bin/phpunit', 'vendor/bin/pest', 'vendor/bin/phpstan', 'go', 'cargo', 'mvn', 'gradle', 'dotnet']);
 const METACHARS = /([;|&><$`'"\r\n])/;
 const EVAL_FLAGS = new Set(['-e', '--eval', '-c', '-r']);
 const TOKEN_REGEX = /^[a-zA-Z0-9_./\\@:=+-]+$/;

@@ -159,23 +159,6 @@ def _build_single_file_snapshot(target_root: Path, rel_path: str) -> dict[str, A
     }
 
 
-def _build_union_allowed_set(
-    plans: dict[str, Any],
-    slice_id: str,
-    extra_allowed: list[str],
-) -> set[str]:
-    slices_map = plans.get("slices", {})
-    current_slice = slices_map.get(slice_id, {}) if isinstance(slices_map, dict) else {}
-    union_allowed: set[str] = set(current_slice.get("allowedFiles", [])) | set(extra_allowed)
-    if isinstance(slices_map, dict):
-        for other_id, other_entry in slices_map.items():
-            if str(other_id) != str(slice_id) and isinstance(other_entry, dict):
-                union_allowed.update(other_entry.get("allowedFiles", []))
-    for _, issue_entry in _iter_issue_plans(plans):
-        union_allowed.update(_normalize_path(f) for f in issue_entry.get("files", []))
-    return union_allowed
-
-
 def _is_file_modified_since_baseline(
     target_root: Path,
     rel_path: str,

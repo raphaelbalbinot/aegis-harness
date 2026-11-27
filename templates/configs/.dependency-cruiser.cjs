@@ -23,7 +23,7 @@ module.exports = {
     },
   ],
   options: {
-    exclude: 'node_modules|\\.agents|\\.agent',
+    exclude: 'node_modules|\\.agents|\\.agent|\\.venv|(^|/)venv(/|$)|__pycache__|\\.pytest_cache|\\.git',
     doNotFollow: {
       path: 'node_modules',
     },
