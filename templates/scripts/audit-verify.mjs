@@ -47,7 +47,7 @@ function validateSafety(args) {
 function resolveWinCommand(executable, args, cwd) {
   if (executable === 'npm' || executable === 'npx') {
     const cliScript = `${executable}-cli.js`;
-    const binPath = path.join(path.dirname(process.execPath), 'node_modules', executable, 'bin', cliScript);
+    const binPath = path.join(path.dirname(process.execPath), 'node_modules', 'npm', 'bin', cliScript);
     return { bin: process.execPath, finalArgs: [binPath, ...args.slice(1)] };
   }
   try {

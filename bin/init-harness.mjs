@@ -195,7 +195,7 @@ function buildJsStackProfile(targetDir, hasFile) {
   const frameworks = JS_FRAMEWORK_LABELS.filter(([dep]) => Boolean(deps[dep])).map(([, label]) => label);
   const gates = [
     { name: 'Lockfile Sync Check', command: 'node scripts/check-lockfile-sync.mjs' },
-    { name: 'AST Guardrails (ast-grep)', command: 'npx @ast-grep/cli scan' },
+    { name: 'AST Guardrails (ast-grep)', command: 'npx -p @ast-grep/cli ast-grep scan' },
     { name: 'Dead Code & Orphans (knip)', command: 'npx knip' },
     { name: 'Module Boundaries (dependency-cruiser)', command: 'npx depcruise --config .dependency-cruiser.js .' },
     ...(hasFile('tsconfig.json') ? [{ name: 'TypeScript Strict Typecheck', command: 'npx tsc --noEmit' }] : []),

@@ -192,7 +192,7 @@ def _build_js_profile(target_dir: Path) -> dict[str, Any]:
     fws = [label for dep, label in JS_FRAMEWORK_LABELS if dep in deps]
     gates = [
         {"name": "Lockfile Sync Check", "command": "node scripts/check-lockfile-sync.mjs"},
-        {"name": "AST Guardrails (ast-grep)", "command": "npx @ast-grep/cli scan"},
+        {"name": "AST Guardrails (ast-grep)", "command": "npx -p @ast-grep/cli ast-grep scan"},
         {"name": "Dead Code & Orphans (knip)", "command": "npx knip"},
         {"name": "Module Boundaries (dependency-cruiser)", "command": "npx depcruise --config .dependency-cruiser.js ."},
     ]
