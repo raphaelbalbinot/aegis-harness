@@ -92,7 +92,9 @@ describe('Aegis Harness v2.0 — Multi-Agent & Multi-OS Bootstrapper (Fatia 4)',
       execFileSync(process.execPath, [INIT_SCRIPT_MJS, '--target', tmpDir, '--upgrade', '--offline'], { stdio: 'pipe' });
       assert.equal(fs.readFileSync(prdPath, 'utf8'), '# CUSTOM PRD\n');
       assert.equal(fs.readFileSync(tmPath, 'utf8'), '<!-- custom-tm -->\n');
-      assert.equal(fs.readFileSync(cfgPath, 'utf8'), '{"custom":true}\n');
+      const upgradedCfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+      assert.equal(upgradedCfg.custom, true, 'Deve preservar chaves customizadas do harness.config.json');
+      assert.ok(Array.isArray(upgradedCfg.gates) && upgradedCfg.gates.length > 0, 'Deve preencher gates ausentes no --upgrade v1->v2');
       assert.match(fs.readFileSync(scriptPath, 'utf8'), /verifyThreatSurfaceAndVaccines/);
 
       fs.writeFileSync(scriptPath, '// outdated again\n', 'utf8');

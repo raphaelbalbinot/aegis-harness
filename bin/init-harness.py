@@ -509,6 +509,15 @@ def install_git_pre_commit_hook(target_dir: Path, force: bool = False) -> None:
     hook_file.chmod(0o755)
 
 
+def _backfill_missing_gates(cfg_path: Path, stack: dict[str, Any]) -> None:
+    try:
+        existing = json.loads(cfg_path.read_text(encoding="utf-8"))
+        if isinstance(existing, dict) and (not isinstance(existing.get("gates"), list) or len(existing["gates"]) == 0):
+            cfg_path.write_text(json.dumps({**existing, "gates": stack["gates"]}, indent=2), encoding="utf-8")
+    except Exception:
+        pass
+
+
 def _write_constitution_files(target_dir: Path, stack: dict[str, Any], force: bool, host: str, upgrade: bool = False) -> None:
     force_motor = force or upgrade
     agent_dir = target_dir / ".agent" if (target_dir / ".agent").exists() else target_dir / ".agents"
@@ -522,6 +531,8 @@ def _write_constitution_files(target_dir: Path, stack: dict[str, Any], force: bo
             "gates": stack["gates"],
         }
         cfg_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    elif upgrade:
+        _backfill_missing_gates(cfg_path, stack)
     agents_md = target_dir / "AGENTS.md"
     if not agents_md.exists() or force_motor:
         tpl = (HARNESS_ROOT / "templates" / "AGENTS.template.md").read_text(encoding="utf-8")

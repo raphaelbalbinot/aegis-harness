@@ -596,6 +596,17 @@ export function installModularRules(targetDir, { force = false } = {}) {
   copyFlatFiles(path.join(HARNESS_ROOT, 'templates', 'rules'), path.join(agentDir, 'rules'), { force, extFilter: '.md' });
 }
 
+function backfillMissingGatesOnUpgrade(cfgPath, stack) {
+  try {
+    const existing = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+    if (existing && typeof existing === 'object' && (!Array.isArray(existing.gates) || existing.gates.length === 0)) {
+      fs.writeFileSync(cfgPath, JSON.stringify({ ...existing, gates: stack.gates }, null, 2), 'utf8');
+    }
+  } catch {
+    // Preserva arquivo customizado caso não seja JSON estrito
+  }
+}
+
 function writeHarnessAndConstitution(targetDir, stack, { force = false, upgrade = false, agentHost = 'all' } = {}) {
   const cfgPath = path.join(targetDir, 'harness.config.json');
   if (!fs.existsSync(cfgPath) || force) {
@@ -610,6 +621,8 @@ function writeHarnessAndConstitution(targetDir, stack, { force = false, upgrade 
       gates: stack.gates,
     };
     fs.writeFileSync(cfgPath, JSON.stringify(configObj, null, 2), 'utf8');
+  } else if (upgrade) {
+    backfillMissingGatesOnUpgrade(cfgPath, stack);
   }
   const agentsPath = path.join(targetDir, 'AGENTS.md');
   if (!fs.existsSync(agentsPath) || force || upgrade) {
