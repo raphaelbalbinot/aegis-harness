@@ -157,3 +157,12 @@ Qualquer pessoa que baixar o repositório pode comprovar na prática o funcionam
    ```bash
    node --test tests/governance/*.test.mjs
    ```
+
+---
+
+## 🎞️ 6. Apresentação Interativa (Slides Web — Teams-Ready)
+
+O repositório inclui uma apresentação interativa em **12 slides** construída com **Hallmark (tema Kiln, modo escuro e claro)**, diagramas SVG em zoom progressivo sobre o ciclo de 6 etapas (Ideação → Planejamento → Construção → Validação → Auditoria a Frio → Ciclo do Commit) e arquitetura em 7 blocos:
+
+- **Abrir apresentação:** [`docs/presentation/index.html`](docs/presentation/index.html) (basta abrir diretamente no navegador; navegação via setas `←` / `→` ou barra `01..12` no topo).
+- **Especificação do roteiro:** [`docs/PLANO_APRESENTACAO_AEGIS.md`](docs/PLANO_APRESENTACAO_AEGIS.md).

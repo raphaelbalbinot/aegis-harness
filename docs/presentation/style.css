@@ -1,0 +1,544 @@
+/* Hallmark · shape: Slide Deck · genre: atmospheric · theme: Kiln (deal 1/3, seed aegis-engineering-harness-interactive-192a·18e4baf4·2026-11-28·r0) · job: attend · draw: teams-widescreen-12
+ * hero: Stage · nav: compact-topbar · footer: progress · imagery: architectural-svg · signature: live 6-stage macro rail + progressive zoom SVGs · kiln: ember + bisque
+ * axes: dark/high-contrast-serif/warm · posture: full-palette · contrast: pass · fold: pass · v2.0.0 */
+/* Hallmark · pre-emit critique: P9 H9 E9 S9 R9 V9 · weakest: S, tuned vertical density for 100dvh Teams widescreen without scroll */
+@import url("./tokens.css");
+@import url("./base.css");
+
+:root {
+  --deck-gutter: var(--space-lg);
+}
+
+[data-mode="bisque"] {
+  --color-paper: oklch(96.5% 0.014 80);
+  --color-paper-2: oklch(92.5% 0.02 78);
+  --color-paper-3: oklch(88% 0.025 75);
+  --color-ink: oklch(20% 0.02 40);
+  --color-ink-2: oklch(32% 0.022 42);
+  --color-muted: oklch(46% 0.025 45);
+  --color-rule: oklch(20% 0.02 40 / 0.16);
+  --color-accent: oklch(54% 0.17 62);
+  --color-accent-ink: oklch(96.5% 0.014 80);
+  --color-focus: oklch(54% 0.17 62);
+  --heat-0: oklch(90% 0.035 75);
+  --heat-1: oklch(78% 0.08 60);
+  --heat-2: oklch(64% 0.14 42);
+  --heat-3: oklch(54% 0.17 36);
+  --heat-4: oklch(46% 0.18 30);
+  --heat-5: oklch(34% 0.12 28);
+  --heat-6: oklch(22% 0.04 35);
+}
+
+html,
+body {
+  overflow-x: clip;
+  background-color: var(--color-paper);
+  color: var(--color-ink);
+  font-family: var(--font-body);
+  min-height: 100%;
+}
+
+::selection {
+  background: color-mix(in oklab, var(--color-accent) 35%, transparent);
+}
+
+.deck-shell {
+  min-height: 100dvh;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+}
+
+.deck-container {
+  width: 100%;
+  max-width: 1760px;
+  margin-inline: auto;
+  padding-inline: var(--deck-gutter);
+  min-width: 0;
+}
+
+/* Compact Topbar */
+.deck-topbar {
+  border-bottom: var(--rule-hair) solid var(--color-rule);
+  background-color: var(--color-paper);
+  color: var(--color-ink);
+  position: sticky;
+  top: 0;
+  z-index: 20;
+}
+
+.deck-topbar__inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  min-height: 52px;
+  padding-block: var(--space-xs);
+  flex-wrap: wrap;
+}
+
+.deck-brand {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+}
+
+.deck-wordmark {
+  font-family: var(--font-display);
+  font-weight: var(--display-weight);
+  font-size: 1.25rem;
+  letter-spacing: var(--tracking-display);
+  color: var(--color-ink);
+  text-decoration: none;
+}
+
+.deck-counter {
+  font-size: 0.9375rem;
+  color: var(--color-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.slide-strip {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2xs);
+  flex-wrap: wrap;
+}
+
+.strip-btn {
+  appearance: none;
+  border: var(--rule-hair) solid var(--color-rule);
+  background: transparent;
+  color: var(--color-muted);
+  font-family: var(--font-body);
+  font-size: 0.875rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  min-width: 32px;
+  min-height: 32px;
+  padding-inline: var(--space-xs);
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+  transition: background-color var(--dur-short) var(--ease-out), color var(--dur-short) var(--ease-out), border-color var(--dur-short) var(--ease-out);
+}
+
+.strip-btn:hover {
+  color: var(--color-ink);
+  border-color: var(--color-ink-2);
+}
+
+.strip-btn:active {
+  transform: scale(0.97);
+}
+
+.strip-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.strip-btn[aria-selected="true"] {
+  background-color: var(--color-paper-3);
+  color: var(--color-ink);
+  border-color: var(--color-accent);
+}
+
+.deck-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+}
+
+/* Controls */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-xs);
+  min-height: 36px;
+  padding: 0 var(--space-md);
+  border-radius: var(--radius-pill);
+  font-family: var(--font-body);
+  font-size: 0.9375rem;
+  font-weight: 500;
+  white-space: nowrap;
+  text-decoration: none;
+  cursor: pointer;
+  border: none;
+  transition: background-color var(--dur-short) var(--ease-out), color var(--dur-short) var(--ease-out), opacity var(--dur-short) var(--ease-out);
+}
+
+.btn--lg {
+  min-height: 48px;
+  padding: 0 var(--space-lg);
+  font-size: 1.0625rem;
+}
+
+.btn--primary {
+  background-color: var(--color-accent);
+  color: var(--color-accent-ink);
+}
+
+.btn--primary:hover {
+  opacity: 0.9;
+}
+
+.btn--ghost {
+  background-color: transparent;
+  color: var(--color-ink);
+  box-shadow: inset 0 0 0 var(--rule-hair) var(--color-rule);
+}
+
+.btn--ghost:hover {
+  background-color: var(--color-paper-2);
+}
+
+.btn:active,
+.macro-pill:active,
+.cycle-node:active {
+  transform: scale(0.98);
+}
+
+.btn:disabled,
+.macro-pill:disabled,
+.cycle-node:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+:where(a, button):focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+/* Full-Viewport Teams Stage */
+.deck-stage {
+  display: flex;
+  align-items: center;
+  padding-block: var(--space-md);
+  min-width: 0;
+}
+
+.slide {
+  width: 100%;
+  display: grid;
+  gap: var(--space-md);
+  min-width: 0;
+}
+
+.slide[hidden] {
+  display: none;
+}
+
+/* Macro Cycle Rail (Top of Slides 04-09) */
+.macro-rail {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: var(--space-xs);
+  min-width: 0;
+}
+
+.macro-pill {
+  appearance: none;
+  background-color: var(--color-paper-2);
+  border: var(--rule-hair) solid var(--color-rule);
+  border-radius: var(--radius-well);
+  padding: var(--space-xs) var(--space-sm);
+  color: var(--color-muted);
+  font-family: var(--font-body);
+  font-size: 0.9375rem;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  min-width: 0;
+  transition: background-color var(--dur-short) var(--ease-out), color var(--dur-short) var(--ease-out), border-color var(--dur-short) var(--ease-out);
+}
+
+.macro-pill:hover {
+  color: var(--color-ink);
+  border-color: var(--color-ink-2);
+}
+
+.macro-pill--active {
+  background-color: var(--color-accent);
+  color: var(--color-accent-ink);
+  border-color: var(--color-accent);
+}
+
+.macro-pill--active:hover {
+  color: var(--color-accent-ink);
+  border-color: var(--color-accent);
+}
+
+.macro-pill__num {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.85;
+}
+
+/* Slide Header */
+.slide-header {
+  display: grid;
+  gap: var(--space-xs);
+  max-width: 960px;
+  min-width: 0;
+}
+
+.slide-title {
+  font-family: var(--font-display);
+  font-weight: var(--display-weight);
+  font-size: clamp(2.1rem, 3.8vw, 3.4rem);
+  line-height: 1.04;
+  letter-spacing: var(--tracking-display);
+  color: var(--color-ink);
+  overflow-wrap: break-word;
+  min-width: 0;
+  margin: 0;
+}
+
+.slide-title--hero {
+  font-size: clamp(2.6rem, 4.8vw, 4.4rem);
+  line-height: 1.02;
+}
+
+.slide-lead {
+  font-size: clamp(1.0625rem, 1.35vw, 1.3125rem);
+  line-height: 1.48;
+  color: var(--color-ink-2);
+  margin: 0;
+  max-width: 72ch;
+}
+
+.slide-quote {
+  font-size: clamp(1.125rem, 1.5vw, 1.4375rem);
+  line-height: 1.48;
+  color: var(--color-ink);
+  margin: 0;
+  max-width: 66ch;
+}
+
+.slide-caption {
+  font-size: 0.9375rem;
+  color: var(--color-muted);
+  margin: 0;
+}
+
+.hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+  margin-top: var(--space-2xs);
+}
+
+/* SVG Diagram Stage */
+.diagram-well {
+  background-color: var(--color-paper-2);
+  border: var(--rule-hair) solid var(--color-rule);
+  border-radius: var(--radius-well);
+  padding: var(--space-md);
+  min-width: 0;
+}
+
+.diagram-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.svg-ink {
+  fill: var(--color-ink);
+  font-family: var(--font-body);
+}
+
+.svg-ink2 {
+  fill: var(--color-ink-2);
+  font-family: var(--font-body);
+}
+
+.svg-muted {
+  fill: var(--color-muted);
+  font-family: var(--font-body);
+}
+
+.svg-display {
+  fill: var(--color-ink);
+  font-family: var(--font-display);
+  font-weight: 500;
+}
+
+.svg-accent-ink {
+  fill: var(--color-accent-ink);
+  font-family: var(--font-body);
+}
+
+/* Interactive Cycle Grid (Slide 03) */
+.cycle-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-sm);
+  min-width: 0;
+}
+
+.cycle-node {
+  text-align: left;
+  appearance: none;
+  background-color: var(--color-paper-2);
+  border: var(--rule-hair) solid var(--color-rule);
+  border-radius: var(--radius-well);
+  padding: var(--space-md);
+  display: grid;
+  gap: var(--space-xs);
+  align-content: start;
+  cursor: pointer;
+  color: var(--color-ink);
+  font-family: var(--font-body);
+  min-width: 0;
+  transition: background-color var(--dur-short) var(--ease-out), border-color var(--dur-short) var(--ease-out), transform var(--dur-short) var(--ease-out);
+}
+
+.cycle-node:hover {
+  background-color: var(--color-paper-3);
+  border-color: var(--color-accent);
+  transform: translateY(-2px);
+}
+
+.cycle-node__step {
+  font-family: var(--font-display);
+  font-weight: var(--display-weight);
+  font-size: 2rem;
+  line-height: 1;
+  letter-spacing: -0.03em;
+  font-variant-numeric: lining-nums tabular-nums;
+  color: var(--color-ink);
+}
+
+.cycle-node__title {
+  font-size: 1.125rem;
+  font-weight: 500;
+  color: var(--color-ink);
+  margin: 0;
+}
+
+.cycle-node__body {
+  font-size: 0.9375rem;
+  line-height: 1.45;
+  color: var(--color-ink-2);
+  margin: 0;
+}
+
+/* Command Block (Slide 12) */
+.cmd-well {
+  background-color: var(--color-paper-2);
+  border: var(--rule-hair) solid var(--color-rule);
+  border-radius: var(--radius-well);
+  padding: var(--space-md) var(--space-lg);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
+  flex-wrap: wrap;
+}
+
+.cmd-code {
+  font-family: var(--font-outlier);
+  font-size: 1.0625rem;
+  color: var(--color-ink);
+  overflow-wrap: anywhere;
+}
+
+/* Technical Footer Layer */
+.tech-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs);
+  padding-top: var(--space-sm);
+  border-top: var(--rule-hair) solid var(--color-rule);
+}
+
+.tech-strip__label {
+  font-size: 0.9375rem;
+  font-weight: 500;
+  color: var(--color-muted);
+  margin-right: var(--space-2xs);
+}
+
+.tech-tag {
+  font-family: var(--font-outlier);
+  font-size: 0.875rem;
+  color: var(--color-ink-2);
+  background-color: var(--color-paper-2);
+  border: var(--rule-hair) solid var(--color-rule);
+  border-radius: var(--radius-pill);
+  padding: var(--space-2xs) var(--space-sm);
+}
+
+/* Compact Footer */
+.deck-footer {
+  border-top: var(--rule-hair) solid var(--color-rule);
+  background-color: var(--color-paper);
+  color: var(--color-muted);
+}
+
+.deck-footer__inner {
+  display: grid;
+  grid-template-columns: 1fr minmax(120px, 240px) auto;
+  align-items: center;
+  gap: var(--space-md);
+  min-height: 44px;
+  padding-block: var(--space-xs);
+  font-size: 0.875rem;
+  color: var(--color-muted);
+}
+
+.progress-track {
+  height: 4px;
+  background-color: var(--color-paper-3);
+  border-radius: var(--radius-pill);
+  overflow: hidden;
+}
+
+.progress-fill {
+  height: 100%;
+  width: 100%;
+  background-color: var(--color-accent);
+  transform-origin: left center;
+  transform: scaleX(0.0833);
+  transition: transform var(--dur-short) var(--ease-out);
+}
+
+@media (max-width: 960px) {
+  .macro-rail {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .cycle-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .macro-rail,
+  .cycle-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .deck-footer__inner {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .strip-btn,
+  .btn,
+  .macro-pill,
+  .cycle-node,
+  .progress-fill {
+    transition: none;
+  }
+  .cycle-node:hover,
+  .strip-btn:active,
+  .btn:active,
+  .macro-pill:active,
+  .cycle-node:active {
+    transform: none;
+  }
+}

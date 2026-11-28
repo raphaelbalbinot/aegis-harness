@@ -1,0 +1,849 @@
+<!DOCTYPE html>
+<html lang="pt-BR" data-mode="ember">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Aegis Engineering Harness: Apresentação</title>
+  <meta name="description" content="Apresentação interativa em 12 slides (Teams-ready) sobre o Aegis Engineering Harness: ciclo completo em 6 etapas com zoom progressivo em diagramas SVG.">
+  <link rel="preconnect" href="https://api.fontshare.com" crossorigin>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://api.fontshare.com/v2/css?f[]=boska@500&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <div class="deck-shell">
+    <header class="deck-topbar">
+      <div class="deck-container deck-topbar__inner">
+        <div class="deck-brand">
+          <a class="deck-wordmark" href="#slide-01">Aegis Harness</a>
+          <span class="deck-counter" id="slideCounter" aria-live="polite">01 / 12</span>
+        </div>
+
+        <nav class="slide-strip" role="tablist" aria-label="Navegação de slides">
+          <button class="strip-btn" role="tab" aria-selected="true" aria-controls="slide-01" id="tab-01" tabindex="0" type="button" title="01 Abertura">01</button>
+          <button class="strip-btn" role="tab" aria-selected="false" aria-controls="slide-02" id="tab-02" tabindex="-1" type="button" title="02 O Porquê">02</button>
+          <button class="strip-btn" role="tab" aria-selected="false" aria-controls="slide-03" id="tab-03" tabindex="-1" type="button" title="03 Mapa do Ciclo">03</button>
+          <button class="strip-btn" role="tab" aria-selected="false" aria-controls="slide-04" id="tab-04" tabindex="-1" type="button" title="04 Etapa 01: Ideação">04</button>
+          <button class="strip-btn" role="tab" aria-selected="false" aria-controls="slide-05" id="tab-05" tabindex="-1" type="button" title="05 Etapa 02: Planejamento">05</button>
+          <button class="strip-btn" role="tab" aria-selected="false" aria-controls="slide-06" id="tab-06" tabindex="-1" type="button" title="06 Etapa 03: Construção">06</button>
+          <button class="strip-btn" role="tab" aria-selected="false" aria-controls="slide-07" id="tab-07" tabindex="-1" type="button" title="07 Etapa 04: Validação">07</button>
+          <button class="strip-btn" role="tab" aria-selected="false" aria-controls="slide-08" id="tab-08" tabindex="-1" type="button" title="08 Etapa 05: Auditoria a Frio">08</button>
+          <button class="strip-btn" role="tab" aria-selected="false" aria-controls="slide-09" id="tab-09" tabindex="-1" type="button" title="09 Etapa 06: Ciclo do Commit">09</button>
+          <button class="strip-btn" role="tab" aria-selected="false" aria-controls="slide-10" id="tab-10" tabindex="-1" type="button" title="10 Por Baixo do Capô">10</button>
+          <button class="strip-btn" role="tab" aria-selected="false" aria-controls="slide-11" id="tab-11" tabindex="-1" type="button" title="11 Portabilidade">11</button>
+          <button class="strip-btn" role="tab" aria-selected="false" aria-controls="slide-12" id="tab-12" tabindex="-1" type="button" title="12 Próximo Passo">12</button>
+        </nav>
+
+        <div class="deck-actions">
+          <button class="btn btn--ghost" type="button" id="prevBtn" aria-label="Slide anterior">Anterior</button>
+          <button class="btn btn--primary" type="button" id="nextBtn" aria-label="Próximo slide">Próximo</button>
+          <button class="btn btn--ghost" type="button" id="modeBtn" aria-label="Alternar modo claro e escuro">Modo claro</button>
+        </div>
+      </div>
+    </header>
+
+    <main class="deck-stage">
+      <div class="deck-container">
+
+        <!-- SLIDE 01: ABERTURA -->
+        <section class="slide" role="tabpanel" id="slide-01" aria-labelledby="tab-01" data-title="Abertura">
+          <div class="slide-header">
+            <h1 class="slide-title slide-title--hero">Aegis Engineering Harness</h1>
+            <p class="slide-quote">Um LLM de fronteira é um motor probabilístico de altíssima potência, mas sem freios nativos. O Engineering Harness não reduz a potência do modelo: ele canaliza 100% dessa força bruta para dentro de trilhos determinísticos onde alucinações, regressões e dívida técnica são fisicamente bloqueadas.</p>
+            <p class="slide-caption">Síntese inspirada em Addy Osmani e Anthropic Engineering</p>
+            <div class="hero-actions">
+              <button class="btn btn--primary btn--lg" type="button" data-goto="1">Começar apresentação</button>
+              <button class="btn btn--ghost btn--lg" type="button" data-goto="2">Ver mapa do ciclo</button>
+            </div>
+          </div>
+
+          <div class="diagram-well">
+            <svg class="diagram-svg" width="100%" viewBox="0 0 1200 130" role="img" aria-label="Diagrama da tese central: Motor probabilístico LLM entra nos trilhos determinísticos do Aegis Engineering Harness e entrega código auditável em produção">
+              <rect x="10" y="20" width="290" height="90" rx="14" fill="var(--color-paper)" stroke="var(--color-rule)" stroke-width="1.5"/>
+              <text x="155" y="56" text-anchor="middle" font-size="18" font-weight="500" class="svg-ink">Motor probabilístico</text>
+              <text x="155" y="84" text-anchor="middle" font-size="14" class="svg-muted">Alta potência, sem freios nativos</text>
+
+              <line x1="300" y1="65" x2="364" y2="65" stroke="var(--color-accent)" stroke-width="2.5"/>
+              <polygon points="370,65 358,58 358,72" fill="var(--color-accent)"/>
+
+              <rect x="374" y="10" width="452" height="110" rx="16" fill="var(--color-paper-3)" stroke="var(--color-accent)" stroke-width="2"/>
+              <text x="600" y="54" text-anchor="middle" font-size="22" class="svg-display">Aegis Engineering Harness</text>
+              <text x="600" y="84" text-anchor="middle" font-size="15" class="svg-ink2">6 etapas determinísticas de ideação ao commit seguro</text>
+
+              <line x1="826" y1="65" x2="890" y2="65" stroke="var(--color-accent)" stroke-width="2.5"/>
+              <polygon points="896,65 884,58 884,72" fill="var(--color-accent)"/>
+
+              <rect x="900" y="20" width="290" height="90" rx="14" fill="var(--color-paper)" stroke="var(--color-rule)" stroke-width="1.5"/>
+              <text x="1045" y="56" text-anchor="middle" font-size="18" font-weight="500" class="svg-ink">Entrega auditável</text>
+              <text x="1045" y="84" text-anchor="middle" font-size="14" class="svg-muted">Velocidade sustentável em produção</text>
+            </svg>
+          </div>
+        </section>
+
+        <!-- SLIDE 02: O PORQUÊ -->
+        <section class="slide" role="tabpanel" id="slide-02" aria-labelledby="tab-02" data-title="Por que o ciclo existe" hidden>
+          <div class="slide-header">
+            <h2 class="slide-title">Velocidade no Dia 1 não sustenta o Dia 30</h2>
+            <p class="slide-lead">Sem trilhos, a IA acelera na primeira semana e trava na segunda sob regressões e retrabalho. O Harness troca a pressa cega por velocidade composta.</p>
+          </div>
+
+          <div class="diagram-well">
+            <svg class="diagram-svg" width="100%" viewBox="0 0 1200 300" role="img" aria-label="Gráfico comparando a curva de velocidade de entrega do Dia 1 ao Dia 30: sem harness cai drasticamente após o Dia 7 por dívida técnica; com Aegis Harness cresce de forma estável">
+              <line x1="80" y1="30" x2="80" y2="245" stroke="var(--color-rule)" stroke-width="1.5"/>
+              <line x1="80" y1="245" x2="1140" y2="245" stroke="var(--color-rule)" stroke-width="1.5"/>
+              <line x1="80" y1="138" x2="1140" y2="138" stroke="var(--color-rule)" stroke-dasharray="6 6" stroke-width="1"/>
+              <line x1="360" y1="30" x2="360" y2="245" stroke="var(--color-rule)" stroke-dasharray="6 6" stroke-width="1.5"/>
+
+              <path d="M 88 205 C 180 58, 265 52, 360 122 C 530 192, 790 226, 1120 232" fill="none" stroke="var(--heat-2)" stroke-width="4"/>
+              <path d="M 88 220 C 195 168, 275 142, 360 122 C 555 86, 815 58, 1120 42" fill="none" stroke="var(--color-accent)" stroke-width="4"/>
+
+              <circle cx="360" cy="122" r="7" fill="var(--color-accent)"/>
+              <circle cx="1120" cy="42" r="7" fill="var(--color-accent)"/>
+              <circle cx="1120" cy="232" r="7" fill="var(--heat-2)"/>
+
+              <text x="376" y="48" font-size="16" class="svg-muted">Ponto de inflexão (Dia 7)</text>
+              <text x="770" y="44" font-size="18" font-weight="500" class="svg-ink">Com Aegis Harness (velocidade composta)</text>
+              <text x="740" y="218" font-size="17" class="svg-muted">Sem trilhos, Vibe Coding (retrabalho e regressão)</text>
+
+              <text x="68" y="42" text-anchor="end" font-size="15" class="svg-muted">Alta</text>
+              <text x="68" y="248" text-anchor="end" font-size="15" class="svg-muted">Baixa</text>
+              <text x="88" y="276" font-size="15" class="svg-muted">Dia 1</text>
+              <text x="342" y="276" font-size="15" class="svg-muted">Dia 7</text>
+              <text x="710" y="276" font-size="15" class="svg-muted">Dia 15</text>
+              <text x="1080" y="276" font-size="15" class="svg-ink">Dia 30+</text>
+            </svg>
+          </div>
+
+          <div class="tech-strip">
+            <span class="tech-strip__label">Camada técnica</span>
+            <span class="tech-tag">Zero self-review bias</span>
+            <span class="tech-tag">Two-Cycle Workflow</span>
+            <span class="tech-tag">Travas físicas PreToolUse</span>
+          </div>
+        </section>
+
+        <!-- SLIDE 03: MAPA DO CICLO COMPLETO -->
+        <section class="slide" role="tabpanel" id="slide-03" aria-labelledby="tab-03" data-title="Mapa do ciclo completo" hidden>
+          <div class="slide-header">
+            <h2 class="slide-title">O ciclo completo em 6 etapas</h2>
+            <p class="slide-lead">Toda entrega atravessa este fluxo fechado. Clique em qualquer etapa para dar zoom no que acontece por dentro.</p>
+          </div>
+
+          <div class="diagram-well">
+            <svg class="diagram-svg" width="100%" viewBox="0 0 1200 92" role="img" aria-label="Linha contínua das 6 etapas do ciclo Aegis: 01 Ideação, 02 Planejamento, 03 Construção, 04 Validação, 05 Auditoria a Frio e 06 Ciclo do Commit">
+              <line x1="90" y1="46" x2="1110" y2="46" stroke="var(--color-accent)" stroke-width="2.5"/>
+              <g>
+                <circle cx="90" cy="46" r="22" fill="var(--color-paper)" stroke="var(--color-accent)" stroke-width="2"/>
+                <text x="90" y="52" text-anchor="middle" font-size="16" font-weight="500" class="svg-ink">01</text>
+                <text x="90" y="84" text-anchor="middle" font-size="14" class="svg-ink">Ideação</text>
+              </g>
+              <g>
+                <circle cx="294" cy="46" r="22" fill="var(--color-paper)" stroke="var(--color-accent)" stroke-width="2"/>
+                <text x="294" y="52" text-anchor="middle" font-size="16" font-weight="500" class="svg-ink">02</text>
+                <text x="294" y="84" text-anchor="middle" font-size="14" class="svg-ink">Planejamento</text>
+              </g>
+              <g>
+                <circle cx="498" cy="46" r="22" fill="var(--color-paper)" stroke="var(--color-accent)" stroke-width="2"/>
+                <text x="498" y="52" text-anchor="middle" font-size="16" font-weight="500" class="svg-ink">03</text>
+                <text x="498" y="84" text-anchor="middle" font-size="14" class="svg-ink">Construção</text>
+              </g>
+              <g>
+                <circle cx="702" cy="46" r="22" fill="var(--color-paper)" stroke="var(--color-accent)" stroke-width="2"/>
+                <text x="702" y="52" text-anchor="middle" font-size="16" font-weight="500" class="svg-ink">04</text>
+                <text x="702" y="84" text-anchor="middle" font-size="14" class="svg-ink">Validação</text>
+              </g>
+              <g>
+                <circle cx="906" cy="46" r="22" fill="var(--color-paper)" stroke="var(--color-accent)" stroke-width="2"/>
+                <text x="906" y="52" text-anchor="middle" font-size="16" font-weight="500" class="svg-ink">05</text>
+                <text x="906" y="84" text-anchor="middle" font-size="14" class="svg-ink">Auditoria</text>
+              </g>
+              <g>
+                <circle cx="1110" cy="46" r="22" fill="var(--color-paper)" stroke="var(--color-accent)" stroke-width="2"/>
+                <text x="1110" y="52" text-anchor="middle" font-size="16" font-weight="500" class="svg-ink">06</text>
+                <text x="1110" y="84" text-anchor="middle" font-size="14" class="svg-ink">Commit</text>
+              </g>
+            </svg>
+          </div>
+
+          <div class="cycle-grid">
+            <button class="cycle-node" type="button" data-goto="3">
+              <span class="cycle-node__step">01</span>
+              <h3 class="cycle-node__title">Ideação e Definição</h3>
+              <p class="cycle-node__body">Alinha o pedido antes de pensar em código.</p>
+            </button>
+            <button class="cycle-node" type="button" data-goto="4">
+              <span class="cycle-node__step">02</span>
+              <h3 class="cycle-node__title">Planejamento</h3>
+              <p class="cycle-node__body">Mapeia impacto, confiança e audita o plano a frio.</p>
+            </button>
+            <button class="cycle-node" type="button" data-goto="5">
+              <span class="cycle-node__step">03</span>
+              <h3 class="cycle-node__title">Construção em Fatias</h3>
+              <p class="cycle-node__body">Executa ondas isoladas com testes primeiro.</p>
+            </button>
+            <button class="cycle-node" type="button" data-goto="6">
+              <span class="cycle-node__step">04</span>
+              <h3 class="cycle-node__title">Validação na Esteira</h3>
+              <p class="cycle-node__body">12 portões, 22 regras limpas e segurança contínua.</p>
+            </button>
+            <button class="cycle-node" type="button" data-goto="7">
+              <span class="cycle-node__step">05</span>
+              <h3 class="cycle-node__title">Auditoria a Frio</h3>
+              <p class="cycle-node__body">Segundo auditor sem memória aprova o resultado.</p>
+            </button>
+            <button class="cycle-node" type="button" data-goto="8">
+              <span class="cycle-node__step">06</span>
+              <h3 class="cycle-node__title">Ciclo do Commit</h3>
+              <p class="cycle-node__body">Autorização humana, trava física e seleção cirúrgica.</p>
+            </button>
+          </div>
+        </section>
+
+        <!-- SLIDE 04: ETAPA 01 — IDEAÇÃO -->
+        <section class="slide" role="tabpanel" id="slide-04" aria-labelledby="tab-04" data-title="Etapa 01 — Ideação e Definição" hidden>
+          <div class="macro-rail" aria-label="Ciclo macro — Etapa 01 ativa">
+            <button class="macro-pill macro-pill--active" type="button" data-goto="3"><span class="macro-pill__num">01</span><span>Ideação</span></button>
+            <button class="macro-pill" type="button" data-goto="4"><span class="macro-pill__num">02</span><span>Planejamento</span></button>
+            <button class="macro-pill" type="button" data-goto="5"><span class="macro-pill__num">03</span><span>Construção</span></button>
+            <button class="macro-pill" type="button" data-goto="6"><span class="macro-pill__num">04</span><span>Validação</span></button>
+            <button class="macro-pill" type="button" data-goto="7"><span class="macro-pill__num">05</span><span>Auditoria</span></button>
+            <button class="macro-pill" type="button" data-goto="8"><span class="macro-pill__num">06</span><span>Commit</span></button>
+          </div>
+
+          <div class="slide-header">
+            <h2 class="slide-title">Ideação e Definição</h2>
+            <p class="slide-lead">Nenhuma linha de código nasce enquanto a ideia está em debate. A IA entrevista até atingir 95% de clareza e atualiza a documentação viva.</p>
+          </div>
+
+          <div class="diagram-well">
+            <svg class="diagram-svg" width="100%" viewBox="0 0 1200 220" role="img" aria-label="Fluxo interno da Etapa 01 Ideação: Pedido inicial passa por Entrevista de alinhamento até 95% de confiança, Refinamento condicional em features novas e Tríade de documentação viva, com trava de zero código prematuro">
+              <rect x="16" y="42" width="220" height="106" rx="14" fill="var(--color-paper)" stroke="var(--color-rule)" stroke-width="1.5"/>
+              <text x="126" y="84" text-anchor="middle" font-size="18" font-weight="500" class="svg-ink">Pedido inicial</text>
+              <text x="126" y="112" text-anchor="middle" font-size="14" class="svg-muted">Problema ou necessidade</text>
+
+              <line x1="236" y1="95" x2="294" y2="95" stroke="var(--color-accent)" stroke-width="2.5"/>
+              <polygon points="300,95 288,88 288,102" fill="var(--color-accent)"/>
+
+              <rect x="304" y="42" width="268" height="106" rx="14" fill="var(--color-paper)" stroke="var(--color-rule)" stroke-width="1.5"/>
+              <text x="438" y="76" text-anchor="middle" font-size="18" font-weight="500" class="svg-ink">Entrevista de alinhamento</text>
+              <text x="438" y="104" text-anchor="middle" font-size="14" class="svg-ink2">1 pergunta por vez até 95%+</text>
+              <text x="438" y="130" text-anchor="middle" font-size="13" class="svg-muted">interview-me</text>
+
+              <line x1="572" y1="95" x2="630" y2="95" stroke="var(--color-accent)" stroke-width="2.5"/>
+              <polygon points="636,95 624,88 624,102" fill="var(--color-accent)"/>
+
+              <rect x="640" y="42" width="248" height="106" rx="14" fill="var(--color-paper)" stroke="var(--color-rule)" stroke-dasharray="6 4" stroke-width="1.5"/>
+              <text x="764" y="80" text-anchor="middle" font-size="18" font-weight="500" class="svg-ink">Refinamento opcional</text>
+              <text x="764" y="106" text-anchor="middle" font-size="14" class="svg-ink2">Features novas ou exploração</text>
+              <text x="764" y="130" text-anchor="middle" font-size="13" class="svg-muted">idea-refine condicional</text>
+
+              <line x1="888" y1="95" x2="946" y2="95" stroke="var(--color-accent)" stroke-width="2.5"/>
+              <polygon points="952,95 940,88 940,102" fill="var(--color-accent)"/>
+
+              <rect x="956" y="42" width="228" height="106" rx="14" fill="var(--color-paper)" stroke="var(--color-rule)" stroke-width="1.5"/>
+              <text x="1070" y="80" text-anchor="middle" font-size="18" font-weight="500" class="svg-ink">Documentação viva</text>
+              <text x="1070" y="106" text-anchor="middle" font-size="14" class="svg-ink2">PRD, Arquitetura e Regras</text>
+              <text x="1070" y="130" text-anchor="middle" font-size="13" class="svg-muted">Zero código prematuro</text>
+
+              <text x="600" y="198" text-anchor="middle" font-size="15" class="svg-muted">Trava da etapa: nenhuma alteração de código é permitida enquanto os requisitos estão abertos</text>
+            </svg>
+          </div>
+
+          <div class="tech-strip">
+            <span class="tech-strip__label">Camada técnica</span>
+            <span class="tech-tag">interview-me</span>
+            <span class="tech-tag">idea-refine condicional</span>
+            <span class="tech-tag">Regra 1.2</span>
+            <span class="tech-tag">docs/PRD, ARCHITECTURE, DIRETRIZES</span>
+          </div>
+        </section>
+
+        <!-- SLIDE 05: ETAPA 02 — PLANEJAMENTO -->
+        <section class="slide" role="tabpanel" id="slide-05" aria-labelledby="tab-05" data-title="Etapa 02 — Planejamento de Implementação" hidden>
+          <div class="macro-rail" aria-label="Ciclo macro — Etapa 02 ativa">
+            <button class="macro-pill" type="button" data-goto="3"><span class="macro-pill__num">01</span><span>Ideação</span></button>
+            <button class="macro-pill macro-pill--active" type="button" data-goto="4"><span class="macro-pill__num">02</span><span>Planejamento</span></button>
+            <button class="macro-pill" type="button" data-goto="5"><span class="macro-pill__num">03</span><span>Construção</span></button>
+            <button class="macro-pill" type="button" data-goto="6"><span class="macro-pill__num">04</span><span>Validação</span></button>
+            <button class="macro-pill" type="button" data-goto="7"><span class="macro-pill__num">05</span><span>Auditoria</span></button>
+            <button class="macro-pill" type="button" data-goto="8"><span class="macro-pill__num">06</span><span>Commit</span></button>
+          </div>
+
+          <div class="slide-header">
+            <h2 class="slide-title">Planejamento de Implementação</h2>
+            <p class="slide-lead">Antes de codar, a IA mede o impacto, reserva arquivos, escreve cenários Gherkin e passa por um auditor a frio que pode vetar ambiguidades.</p>
+          </div>
+
+          <div class="diagram-well">
+            <svg class="diagram-svg" width="100%" viewBox="0 0 1200 245" role="img" aria-label="Fluxo interno da Etapa 02 Planejamento: Mapa de impacto e reserva, Mapa de confiança maior ou igual a 95%, Plano com Gherkin, 1º Auditor a frio Goldfish que bloqueia e volta para Etapa 01 se houver decisão humana pendente, e aprovação final com fatias DAG">
+              <rect x="12" y="30" width="210" height="104" rx="14" fill="var(--color-paper)" stroke="var(--color-rule)" stroke-width="1.5"/>
+              <text x="117" y="68" text-anchor="middle" font-size="17" font-weight="500" class="svg-ink">Impacto e reserva</text>
+              <text x="117" y="94" text-anchor="middle" font-size="13.5" class="svg-ink2">XS vs. DAG + Mantis</text>
+              <text x="117" y="116" text-anchor="middle" font-size="13" class="svg-muted">Zero colisão paralela</text>
+
+              <line x1="222" y1="82" x2="258" y2="82" stroke="var(--color-accent)" stroke-width="2.5"/>
+              <polygon points="264,82 252,75 252,89" fill="var(--color-accent)"/>
+
+              <rect x="268" y="30" width="214" height="104" rx="14" fill="var(--color-paper)" stroke="var(--color-rule)" stroke-width="1.5"/>
+              <text x="375" y="68" text-anchor="middle" font-size="17" font-weight="500" class="svg-ink">Mapa de Confiança</text>
+              <text x="375" y="94" text-anchor="middle" font-size="13.5" class="svg-ink2">Todas decisões 95%+</text>
+              <text x="375" y="116" text-anchor="middle" font-size="13" class="svg-muted">+ Gherkin (Dado/Então)</text>
+
+              <line x1="482" y1="82" x2="518" y2="82" stroke="var(--color-accent)" stroke-width="2.5"/>
+              <polygon points="524,82 512,75 512,89" fill="var(--color-accent)"/>
+
+              <rect x="528" y="22" width="246" height="120" rx="14" fill="var(--color-paper-3)" stroke="var(--color-accent)" stroke-width="2"/>
+              <text x="651" y="62" text-anchor="middle" font-size="18" font-weight="500" class="svg-ink">1º Auditor a frio</text>
+              <text x="651" y="90" text-anchor="middle" font-size="14" class="svg-ink2">Memória zero (GF-01..N)</text>
+              <text x="651" y="116" text-anchor="middle" font-size="13" class="svg-muted">Veto: Requer decisão humana</text>
+
+              <line x1="774" y1="82" x2="810" y2="82" stroke="var(--color-accent)" stroke-width="2.5"/>
+              <polygon points="816,82 804,75 804,89" fill="var(--color-accent)"/>
+
+              <rect x="820" y="30" width="176" height="104" rx="14" fill="var(--color-paper)" stroke="var(--color-rule)" stroke-width="1.5"/>
+              <text x="908" y="68" text-anchor="middle" font-size="17" font-weight="500" class="svg-ink">Fatias DAG</text>
+              <text x="908" y="94" text-anchor="middle" font-size="13.5" class="svg-ink2">Aloca 100% dos</text>
+              <text x="908" y="116" text-anchor="middle" font-size="13.5" class="svg-ink2">achados GF</text>
+
+              <line x1="996" y1="82" x2="1032" y2="82" stroke="var(--color-accent)" stroke-width="2.5"/>
+              <polygon points="1038,82 1026,75 1026,89" fill="var(--color-accent)"/>
+
+              <rect x="1042" y="30" width="146" height="104" rx="14" fill="var(--color-accent)"/>
+              <text x="1115" y="74" text-anchor="middle" font-size="17" font-weight="500" class="svg-accent-ink">Aprovação</text>
+              <text x="1115" y="100" text-anchor="middle" font-size="14" class="svg-accent-ink">humana</text>
+
+              <!-- Loop de retorno para Etapa 01 -->
+              <path d="M 651 142 L 651 196 L 117 196 L 117 146" fill="none" stroke="var(--heat-3)" stroke-width="2" stroke-dasharray="6 4"/>
+              <polygon points="117,138 111,150 123,150" fill="var(--heat-3)"/>
+              <text x="384" y="224" text-anchor="middle" font-size="14.5" class="svg-ink2">Se confiança menor que 95% ou Requer decisão humana: bloqueia e volta para Etapa 01 (interview-me)</text>
+            </svg>
+          </div>
+
+          <div class="tech-strip">
+            <span class="tech-strip__label">Camada técnica</span>
+            <span class="tech-tag">blast-radius</span>
+            <span class="tech-tag">mantis-advise</span>
+            <span class="tech-tag">plan-collision</span>
+            <span class="tech-tag">Confidence Gate 95%+</span>
+            <span class="tech-tag">BDD Gherkin</span>
+            <span class="tech-tag">1º Portão Goldfish</span>
+          </div>
+        </section>
+
+        <!-- SLIDE 06: ETAPA 03 — CONSTRUÇÃO -->
+        <section class="slide" role="tabpanel" id="slide-06" aria-labelledby="tab-06" data-title="Etapa 03 — Construção em Fatias Isoladas" hidden>
+          <div class="macro-rail" aria-label="Ciclo macro — Etapa 03 ativa">
+            <button class="macro-pill" type="button" data-goto="3"><span class="macro-pill__num">01</span><span>Ideação</span></button>
+            <button class="macro-pill" type="button" data-goto="4"><span class="macro-pill__num">02</span><span>Planejamento</span></button>
+            <button class="macro-pill macro-pill--active" type="button" data-goto="5"><span class="macro-pill__num">03</span><span>Construção</span></button>
+            <button class="macro-pill" type="button" data-goto="6"><span class="macro-pill__num">04</span><span>Validação</span></button>
+            <button class="macro-pill" type="button" data-goto="7"><span class="macro-pill__num">05</span><span>Auditoria</span></button>
+            <button class="macro-pill" type="button" data-goto="8"><span class="macro-pill__num">06</span><span>Commit</span></button>
+          </div>
+
+          <div class="slide-header">
+            <h2 class="slide-title">Construção em Fatias Isoladas</h2>
+            <p class="slide-lead">O plano vira fatias independentes com fronteira protegida. Cada fatia escreve o teste Gherkin antes do código e reverte qualquer toque fora da lista.</p>
+          </div>
+
+          <div class="diagram-well">
+            <svg class="diagram-svg" width="100%" viewBox="0 0 1200 245" role="img" aria-label="Fluxo interno da Etapa 03 Construção: Snapshot de escopo SHA-256, ciclo TDD Red Green Refactor com escalonamento de modelo após 2 falhas, e verificação de fronteira que reverte alterações fora da whitelist">
+              <rect x="16" y="34" width="250" height="110" rx="14" fill="var(--color-paper)" stroke="var(--color-rule)" stroke-width="1.5"/>
+              <text x="141" y="76" text-anchor="middle" font-size="18" font-weight="500" class="svg-ink">Trava de escopo</text>
+              <text x="141" y="104" text-anchor="middle" font-size="14" class="svg-ink2">Snapshot SHA-256 dos</text>
+              <text x="141" y="126" text-anchor="middle" font-size="14" class="svg-muted">arquivos permitidos</text>
+
+              <line x1="266" y1="89" x2="322" y2="89" stroke="var(--color-accent)" stroke-width="2.5"/>
+              <polygon points="328,89 316,82 316,96" fill="var(--color-accent)"/>
+
+              <rect x="332" y="26" width="324" height="126" rx="14" fill="var(--color-paper-3)" stroke="var(--color-accent)" stroke-width="2"/>
+              <text x="494" y="68" text-anchor="middle" font-size="19" font-weight="500" class="svg-ink">Ciclo curto TDD</text>
+              <text x="494" y="98" text-anchor="middle" font-size="15" class="svg-ink2">Teste Gherkin (Red) → Código (Green)</text>
+              <text x="494" y="124" text-anchor="middle" font-size="14" class="svg-muted">→ Simplificação (Refactor)</text>
+
+              <line x1="656" y1="89" x2="712" y2="89" stroke="var(--color-accent)" stroke-width="2.5"/>
+              <polygon points="718,89 706,82 706,96" fill="var(--color-accent)"/>
+
+              <rect x="722" y="34" width="236" height="110" rx="14" fill="var(--color-paper)" stroke="var(--color-rule)" stroke-width="1.5"/>
+              <text x="840" y="76" text-anchor="middle" font-size="18" font-weight="500" class="svg-ink">Prova de fronteira</text>
+              <text x="840" y="104" text-anchor="middle" font-size="14" class="svg-ink2">Reverte se tocar fora</text>
+              <text x="840" y="126" text-anchor="middle" font-size="14" class="svg-muted">da whitelist da fatia</text>
+
+              <line x1="958" y1="89" x2="1008" y2="89" stroke="var(--color-accent)" stroke-width="2.5"/>
+              <polygon points="1014,89 1002,82 1002,96" fill="var(--color-accent)"/>
+
+              <rect x="1018" y="34" width="166" height="110" rx="14" fill="var(--color-accent)"/>
+              <text x="1101" y="82" text-anchor="middle" font-size="18" font-weight="500" class="svg-accent-ink">Fatia pronta</text>
+              <text x="1101" y="108" text-anchor="middle" font-size="14" class="svg-accent-ink">Próxima onda</text>
+
+              <path d="M 560 152 L 560 198 L 428 198 L 428 160" fill="none" stroke="var(--heat-3)" stroke-width="2" stroke-dasharray="6 4"/>
+              <polygon points="428,152 422,164 434,164" fill="var(--heat-3)"/>
+              <text x="494" y="226" text-anchor="middle" font-size="14.5" class="svg-ink2">Retry Escalation: após 2 falhas no teste, escala automaticamente para modelo mais forte</text>
+            </svg>
+          </div>
+
+          <div class="tech-strip">
+            <span class="tech-strip__label">Camada técnica</span>
+            <span class="tech-tag">dag-slice-orchestrator</span>
+            <span class="tech-tag">Hard Sandbox SHA-256</span>
+            <span class="tech-tag">snapshot-slice / verify-slice</span>
+            <span class="tech-tag">Inner Loop TDD</span>
+          </div>
+        </section>
+
+        <!-- SLIDE 07: ETAPA 04 — VALIDAÇÃO -->
+        <section class="slide" role="tabpanel" id="slide-07" aria-labelledby="tab-07" data-title="Etapa 04 — Validação na Esteira Automática" hidden>
+          <div class="macro-rail" aria-label="Ciclo macro — Etapa 04 ativa">
+            <button class="macro-pill" type="button" data-goto="3"><span class="macro-pill__num">01</span><span>Ideação</span></button>
+            <button class="macro-pill" type="button" data-goto="4"><span class="macro-pill__num">02</span><span>Planejamento</span></button>
+            <button class="macro-pill" type="button" data-goto="5"><span class="macro-pill__num">03</span><span>Construção</span></button>
+            <button class="macro-pill macro-pill--active" type="button" data-goto="6"><span class="macro-pill__num">04</span><span>Validação</span></button>
+            <button class="macro-pill" type="button" data-goto="7"><span class="macro-pill__num">05</span><span>Auditoria</span></button>
+            <button class="macro-pill" type="button" data-goto="8"><span class="macro-pill__num">06</span><span>Commit</span></button>
+          </div>
+
+          <div class="slide-header">
+            <h2 class="slide-title">Validação na Esteira Automática</h2>
+            <p class="slide-lead">Máquina valida máquina: 12 portões, 22 regras de código limpo e auto-imunização diária. Se algo falhar, volta para a Etapa 03.</p>
+          </div>
+
+          <div class="diagram-well">
+            <svg class="diagram-svg" width="100%" viewBox="0 0 1200 245" role="img" aria-label="Fluxo interno da Etapa 04 Validação: 12 portões determinísticos, 22 regras de código limpo, Mantis diário com Alarme de Porta Nova e Vacina Permanente, gerando carimbo da esteira ou voltando para Etapa 03 em caso de falha">
+              <rect x="16" y="34" width="262" height="110" rx="14" fill="var(--color-paper)" stroke="var(--color-rule)" stroke-width="1.5"/>
+              <text x="147" y="74" text-anchor="middle" font-size="18" font-weight="500" class="svg-ink">12 Portões</text>
+              <text x="147" y="102" text-anchor="middle" font-size="14" class="svg-ink2">Tipos, arquitetura, testes</text>
+              <text x="147" y="124" text-anchor="middle" font-size="14" class="svg-muted">e código morto</text>
+
+              <line x1="278" y1="89" x2="326" y2="89" stroke="var(--color-accent)" stroke-width="2.5"/>
+              <polygon points="332,89 320,82 320,96" fill="var(--color-accent)"/>
+
+              <rect x="336" y="34" width="256" height="110" rx="14" fill="var(--color-paper)" stroke="var(--color-rule)" stroke-width="1.5"/>
+              <text x="464" y="74" text-anchor="middle" font-size="18" font-weight="500" class="svg-ink">Código Limpo 22/22</text>
+              <text x="464" y="102" text-anchor="middle" font-size="14" class="svg-ink2">Complexidade baixa</text>
+              <text x="464" y="124" text-anchor="middle" font-size="14" class="svg-muted">CRAP menor que 10</text>
+
+              <line x1="592" y1="89" x2="640" y2="89" stroke="var(--color-accent)" stroke-width="2.5"/>
+              <polygon points="646,89 634,82 634,96" fill="var(--color-accent)"/>
+
+              <rect x="650" y="26" width="298" height="126" rx="14" fill="var(--color-paper-3)" stroke="var(--color-accent)" stroke-width="2"/>
+              <text x="799" y="66" text-anchor="middle" font-size="18" font-weight="500" class="svg-ink">Mantis Diário</text>
+              <text x="799" y="94" text-anchor="middle" font-size="14" class="svg-ink2">Alarme de Porta Nova +</text>
+              <text x="799" y="118" text-anchor="middle" font-size="14" class="svg-muted">Protocolo de Vacina Permanente</text>
+
+              <line x1="948" y1="89" x2="996" y2="89" stroke="var(--color-accent)" stroke-width="2.5"/>
+              <polygon points="1002,89 990,82 990,96" fill="var(--color-accent)"/>
+
+              <rect x="1006" y="34" width="178" height="110" rx="14" fill="var(--color-accent)"/>
+              <text x="1095" y="82" text-anchor="middle" font-size="18" font-weight="500" class="svg-accent-ink">Esteira verde</text>
+              <text x="1095" y="108" text-anchor="middle" font-size="14" class="svg-accent-ink">Grava carimbo</text>
+
+              <path d="M 799 152 L 799 198 L 147 198 L 147 152" fill="none" stroke="var(--heat-3)" stroke-width="2" stroke-dasharray="6 4"/>
+              <polygon points="147,144 141,156 153,156" fill="var(--heat-3)"/>
+              <text x="473" y="226" text-anchor="middle" font-size="14.5" class="svg-ink2">Falha em qualquer portão bloqueia o avanço e volta para a Etapa 03 (Construção / Correção)</text>
+            </svg>
+          </div>
+
+          <div class="tech-strip">
+            <span class="tech-strip__label">Camada técnica</span>
+            <span class="tech-tag">audit-verify.{mjs,py}</span>
+            <span class="tech-tag">ast-grep</span>
+            <span class="tech-tag">knip</span>
+            <span class="tech-tag">aegis-surface-hash</span>
+            <span class="tech-tag">Threat-to-Vaccine (TM-*)</span>
+          </div>
+        </section>
+
+        <!-- SLIDE 08: ETAPA 05 — AUDITORIA A FRIO -->
+        <section class="slide" role="tabpanel" id="slide-08" aria-labelledby="tab-08" data-title="Etapa 05 — Auditoria a Frio" hidden>
+          <div class="macro-rail" aria-label="Ciclo macro — Etapa 05 ativa">
+            <button class="macro-pill" type="button" data-goto="3"><span class="macro-pill__num">01</span><span>Ideação</span></button>
+            <button class="macro-pill" type="button" data-goto="4"><span class="macro-pill__num">02</span><span>Planejamento</span></button>
+            <button class="macro-pill" type="button" data-goto="5"><span class="macro-pill__num">03</span><span>Construção</span></button>
+            <button class="macro-pill" type="button" data-goto="6"><span class="macro-pill__num">04</span><span>Validação</span></button>
+            <button class="macro-pill macro-pill--active" type="button" data-goto="7"><span class="macro-pill__num">05</span><span>Auditoria</span></button>
+            <button class="macro-pill" type="button" data-goto="8"><span class="macro-pill__num">06</span><span>Commit</span></button>
+          </div>
+
+          <div class="slide-header">
+            <h2 class="slide-title">Auditoria a Frio</h2>
+            <p class="slide-lead">Quem escreve o código não aprova o próprio código. Um segundo auditor sem histórico confere apenas os fatos antes de liberar o carimbo.</p>
+          </div>
+
+          <div class="diagram-well">
+            <svg class="diagram-svg" width="100%" viewBox="0 0 1200 245" role="img" aria-label="Fluxo interno da Etapa 05 Auditoria a Frio: Dossiê automático reúne BDD, diff, ameaças e vacinas; 2º Auditor a frio avalia nos 4 eixos sem histórico da conversa; se reprovar volta para ajuste, se aprovar emite carimbo">
+              <rect x="16" y="34" width="290" height="110" rx="14" fill="var(--color-paper)" stroke="var(--color-rule)" stroke-width="1.5"/>
+              <text x="161" y="74" text-anchor="middle" font-size="18" font-weight="500" class="svg-ink">Dossiê automático</text>
+              <text x="161" y="102" text-anchor="middle" font-size="14" class="svg-ink2">Pedido BDD + alterações +</text>
+              <text x="161" y="124" text-anchor="middle" font-size="14" class="svg-muted">ameaças TM-* e vacinas</text>
+
+              <line x1="306" y1="89" x2="366" y2="89" stroke="var(--color-accent)" stroke-width="2.5"/>
+              <polygon points="372,89 360,82 360,96" fill="var(--color-accent)"/>
+
+              <rect x="376" y="34" width="320" height="110" rx="14" fill="var(--color-paper)" stroke="var(--color-rule)" stroke-width="1.5"/>
+              <text x="536" y="68" text-anchor="middle" font-size="19" font-weight="500" class="svg-ink">2º Auditor a frio</text>
+              <text x="536" y="96" text-anchor="middle" font-size="15" class="svg-ink2">Memória zero da conversa</text>
+              <text x="536" y="122" text-anchor="middle" font-size="14" class="svg-muted">Audita 4 eixos objetivos</text>
+
+              <line x1="696" y1="89" x2="756" y2="89" stroke="var(--color-accent)" stroke-width="2.5"/>
+              <polygon points="762,89 750,82 750,96" fill="var(--color-accent)"/>
+
+              <rect x="766" y="26" width="188" height="126" rx="14" fill="var(--color-paper-3)" stroke="var(--color-accent)" stroke-width="2"/>
+              <text x="860" y="76" text-anchor="middle" font-size="18" font-weight="500" class="svg-ink">Veredito</text>
+              <text x="860" y="104" text-anchor="middle" font-size="14" class="svg-ink2">Aprovado ou</text>
+              <text x="860" y="126" text-anchor="middle" font-size="14" class="svg-muted">Reprovado</text>
+
+              <line x1="954" y1="89" x2="1004" y2="89" stroke="var(--color-accent)" stroke-width="2.5"/>
+              <polygon points="1010,89 998,82 998,96" fill="var(--color-accent)"/>
+
+              <rect x="1014" y="34" width="170" height="110" rx="14" fill="var(--color-accent)"/>
+              <text x="1099" y="82" text-anchor="middle" font-size="18" font-weight="500" class="svg-accent-ink">Carimbo</text>
+              <text x="1099" y="108" text-anchor="middle" font-size="14" class="svg-accent-ink">de aprovação</text>
+
+              <path d="M 860 144 L 860 198 L 161 198 L 161 152" fill="none" stroke="var(--heat-3)" stroke-width="2" stroke-dasharray="6 4"/>
+              <polygon points="161,144 155,156 167,156" fill="var(--heat-3)"/>
+              <text x="510" y="226" text-anchor="middle" font-size="14.5" class="svg-ink2">Se reprovar: corrige via TDD e reenvia ao auditor até aprovação limpa</text>
+            </svg>
+          </div>
+
+          <div class="tech-strip">
+            <span class="tech-strip__label">Camada técnica</span>
+            <span class="tech-tag">2º Portão Goldfish</span>
+            <span class="tech-tag">review.mjs</span>
+            <span class="tech-tag">4 Eixos Inegociáveis</span>
+            <span class="tech-tag">.git/aegis-gate-stamp.json</span>
+          </div>
+        </section>
+
+        <!-- SLIDE 09: ETAPA 06 — CICLO DO COMMIT -->
+        <section class="slide" role="tabpanel" id="slide-09" aria-labelledby="tab-09" data-title="Etapa 06 — Ciclo do Commit" hidden>
+          <div class="macro-rail" aria-label="Ciclo macro — Etapa 06 ativa">
+            <button class="macro-pill" type="button" data-goto="3"><span class="macro-pill__num">01</span><span>Ideação</span></button>
+            <button class="macro-pill" type="button" data-goto="4"><span class="macro-pill__num">02</span><span>Planejamento</span></button>
+            <button class="macro-pill" type="button" data-goto="5"><span class="macro-pill__num">03</span><span>Construção</span></button>
+            <button class="macro-pill" type="button" data-goto="6"><span class="macro-pill__num">04</span><span>Validação</span></button>
+            <button class="macro-pill" type="button" data-goto="7"><span class="macro-pill__num">05</span><span>Auditoria</span></button>
+            <button class="macro-pill macro-pill--active" type="button" data-goto="8"><span class="macro-pill__num">06</span><span>Commit</span></button>
+          </div>
+
+          <div class="slide-header">
+            <h2 class="slide-title">O Ciclo do Commit</h2>
+            <p class="slide-lead">A IA nunca salva nada por conta própria. Com sua ordem, o guarda confere os carimbos, seleciona só os arquivos do plano e libera a reserva.</p>
+          </div>
+
+          <div class="diagram-well">
+            <svg class="diagram-svg" width="100%" viewBox="0 0 1200 220" role="img" aria-label="Fluxo interno da Etapa 06 Ciclo do Commit: Autorização expressa do usuário, Guarda automático confere esteira e carimbo de auditoria, Seleção cirúrgica apenas dos arquivos do plano, Commit salvo e Liberação da reserva">
+              <rect x="16" y="42" width="224" height="106" rx="14" fill="var(--color-paper)" stroke="var(--color-rule)" stroke-width="1.5"/>
+              <text x="128" y="84" text-anchor="middle" font-size="18" font-weight="500" class="svg-ink">Ordem humana</text>
+              <text x="128" y="112" text-anchor="middle" font-size="14" class="svg-muted">Zero commit proativo</text>
+
+              <line x1="240" y1="95" x2="292" y2="95" stroke="var(--color-accent)" stroke-width="2.5"/>
+              <polygon points="298,95 286,88 286,102" fill="var(--color-accent)"/>
+
+              <rect x="302" y="42" width="286" height="106" rx="14" fill="var(--color-paper)" stroke="var(--color-rule)" stroke-width="1.5"/>
+              <text x="445" y="76" text-anchor="middle" font-size="18" font-weight="500" class="svg-ink">Guarda físico (Hook)</text>
+              <text x="445" y="104" text-anchor="middle" font-size="14" class="svg-ink2">Confere esteira + carimbo +</text>
+              <text x="445" y="128" text-anchor="middle" font-size="14" class="svg-muted">hashes exatos dos arquivos</text>
+
+              <line x1="588" y1="95" x2="640" y2="95" stroke="var(--color-accent)" stroke-width="2.5"/>
+              <polygon points="646,95 634,88 634,102" fill="var(--color-accent)"/>
+
+              <rect x="650" y="42" width="244" height="106" rx="14" fill="var(--color-paper)" stroke="var(--color-rule)" stroke-width="1.5"/>
+              <text x="772" y="84" text-anchor="middle" font-size="18" font-weight="500" class="svg-ink">Seleção cirúrgica</text>
+              <text x="772" y="112" text-anchor="middle" font-size="14" class="svg-muted">Só os arquivos do plano</text>
+
+              <line x1="894" y1="95" x2="946" y2="95" stroke="var(--color-accent)" stroke-width="2.5"/>
+              <polygon points="952,95 940,88 940,102" fill="var(--color-accent)"/>
+
+              <rect x="956" y="42" width="228" height="106" rx="14" fill="var(--color-accent)"/>
+              <text x="1070" y="84" text-anchor="middle" font-size="18" font-weight="500" class="svg-accent-ink">Commit e Release</text>
+              <text x="1070" y="112" text-anchor="middle" font-size="14" class="svg-accent-ink">Libera reserva do time</text>
+
+              <text x="600" y="198" text-anchor="middle" font-size="15" class="svg-muted">Se faltar carimbo ou houver arquivo editado após a auditoria, o commit é bloqueado fisicamente</text>
+            </svg>
+          </div>
+
+          <div class="tech-strip">
+            <span class="tech-strip__label">Camada técnica</span>
+            <span class="tech-tag">Regra 1.1</span>
+            <span class="tech-tag">aegis-hook-guard.{mjs,py}</span>
+            <span class="tech-tag">git diff --cached</span>
+            <span class="tech-tag">plan-collision release</span>
+          </div>
+        </section>
+
+        <!-- SLIDE 10: POR BAIXO DO CAPÔ (7 BLOCOS ENXUTOS) -->
+        <section class="slide" role="tabpanel" id="slide-10" aria-labelledby="tab-10" data-title="Por baixo do capô — 7 blocos" hidden>
+          <div class="slide-header">
+            <h2 class="slide-title">Sete blocos dentro do seu projeto</h2>
+            <p class="slide-lead">Sem servidor externo nem caixa-preta: apenas arquivos versionados e scripts locais que se fiscalizam entre si.</p>
+          </div>
+
+          <div class="diagram-well">
+            <svg class="diagram-svg" width="100%" viewBox="0 0 1560 404" role="img" aria-label="Arquitetura de 7 blocos do Aegis no repositório: Constituição no topo conecta Docs Vivos, Skills Aegis (4) e Ecossistema (56), que disparam Motores Determinísticos, que gravam provas em Estado e Carimbos, validados por Fiscais de Execução guiados pelas travas da Constituição">
+              <!-- Nível 1: Hub Central (1. Constituição) -->
+              <rect x="570" y="12" width="420" height="84" rx="14" fill="var(--color-paper)" stroke="var(--color-rule)" stroke-width="1.5"/>
+              <text x="780" y="48" text-anchor="middle" font-size="21" font-weight="500" class="svg-ink">1. Constituição</text>
+              <text x="780" y="74" text-anchor="middle" font-size="15" class="svg-muted">AGENTS.md (&lt; 22 KB) + .agents/rules/</text>
+
+              <!-- Setas Nível 1 -> Nível 2 com rótulos -->
+              <line x1="780" y1="96" x2="780" y2="146" stroke="var(--color-accent)" stroke-width="2.5"/>
+              <polygon points="780,152 773,140 787,140" fill="var(--color-accent)"/>
+              <text x="794" y="130" font-size="14" font-weight="500" class="svg-ink2">aciona</text>
+
+              <path d="M 650 96 L 650 116 L 260 116 L 260 146" fill="none" stroke="var(--color-accent)" stroke-width="2.5"/>
+              <polygon points="260,152 253,140 267,140" fill="var(--color-accent)"/>
+              <text x="455" y="110" text-anchor="middle" font-size="14" font-weight="500" class="svg-ink2">lê e atualiza</text>
+
+              <path d="M 910 96 L 910 116 L 1280 116 L 1280 146" fill="none" stroke="var(--color-accent)" stroke-width="2.5"/>
+              <polygon points="1280,152 1273,140 1287,140" fill="var(--color-accent)"/>
+              <text x="1095" y="110" text-anchor="middle" font-size="14" font-weight="500" class="svg-ink2">aciona sob demanda</text>
+
+              <!-- Nível 2: 3 blocos (Docs Vivos, Skills Aegis, Ecossistema) -->
+              <rect x="60" y="154" width="400" height="88" rx="14" fill="var(--color-paper)" stroke="var(--color-rule)" stroke-width="1.5"/>
+              <text x="260" y="192" text-anchor="middle" font-size="20" font-weight="500" class="svg-ink">2. Docs Vivos</text>
+              <text x="260" y="220" text-anchor="middle" font-size="15" class="svg-muted">PRD, Arquitetura, Regras e THREAT_MODEL</text>
+
+              <rect x="580" y="154" width="400" height="88" rx="14" fill="var(--color-paper)" stroke="var(--color-rule)" stroke-width="1.5"/>
+              <text x="780" y="192" text-anchor="middle" font-size="20" font-weight="500" class="svg-ink">3. Skills Aegis (4)</text>
+              <text x="780" y="220" text-anchor="middle" font-size="15" class="svg-muted">Goldfish, DAG, Clean Code 22/22, MCP</text>
+
+              <rect x="1080" y="154" width="400" height="88" rx="14" fill="var(--color-paper)" stroke="var(--color-rule)" stroke-width="1.5"/>
+              <text x="1280" y="192" text-anchor="middle" font-size="20" font-weight="500" class="svg-ink">4. Ecossistema (56)</text>
+              <text x="1280" y="220" text-anchor="middle" font-size="15" class="svg-muted">Addy Osmani, Mantis, Archify, Hallmark</text>
+
+              <!-- Setas Nível 2 -> 5. Motores Determinísticos -->
+              <line x1="260" y1="242" x2="260" y2="294" stroke="var(--color-accent)" stroke-width="2.5"/>
+              <polygon points="260,300 253,288 267,288" fill="var(--color-accent)"/>
+              <path d="M 780 242 L 780 268 L 260 268" fill="none" stroke="var(--color-accent)" stroke-width="2"/>
+              <path d="M 1280 242 L 1280 268 L 780 268" fill="none" stroke="var(--color-accent)" stroke-width="2"/>
+              <text x="520" y="261" text-anchor="middle" font-size="14" font-weight="500" class="svg-ink2">disparam e alimentam</text>
+
+              <!-- Nível 3: 3 blocos (Motores -> Estado -> Fiscais) -->
+              <rect x="60" y="302" width="400" height="88" rx="14" fill="var(--color-paper)" stroke="var(--color-rule)" stroke-width="1.5"/>
+              <text x="260" y="340" text-anchor="middle" font-size="20" font-weight="500" class="svg-ink">5. Motores Determinísticos</text>
+              <text x="260" y="368" text-anchor="middle" font-size="15" class="svg-muted">blast-radius, plan-collision, audit-verify, review</text>
+
+              <line x1="460" y1="346" x2="572" y2="346" stroke="var(--color-accent)" stroke-width="2.5"/>
+              <polygon points="578,346 566,339 566,353" fill="var(--color-accent)"/>
+              <text x="520" y="336" text-anchor="middle" font-size="14" font-weight="500" class="svg-ink2">grava provas</text>
+
+              <rect x="580" y="302" width="380" height="88" rx="14" fill="var(--color-paper)" stroke="var(--color-rule)" stroke-width="1.5"/>
+              <text x="770" y="340" text-anchor="middle" font-size="20" font-weight="500" class="svg-ink">6. Estado e Carimbos</text>
+              <text x="770" y="368" text-anchor="middle" font-size="15" class="svg-muted">active-plans.json + aegis-gate-stamp.json</text>
+
+              <line x1="960" y1="346" x2="1072" y2="346" stroke="var(--color-accent)" stroke-width="2.5"/>
+              <polygon points="1078,346 1066,339 1066,353" fill="var(--color-accent)"/>
+              <text x="1020" y="336" text-anchor="middle" font-size="14" font-weight="500" class="svg-ink2">validado por</text>
+
+              <rect x="1080" y="302" width="400" height="88" rx="14" fill="var(--color-accent)"/>
+              <text x="1280" y="340" text-anchor="middle" font-size="20" font-weight="500" class="svg-accent-ink">7. Fiscais de Execução</text>
+              <text x="1280" y="368" text-anchor="middle" font-size="15" class="svg-accent-ink">hooks.json + aegis-hook-guard</text>
+
+              <!-- Seta externa direita: 1. Constituição -> 7. Fiscais de Execução -->
+              <path d="M 990 54 L 1510 54 L 1510 346 L 1488 346" fill="none" stroke="var(--heat-3)" stroke-width="2.5" stroke-dasharray="7 5"/>
+              <polygon points="1480,346 1492,339 1492,353" fill="var(--heat-3)"/>
+              <text x="1496" y="44" text-anchor="end" font-size="14" font-weight="500" class="svg-ink2">define travas físicas</text>
+            </svg>
+          </div>
+
+          <div class="tech-strip">
+            <span class="tech-strip__label">Camada técnica</span>
+            <span class="tech-tag">4 skills soberanas</span>
+            <span class="tech-tag">56 skills upstream + fallback offline</span>
+            <span class="tech-tag">Zero servidor externo</span>
+          </div>
+        </section>
+
+        <!-- SLIDE 11: PORTABILIDADE UNIVERSAL -->
+        <section class="slide" role="tabpanel" id="slide-11" aria-labelledby="tab-11" data-title="Portabilidade universal" hidden>
+          <div class="slide-header">
+            <h2 class="slide-title">Um padrão, qualquer ferramenta</h2>
+            <p class="slide-lead">Por ser feito de arquivos abertos e scripts leves, o Aegis governa os principais assistentes de IA e linguagens sem lock-in.</p>
+          </div>
+
+          <div class="diagram-well">
+            <svg class="diagram-svg" width="100%" viewBox="0 0 1200 250" role="img" aria-label="Diagrama de portabilidade universal: Constituição única menor que 22 KB conecta-se a mais de 8 assistentes de IA e ao motor dual Node e Python para TypeScript, Python, Go, PHP, Java e Rust">
+              <rect x="16" y="64" width="310" height="122" rx="16" fill="var(--color-accent)"/>
+              <text x="171" y="114" text-anchor="middle" font-size="22" font-weight="500" class="svg-accent-ink">Constituição Única</text>
+              <text x="171" y="144" text-anchor="middle" font-size="15" class="svg-accent-ink">Hub &amp; Spoke (&lt; 22 KB)</text>
+
+              <line x1="326" y1="100" x2="416" y2="66" stroke="var(--color-accent)" stroke-width="2.5"/>
+              <line x1="326" y1="150" x2="416" y2="184" stroke="var(--color-accent)" stroke-width="2.5"/>
+
+              <rect x="424" y="16" width="760" height="100" rx="14" fill="var(--color-paper)" stroke="var(--color-rule)" stroke-width="1.5"/>
+              <text x="454" y="56" font-size="19" font-weight="500" class="svg-ink">8+ Assistentes de IA suportados</text>
+              <text x="454" y="88" font-size="15.5" class="svg-ink2">Antigravity, Claude Code, OpenAI Codex, AWS Kiro, Amazon Q, Cursor, Windsurf e Copilot</text>
+
+              <rect x="424" y="134" width="760" height="100" rx="14" fill="var(--color-paper)" stroke="var(--color-rule)" stroke-width="1.5"/>
+              <text x="454" y="174" font-size="19" font-weight="500" class="svg-ink">Motor Dual-Runtime (Node.js ou Python)</text>
+              <text x="454" y="206" font-size="15.5" class="svg-ink2">Detecção automática para TypeScript, Python, Go, PHP, Java e Rust com fallback offline</text>
+            </svg>
+          </div>
+
+          <div class="tech-strip">
+            <span class="tech-strip__label">Camada técnica</span>
+            <span class="tech-tag">Seção 0 Universal</span>
+            <span class="tech-tag">Dual-Runtime Node/Python</span>
+            <span class="tech-tag">60 Skills em 11 Hubs</span>
+            <span class="tech-tag">init-harness --upgrade</span>
+          </div>
+        </section>
+
+        <!-- SLIDE 12: FECHAMENTO -->
+        <section class="slide" role="tabpanel" id="slide-12" aria-labelledby="tab-12" data-title="Próximo passo" hidden>
+          <div class="slide-header">
+            <h2 class="slide-title">Trilhos determinísticos em um comando</h2>
+            <p class="slide-lead">Instale em projetos novos ou existentes: o instalador já cria a documentação viva (PRD, Arquitetura, Regras e Threat Model) sem sobrescrever o que você já tem.</p>
+          </div>
+
+          <div class="cmd-well">
+            <div>
+              <code class="cmd-code" id="installCmd">node bin/init-harness.mjs --target ../meu-projeto --agent all</code>
+              <p class="slide-caption">Python: <code>python bin/init-harness.py --target ../meu-projeto --agent all</code></p>
+            </div>
+            <button class="btn btn--ghost" type="button" id="copyBtn">Copiar comando</button>
+          </div>
+
+          <div class="diagram-well">
+            <svg class="diagram-svg" width="100%" viewBox="0 0 1200 106" role="img" aria-label="Resumo final do ciclo de 6 etapas: Ideação, Planejamento, Construção, Validação, Auditoria a Frio e Commit seguro">
+              <line x1="90" y1="42" x2="1110" y2="42" stroke="var(--color-accent)" stroke-width="2.5"/>
+              <circle cx="90" cy="42" r="18" fill="var(--color-accent)"/><text x="90" y="48" text-anchor="middle" font-size="14" font-weight="500" class="svg-accent-ink">01</text><text x="90" y="84" text-anchor="middle" font-size="15" class="svg-ink">Ideação</text>
+              <circle cx="294" cy="42" r="18" fill="var(--color-accent)"/><text x="294" y="48" text-anchor="middle" font-size="14" font-weight="500" class="svg-accent-ink">02</text><text x="294" y="84" text-anchor="middle" font-size="15" class="svg-ink">Planejamento</text>
+              <circle cx="498" cy="42" r="18" fill="var(--color-accent)"/><text x="498" y="48" text-anchor="middle" font-size="14" font-weight="500" class="svg-accent-ink">03</text><text x="498" y="84" text-anchor="middle" font-size="15" class="svg-ink">Construção</text>
+              <circle cx="702" cy="42" r="18" fill="var(--color-accent)"/><text x="702" y="48" text-anchor="middle" font-size="14" font-weight="500" class="svg-accent-ink">04</text><text x="702" y="84" text-anchor="middle" font-size="15" class="svg-ink">Validação</text>
+              <circle cx="906" cy="42" r="18" fill="var(--color-accent)"/><text x="906" y="48" text-anchor="middle" font-size="14" font-weight="500" class="svg-accent-ink">05</text><text x="906" y="84" text-anchor="middle" font-size="15" class="svg-ink">Auditoria</text>
+              <circle cx="1110" cy="42" r="18" fill="var(--color-accent)"/><text x="1110" y="48" text-anchor="middle" font-size="14" font-weight="500" class="svg-accent-ink">06</text><text x="1110" y="84" text-anchor="middle" font-size="15" class="svg-ink">Commit</text>
+            </svg>
+          </div>
+
+          <div class="hero-actions">
+            <button class="btn btn--primary btn--lg" type="button" data-goto="0">Recomeçar apresentação</button>
+            <a class="btn btn--ghost btn--lg" href="https://github.com/walkinglabs/learn-harness-engineering" target="_blank" rel="noopener noreferrer">Estudar fundamentos teóricos</a>
+          </div>
+        </section>
+
+      </div>
+    </main>
+
+    <footer class="deck-footer">
+      <div class="deck-container deck-footer__inner">
+        <div id="footerInfo">Slide 01 / 12: Abertura</div>
+        <div class="progress-track" aria-hidden="true">
+          <div class="progress-fill" id="progressFill"></div>
+        </div>
+        <div>Navegação: setas do teclado ou barra superior</div>
+      </div>
+    </footer>
+  </div>
+
+  <script>
+    (function () {
+      const tabs = Array.from(document.querySelectorAll('.strip-btn'));
+      const slides = Array.from(document.querySelectorAll('.slide'));
+      const prevBtn = document.getElementById('prevBtn');
+      const nextBtn = document.getElementById('nextBtn');
+      const modeBtn = document.getElementById('modeBtn');
+      const copyBtn = document.getElementById('copyBtn');
+      const installCmd = document.getElementById('installCmd');
+      const counter = document.getElementById('slideCounter');
+      const footerInfo = document.getElementById('footerInfo');
+      const progressFill = document.getElementById('progressFill');
+      let current = 0;
+
+      function showSlide(index, focusTab) {
+        if (index < 0) index = slides.length - 1;
+        if (index >= slides.length) index = 0;
+        current = index;
+
+        tabs.forEach((tab, i) => {
+          const active = i === current;
+          tab.setAttribute('aria-selected', active ? 'true' : 'false');
+          tab.tabIndex = active ? 0 : -1;
+          if (active && focusTab) tab.focus();
+        });
+
+        slides.forEach((slide, i) => {
+          slide.hidden = i !== current;
+        });
+
+        const num = String(current + 1).padStart(2, '0');
+        const total = String(slides.length).padStart(2, '0');
+        const title = slides[current].getAttribute('data-title') ?? '';
+        counter.textContent = num + ' / ' + total;
+        footerInfo.textContent = 'Slide ' + num + ' / ' + total + ': ' + title;
+        progressFill.style.transform = 'scaleX(' + ((current + 1) / slides.length) + ')';
+
+        if (history.replaceState) {
+          history.replaceState(null, '', '#' + slides[current].id);
+        }
+      }
+
+      tabs.forEach((tab, idx) => {
+        tab.addEventListener('click', () => showSlide(idx, false));
+        tab.addEventListener('keydown', (e) => {
+          if (e.key === 'ArrowRight') {
+            e.preventDefault();
+            showSlide(idx + 1, true);
+          } else if (e.key === 'ArrowLeft') {
+            e.preventDefault();
+            showSlide(idx - 1, true);
+          }
+        });
+      });
+
+      document.querySelectorAll('[data-goto]').forEach((el) => {
+        el.addEventListener('click', () => {
+          const target = Number(el.getAttribute('data-goto') ?? 0);
+          showSlide(target, false);
+        });
+      });
+
+      prevBtn.addEventListener('click', () => showSlide(current - 1, false));
+      nextBtn.addEventListener('click', () => showSlide(current + 1, false));
+
+      window.addEventListener('keydown', (e) => {
+        if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.getAttribute('role') === 'tab')) {
+          return;
+        }
+        if (e.key === 'ArrowRight' || e.key === 'PageDown') {
+          e.preventDefault();
+          showSlide(current + 1, false);
+        } else if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
+          e.preventDefault();
+          showSlide(current - 1, false);
+        } else if (e.key === 'Home') {
+          e.preventDefault();
+          showSlide(0, false);
+        } else if (e.key === 'End') {
+          e.preventDefault();
+          showSlide(slides.length - 1, false);
+        }
+      });
+
+      modeBtn.addEventListener('click', () => {
+        const root = document.documentElement;
+        const next = root.getAttribute('data-mode') === 'bisque' ? 'ember' : 'bisque';
+        root.setAttribute('data-mode', next);
+        modeBtn.textContent = next === 'bisque' ? 'Modo escuro' : 'Modo claro';
+      });
+
+      if (copyBtn && installCmd) {
+        copyBtn.addEventListener('click', () => {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(installCmd.textContent ?? '').then(() => {
+              copyBtn.textContent = 'Copiado';
+              setTimeout(() => { copyBtn.textContent = 'Copiar comando'; }, 1800);
+            });
+          }
+        });
+      }
+
+      const hash = window.location.hash.replace('#', '');
+      const startIdx = slides.findIndex((s) => s.id === hash);
+      showSlide(startIdx >= 0 ? startIdx : 0, false);
+    })();
+  </script>
+</body>
+</html>
