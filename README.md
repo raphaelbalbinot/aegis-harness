@@ -95,15 +95,15 @@ node scripts/simulate-efficacy.mjs
 ```
 
 ```text
-🛡️  AEGIS HARNESS v2 — SCORECARD DE EFICÁCIA (SIMULAÇÃO DETERMINÍSTICA)
-✅ 1. Duplo Portão Goldfish Universal (I-01 em XS_EXPRESS)
-✅ 2. Spec & Blob Drift — Anti-Burla Criptográfico no Commit (GF-01)
-✅ 3. Superfície de Segurança — FULL_EGM_DAG + mantis-advise
-✅ 4. Bloqueio Multi-IDE de `git commit -a` e `--no-verify` (F-06)
-✅ 5. Proteção Contra Context Bloat (> 22 KB nas Rules)
-✅ 6. Consolidação Hub-Skill Idempotente (0 Perdas, Menos Ruído)
-✅ 7. Auto-Imunização Mantis — Alarme de Porta Nova & Vacina Permanente
-📊 Resultado: 7/7 cenários adversariais mitigados
+🛡️  AEGIS HARNESS v2 — EFFICACY SCORECARD (DETERMINISTIC SIMULATION)
+✅ 1. Universal Dual Goldfish Gate (I-01 on XS_EXPRESS)
+✅ 2. Spec & Blob Drift — Cryptographic Anti-Tamper Commit Guard (GF-01)
+✅ 3. Security Surface — FULL_EGM_DAG + mantis-advise Advisory
+✅ 4. Multi-IDE Block on `git commit -a` and `--no-verify` (F-06)
+✅ 5. Context Bloat Guard (> 22 KB Rule Budget Enforcement)
+✅ 6. Idempotent Hub-Skill Consolidation (Zero Loss, Less Noise)
+✅ 7. Mantis Auto-Immunization — New Door Alarm & Permanent Vaccine
+📊 Result: 7/7 adversarial scenarios mitigated
 ```
 
 Also included:
@@ -193,7 +193,7 @@ All upstream skills are pinned by SHA-40 commit in `sources.manifest.json` with 
 
 Want to present Aegis Harness to your team or leadership? The repo includes a **12-slide widescreen web presentation** built with **Hallmark (Kiln dark/light theme)** featuring progressive-zoom SVG diagrams for all 6 cycle stages and the 7-block architecture:
 
-- **Open locally:** [`docs/presentation/index.html`](docs/presentation/index.html) (open directly in any browser; navigate with `←` / `→` keys or the `01..12` top bar).
+- **Open live slides:** [https://raphaelbalbinot.github.io/aegis-harness/presentation/](https://raphaelbalbinot.github.io/aegis-harness/presentation/) *(navigate with `←` / `→` keys or the `01..12` top bar; or open `docs/presentation/index.html` locally after cloning)*.
 - **Slide specification:** [`docs/PLANO_APRESENTACAO_AEGIS.md`](docs/PLANO_APRESENTACAO_AEGIS.md).
 - **Further reading:** [walkinglabs/learn-harness-engineering](https://github.com/walkinglabs/learn-harness-engineering) for the theoretical foundations of Harness Engineering.
 
