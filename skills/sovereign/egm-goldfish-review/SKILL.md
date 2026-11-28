@@ -71,6 +71,7 @@ Sempre que `node scripts/blast-radius.mjs <arquivos> --json` retornar `ceremonyT
 | **GF-01** | Serverless / Runtime | ... | ✅ Recomendado — ... | Aprovado por padrão (Proceed) |
 | **GF-02** | Testes / BDD | ... | ✅ Recomendado — ... | Aprovado por padrão (Proceed) |
 | **GF-03** | Escopo / Negócio | ... | ⚠️ Conflita com o pedido — ... | Rejeitado salvo ordem em contrário |
+| **GF-04** | Ambiguidade (Negócio / UX / Contrato / Trade-off) | ... | ❓ Ambiguidade aberta — ... | ❓ Requer decisão humana (bloqueia Proceed até `interview-me`) |
 ```
 
 4. **Regra Default Approve on Proceed:**

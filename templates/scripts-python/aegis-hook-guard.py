@@ -300,6 +300,8 @@ def _validate_final_plan(plan_text: str) -> tuple[bool, str]:
     cold_spec = re.search(r"## 🐠 Relatório Cold Spec Review[\s\S]*?(?=\r?\n##\s|$)", plan_text)
     if not cold_spec or "GF-01" not in cold_spec.group(0):
         return False, "1º Portão Goldfish universal (I-01): plano requer 🐠 Relatório Cold Spec Review (GF-01)."
+    if "❓ Requer decisão humana" in cold_spec.group(0):
+        return False, '1º Portão Goldfish bloqueado: há item marcado como "❓ Requer decisão humana". Rode interview-me com o usuário antes de submeter o plano.'
     return True, ""
 
 

@@ -27,6 +27,7 @@ Carregue sob demanda apenas os módulos aplicáveis ao escopo da tarefa:
 - **NUNCA** inicie `BUILD` sem autorização expressa do usuário.
 - **Confidence Gate (≥ 95%):** antes de `RequestFeedback: true` (inclusive em `XS_EXPRESS`), **todas** as decisões de arquitetura, escopo, contrato e UX devem ter **≥ 95% de certeza**. Qualquer ponto `< 95%` exige **parar e perguntar** (`interview-me`) antes de fechar o plano ou classificar `XS_EXPRESS`.
 - Todo `implementation_plan.md` (`<appDataDir>/brain/<conversation-id>/`) **DEVE** conter **`## 🎯 Confidence Gate (≥ 95%)`** (percentuais `≥ 95%`, zero decisões em aberto) e **BDD Gherkin (`Dado / Quando / Então`)**. Nunca grave planos em `tasks/todo.md`.
+- **`idea-refine` condicional:** rode automaticamente apenas em feature nova de produto/UX (`docs/PRD.md`), pós-`interview-me` com solução em aberto ou pedido exploratório (desligado em bugfix/refactor/`XS_EXPRESS`). Qualquer `❓ Requer decisão humana` do 1º Goldfish bloqueia `RequestFeedback: true` até `interview-me`.
 
 ### 1.3 Duplo Portão 🐠 Goldfish Universal & Proporcionalidade (`blast-radius`)
 - Execute `node scripts/blast-radius.mjs <arquivos> --json` (ou `python scripts/blast-radius.py`) **1 única vez na Fase `PLAN`**. Todo plano exige **1º e 2º Portão 🐠 Goldfish (`planGoldfishRequired: true`, `codeGoldfishRequired: true`, `Model: "pro"`)**:

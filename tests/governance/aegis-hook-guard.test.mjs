@@ -1,5 +1,6 @@
 // @ts-check
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -501,5 +502,54 @@ describe('aegis-hook-guard.mjs — Guardrail Determinístico Nativo (GF-01, GF-0
     } finally {
       fs.rmSync(gitTmp, { recursive: true, force: true });
     }
+  });
+
+  it('Cenário 11: veto físico do 1º Goldfish bloqueia RequestFeedback: true com "❓ Requer decisão humana" (Node + Python) e mantém constituição enxuta', () => {
+    const planWithAmbiguity = [
+      '# Plano com Ambiguidade Aberta',
+      '## 🎯 Confidence Gate (≥ 95%)',
+      '- Escopo: 98%',
+      '## Cenários BDD',
+      'Dado X Quando Y Então Z',
+      '## 🐠 Relatório Cold Spec Review (EGM Goldfish)',
+      '| **GF-01** | UX | Fluxo indefinido | ❓ Requer decisão humana |',
+    ].join('\n');
+
+    const denyNode = evaluatePreToolUseHook({
+      cwd: REPO_ROOT,
+      toolCall: {
+        name: 'write_file',
+        args: {
+          Path: 'C:/tmp/brain/123/implementation_plan.md',
+          Content: planWithAmbiguity,
+          ArtifactMetadata: { RequestFeedback: true, Summary: 'Ready', UserFacing: true },
+        },
+      },
+    });
+    assert.equal(denyNode.decision, 'deny');
+    assert.match(denyNode.reason ?? '', /interview-me/i);
+
+    const pyGuard = path.join(REPO_ROOT, 'templates', 'scripts-python', 'aegis-hook-guard.py');
+    const pyDeny = execFileSync('python', [pyGuard], {
+      cwd: REPO_ROOT,
+      input: JSON.stringify({
+        cwd: REPO_ROOT,
+        toolCall: {
+          name: 'write_file',
+          args: {
+            Path: 'C:/tmp/brain/123/implementation_plan.md',
+            Content: planWithAmbiguity,
+            ArtifactMetadata: { RequestFeedback: true },
+          },
+        },
+      }),
+      encoding: 'utf8',
+    });
+    assert.equal(JSON.parse(pyDeny).decision, 'deny');
+
+    const tplText = fs.readFileSync(path.join(REPO_ROOT, 'templates', 'AGENTS.template.md'), 'utf8');
+    const skillText = fs.readFileSync(path.join(REPO_ROOT, 'skills', 'sovereign', 'egm-goldfish-review', 'SKILL.md'), 'utf8');
+    assert.match(tplText, /idea-refine/);
+    assert.match(skillText, /❓ Requer decisão humana/);
   });
 });

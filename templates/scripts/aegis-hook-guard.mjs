@@ -467,6 +467,12 @@ function validateFinalPlanContent(planText) {
   if (!coldSpecMatch || !coldSpecMatch[0].includes('GF-01')) {
     return { ok: false, reason: '1º Portão Goldfish universal (I-01): plano requer 🐠 Relatório Cold Spec Review (GF-01).' };
   }
+  if (coldSpecMatch[0].includes('❓ Requer decisão humana')) {
+    return {
+      ok: false,
+      reason: '1º Portão Goldfish bloqueado: há item marcado como "❓ Requer decisão humana". Rode interview-me com o usuário antes de submeter o plano.',
+    };
+  }
   return { ok: true, reason: '' };
 }
 
