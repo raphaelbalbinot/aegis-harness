@@ -1,168 +1,204 @@
-# 🛡️ Aegis Harness (`aegis-harness`)
+<div align="center">
 
+# 🛡️ Aegis Harness
 
-> **Pré-Requisitos Obrigatórios:** `Node.js >= 20` OU `Python >= 3.10` + `Git`. Basta apenas um dos runtimes (você pode usar comandos equivalentes `node bin/init-harness.mjs` ou `python bin/init-harness.py`).
-> Conta com **60 Agent Skills** consolidadas em **11 Hubs** (incluindo Hallmark v2.0), suporte a matriz políglota (incluindo **PHP**) e opção `--skip-global-duplicates`.
+**Deterministic guardrails, cold adversarial reviews, and polyglot skills that turn AI coding agents into auditable senior engineers.**
 
-**Adversarial Engineering Governance & Intelligent Skills** — Um *Engineering Harness* determinístico, adversarial, políglota e **100% agnóstico de nuvem e de ferramenta agêntica** para transformar agentes de IA em engenheiros de software seniores auditáveis em qualquer linguagem (TypeScript/Node.js, Python, Go, Rust, Java, C#).
+[![Node >= 20](https://img.shields.io/badge/Node.js-%3E%3D20-339933?logo=nodedotjs&logoColor=white)](#quick-start)
+[![Python >= 3.10](https://img.shields.io/badge/Python-%3E%3D3.10-3776AB?logo=python&logoColor=white)](#quick-start)
+[![Multi-Agent](https://img.shields.io/badge/Agents-8%2B%20IDEs%20%26%20CLIs-orange)](#works-with-your-ai-agent)
+[![Skills](https://img.shields.io/badge/Agent%20Skills-60%20in%2011%20Hubs-blue)](#under-the-hood-7-blocks-in-your-repo)
+[![Tests](https://img.shields.io/badge/Governance%20Tests-45%20passing-brightgreen)](#verify-it-yourself-zero-api-cost)
 
-> *"Um LLM de fronteira é um motor probabilístico de altíssima potência, mas sem freios nativos. Sem um **Harness** (arreio, sensores e trilhos determinísticos), ele corre rápido na direção errada. O **Engineering Harness** não reduz a potência do modelo — ele canaliza 100% dessa força bruta para dentro de barreiras físico-matemáticas onde alucinações, regressões e dívida técnica são fisicamente bloqueadas."*  
-> — **Síntese da Tese de Engenharia Agêntica** *(inspirada em **Addy Osmani**, "AI-Assisted Engineering / Beyond Vibe Coding", & **Anthropic Engineering**, "Building Effective Agents" / SWE-bench Agent Harness)*
+[Quick Start](#-quick-start-30-seconds) · [How It Works](#-how-it-works-the-6-stage-cycle) · [Under the Hood](#-under-the-hood-7-blocks-in-your-repo) · [Verify It Yourself](#-verify-it-yourself-zero-api-cost) · [Interactive Slides](#-interactive-presentation) · [🇧🇷 Português](README.pt-BR.md)
 
----
-
-## 🏛️ 1. Arquitetura Constitucional *Hub & Spoke* (`< 22 KB` Anti-Truncamento) + A Tríade `docs/`
-
-Para impedir o truncamento silencioso de regras (como o limite físico de `24.000 bytes` por arquivo de regra do Google Antigravity) e manter o repositório enxuto e agnóstico, o `aegis-harness` estrutura a governança sobre o padrão **Hub & Spoke**:
-
-1. **`AGENTS.md` (O Hub Constitucional Universal — `< 16 KB`):**
-   - Contém na **Seção 0 (`Universal Multi-Agent Routing`)** a tabela imperativa de carregamento sob demanda de regras modulares por domínio (`.agents/rules/*.md` ou `.agent/rules/*.md`, cada uma com `< 6 KB`), seguida das **20 Leis Inegociáveis**, da árvore de decisão `/using-agent-skills` e dos **7 Core Behaviors**.
-   - **Protocolo Semáforo Goldfish (`RequestFeedback: false -> true`) & Fiscal Determinístico (`scripts/aegis-hook-guard.mjs`):**
-     - **Obrigatoriedade Universal dos 2 Portões 🐠 Goldfish (`goldfishRequired: true`):** Todo `implementation_plan.md` passa obrigatoriamente pelo **1º Portão 🐠 Goldfish (`Cold Spec Review`)** na Fase `PLAN` e pelo **2º Portão 🐠 Goldfish (`review.mjs` / `review.ps1`)** na Fase `REVIEW`, sem exceção por risco baixo.
-     - **Trava Física `PreToolUse` (`.agents/hooks.json`):** O script `scripts/aegis-hook-guard.mjs` bloqueia fisicamente (`decision: "deny"`) qualquer tentativa de exibir o botão *Proceed* (`RequestFeedback: true`) em `implementation_plan.md` antes de a seção `## 🐠 Relatório Cold Spec Review` (`GF-01..N`) existir no plano, e bloqueia qualquer `git commit` se `.git/aegis-gate-stamp.json` não comprovar a execução recente de `audit-verify` e `review.mjs`.
-2. **A Tríade Constitucional em `docs/` (`templates/docs/`):**
-   - **`docs/PRD.md`**: Constituição do produto, modelo de negócio, jornadas críticas (`RF-01..N`), SLAs e privacidade (LGPD/GDPR).
-   - **`docs/ARCHITECTURE.md`**: Decisões técnicas imutáveis da stack detectada, fronteiras de módulos, separação de estado, telemetria nos 3 níveis (`invoice_total`, `production`, `failed_and_retries`, `dev_and_test`) e diagramas vivos sincronizados (`archify`).
-   - **`docs/DIRETRIZES_DOMINIO.md`**: Invariantes especialistas do domínio de negócio e glossário oficial da **Linguagem Ubíqua (DDD — Regra 1.19)**.
-3. **Modelo de Ameaças Vivo Shift-Left & Auto-Imunização Mantis (`workspace/kb/THREAT_MODEL.md`):**
-   - **Alarme de Porta Nova (`<!-- aegis-surface-hash -->` em `< 20ms`):** se a IA abrir uma entrada nova no sistema (rota de API, webhook, login, storage, pipeline de IA em Node, Python, Go ou PHP) sem revisar `workspace/kb/THREAT_MODEL.md` e sincronizar via `audit-verify --sync-threat`, a esteira bloqueia fisicamente a entrega.
-   - **Vacina Permanente (`Threat-to-Vaccine` por `TM-*`):** elimina o "post-it passivo" — toda ameaça nova descoberta no dia a dia (`mantis-advise` ou Goldfish) é obrigada a apontar na tabela `| TM-* |` para uma **vacina executável real no disco** (regra sintática `rules/*.yml` do `ast-grep`, teste automatizado em `tests/**` com asserção real ou guardrail em `scripts/*`), impedindo que um erro descoberto 1 vez volte em outra tela.
-
-   | Momento | Quem Atua | O Que Faz em `workspace/kb/THREAT_MODEL.md` |
-   | :--- | :--- | :--- |
-   | **1. Bootstrap** | `init-harness.{mjs,py}` | Cria o baseline inicial a partir de `THREAT_MODEL.template.md` (`TM-CORE-01..05` com `builtin:*`, fronteiras `TB-*` e atores `TA-*`). |
-   | **2. Mantis Nativo** | `mantis-threat-model` (via `mantis-meta-agent`) | Comportamento padrão do `google/mantis` sob demanda: a IA (*Security Architect*) lê a KB (`architecture.md` e `entities/*.md`) e gera/atualiza as ameaças específicas do projeto. |
-   | **3. Camada Aegis (*Shift-Left*)** | `blast-radius` + `mantis-advise` + `audit-verify` + `review` | Forçada pelo Aegis no dia a dia: detecta `securitySurfaceTouched`, bloqueia *Porta Nova* (`aegis-surface-hash`), exige *Vacina Permanente* física em todo novo `TM-*` e pré-injeta os controles no 2º Goldfish. |
+</div>
 
 ---
 
-## 🤝 2. Compatibilidade Universal com as 8+ Ferramentas Agênticas do Mercado (Incluindo AWS Kiro & Amazon Q)
+> *"A frontier LLM is a high-output probabilistic engine with no native brakes. An **Engineering Harness** does not throttle the model — it channels 100% of that raw power inside deterministic rails where hallucinations, regressions, and technical debt are physically blocked."*
+> — Inspired by **Addy Osmani** (*AI-Assisted Engineering*) & **Anthropic Engineering** (*Building Effective Agents*)
 
-Graças à **Seção 0 (Universal Multi-Agent Routing)** no topo do `AGENTS.md` (`< 16 KB`), o `aegis-harness` funciona sem *vendor lock-in* nas principais ferramentas e IDEs agênticas do mercado:
+## Why Aegis?
 
-| Ferramenta / IDE Agêntica | Como Lê a Constituição e os Módulos `.agent(s)/rules/*.md` | Como Executa o Duplo Portão 🐠 Goldfish & Guardrails |
+Passive `.cursorrules` and prompt packs feel fast on **Day 1** and collapse by **Day 7**: agents forget instructions in long sessions, approve their own bugs (*self-review bias*), edit files outside scope, and commit untested code.
+
+**Aegis Harness** is not a prompt pack and not an app-level agent SDK. It is a **repository-native Engineering Harness** with physical `PreToolUse` hooks, cryptographic file sandboxes, zero-context cold auditors, and daily security self-immunization.
+
+| Category | What It Does | Real-World Limit / Role |
 | :--- | :--- | :--- |
-| **1. Google Antigravity / Gemini CLI** | Lê `AGENTS.md` e descobre automaticamente `.agents/rules/*.md` (ou `.agent/rules/*.md`). | Executa `.agents/hooks.json` (`aegis-hook-guard.mjs` em `PreToolUse`) e despacha subagentes nativos via `invoke_subagent` (`research` e `slice-executor`). |
-| **2. AWS Kiro (Amazon Spec-Driven IDE)** | Instalado com `--agent kiro` (ou `--agent all`): lê `AGENTS.md` nativamente e cria `.kiro/steering/aegis.md` (`#[[file:AGENTS.md]]` com `inclusion: always`). | Durante as fases *Requirements / Design / Tasks* do Kiro, executa `node scripts/blast-radius.mjs`, `node scripts/audit-verify.mjs` e `node scripts/review.mjs` (que carimbam `.git/aegis-gate-stamp.json`). |
-| **3. Amazon Q Developer (IDE & CLI)** | Lê `AGENTS.md` e `.amazonq/rules/*.md` (basta apontar para `AGENTS.md` e seguir a Seção 0). | Executa `node scripts/audit-verify.mjs`, `node scripts/review.mjs` e `node scripts/aegis-hook-guard.mjs --check-rules`. |
-| **4. Anthropic Claude Code** | Instalado com `--agent claude`: gera `CLAUDE.md` (importando `@AGENTS.md`), `.claude/settings.json` e lê os módulos da Seção 0. | Trava física `PreToolUse` via `.claude/settings.json` (`scripts/aegis-hook-guard.mjs`) + subagentes nativos `.claude/agents/goldfish-auditor.md` e `slice-executor.md`. |
-| **5. OpenAI Codex CLI & Web** | Lê `AGENTS.md` nativamente na raiz e carrega os módulos da Seção 0 sob demanda. | Despacha `codex exec --sandbox read-only` (para `🐠 Goldfish`) e `codex exec --full-auto` (para fatias DAG). |
-| **6. Cursor (Anysphere)** | Instalado com `--agent cursor` (ou `--agent all`): lê `AGENTS.md` nativamente na raiz e cria `.cursor/hooks.json`. | Trava física `beforeShellExecution` em `.cursor/hooks.json` (`scripts/aegis-hook-guard.mjs`) + scripts Multi-OS (`blast-radius`, `plan-collision`, `audit-verify`, `review`). |
-| **7. Windsurf (Codeium)** | Lê `AGENTS.md` nativamente na raiz e carrega `.agents/rules/*.md` via Seção 0. | Executa os scripts determinísticos Multi-OS em `scripts/`. |
-| **8. OpenCode (CLI / TUI)** | Instalado com `--agent opencode` (ou `--agent all`): lê `AGENTS.md` + `.agents/skills/` nativamente e instala `.opencode/agents/{goldfish-auditor,slice-executor}.md`. | **100% Nativo:** plugin `.opencode/plugins/aegis-hook-guard.mjs` (`tool.execute.before`) valida `implementation_plan.md` (libera `Status: DRAFT`, bloqueia plano final sem `Confidence Gate ≥ 95%` / 1º Goldfish) e bloqueia commits sem carimbo + `.git/hooks/pre-commit`. |
-| **9. GitHub Copilot, Cline, Roo Code, Kilo Code & Windsurf / Codex** | Leem `AGENTS.md` nativamente na raiz do repositório. | **Máximo suportado pela ferramenta:** não oferecem hook `PreToolUse` local para interceptar escrita de `implementation_plan.md` em tempo real; a trava física de commit é garantida universalmente por **`.git/hooks/pre-commit`** (`node scripts/aegis-hook-guard.mjs --pre-commit`). |
-
-> **Nota sobre roteadores, forks e ambientes em nuvem:**
-> - **Roteadores de API (`OpenRouter`, `Claude Code Router`, `LiteLLM`, `Ollama`):** não precisam de adaptador próprio — usam exatamente o comando do cliente na ponta (ex.: `--agent opencode` com OpenRouter, ou `--agent claude` com Claude Code Router).
-> - **Extensões VS Code (`Cline`, `Roo Code`, `Kilo Code`, `GitHub Copilot`):** funcionam com a instalação padrão (`AGENTS.md` + `.git/hooks/pre-commit`).
-> - **Ambientes remotos (`AWS Cloud9`, `GitHub Codespaces`, `Dev Containers`):** qualquer CLI agêntica rodando no terminal (OpenCode, Claude Code, Codex, Gemini CLI) herda automaticamente `AGENTS.md`, `scripts/` e `.git/hooks/pre-commit`.
-
-### 🤖 Modelos Recomendados por Fase & Adaptação para Outros Agentes
-
-O `aegis-harness` é **100% agnóstico de provedor/modelo** (Gemini, Claude, GPT/Codex, DeepSeek, Llama/Qwen locais). Para equilibrar qualidade e FinOps:
-
-| Fase do Ciclo | Perfil de Modelo Recomendado | Exemplos |
-| :--- | :--- | :--- |
-| **`DEFINE` / `PLAN` & 1º/2º 🐠 Goldfish** | **Reasoning / Frontier** (alta capacidade de crítica arquitetural e detecção de *edge cases*; **sempre fixado em `Model: "pro"` / reasoning** para blindagem contra downgrade silencioso) | Gemini 4 Carbon / Argon / Neon, Claude Sonnet/Opus, GPT-5 / o3, DeepSeek-R1 |
-| **`BUILD` (Sessão Principal ou Fatias DAG)** | **Fast / Mid-tier** (baixa latência para ciclos curtos de TDD em arquivos delimitados) | Gemini 4 Hydrogen / Flash / Neon, Claude Sonnet/Haiku, GPT-4.1 / Codex-mini |
-| **`AUDIT` (`blast-radius`, `audit-verify`, `scan-clean-code`)** | **0 tokens (100% determinístico local)** | Node.js / Python scripts em `scripts/` |
-
-> **Compatibilidade com Modos *Orchestrator*, `/swarm`, `/teamwork`, `/boost` & `run-workflow` (Google Antigravity e IDEs equivalentes):**
-> - **Orchestrator / Roteamento Dinâmico (`Neon/Carbon + Hydrogen`, Cursor Auto):** 100% nativo na sessão principal (alterna Planner e Executor no mesmo cache mantendo `aegis-hook-guard.mjs`). Os 2 Portões **🐠 Goldfish** ficam fixados em `Model: "pro"` para evitar downgrade silencioso.
-> - **`/swarm` & `/teamwork` (*Git Worktrees*):** os scripts determinísticos (`aegis-hook-guard`, `blast-radius`, `plan-collision`, `review`) resolvem automaticamente ponteiros `gitdir:` de *worktrees* (`workspace: "share"`). Workers/milestones usam `audit-verify` sem commit isolado; o Coordenador roda a esteira final única (`audit-verify` + `review` + 2º Goldfish `pro`) após integrar.
-> - **`/boost`, `run-workflow`, `/grill-me`, `/plan`, `/goal` & `/compact`:** 100% compatíveis sem ajustes adicionais (sinergia nativa com `Confidence Gate ≥ 95%` e loop `ACCEPT & FIX`).
-
-> **⚠️ Uso com Rotação Free-Tier / Modelos Básicos (OpenRouter, roteadores multi-modelo):**
-> - **O que continua 100% blindado:** toda a camada determinística (`aegis-hook-guard.mjs`, `.git/hooks/pre-commit`, `audit-verify`, `ast-grep`, `CRAP < 10` e `plan-collision verify-slice`). Código quebrado ou fora da fatia é bloqueado/revertido independentemente do modelo.
-> - **Onde modelos muito básicos degradam:** na camada **semântica** — podem alucinar certeza (`98%`) no `Confidence Gate`, escrever testes teatrais/mocks ocos ou transformar um **🐠 Goldfish** fraco em carimbador (*rubber-stamping*).
-> - **Regra prática:** pode rotacionar modelos baratos/free-tier livremente no **`BUILD`** (fatias isoladas), mas **fixe um modelo forte (reasoning/frontier)** no **`PLAN`** e no **`goldfish-auditor`** (via campo `model:` no frontmatter de `.opencode/agents/goldfish-auditor.md` ou `.claude/agents/goldfish-auditor.md`).
-
-**Como adaptar para qualquer outro agente/IDE não listado:**
-1. **Instruções:** aponte o arquivo de regras do seu agente para `AGENTS.md` na raiz (ex.: `@AGENTS.md`, `#[[file:AGENTS.md]]` ou cópia de referência) e mantenha `.agents/rules/*.md` sob demanda.
-2. **Esteira determinística:** permita que o agente execute `node scripts/blast-radius.mjs`, `node scripts/audit-verify.mjs` e `node scripts/review.mjs` (ou os equivalentes em `scripts/*.py`).
-3. **Trava física opcional (PreToolUse):** caso seu agente suporte hooks pré-execução de ferramenta, envolva `evaluatePreToolUseHook` de `scripts/aegis-hook-guard.mjs` (use `.opencode/plugins/aegis-hook-guard.mjs` como modelo de adaptador de ~50 linhas).
+| **Prompt / Rules Pack** (`.md` files) | Suggests best practices via passive text. | Silently truncated (`> 24 KB`), forgotten in long chats, no physical enforcement, *self-review bias*. |
+| **Agent Framework** (LangChain, CrewAI) | Builds AI features/chatbots inside your product. | Does not govern your repository's engineering lifecycle, diffs, AST, or commits. |
+| **Aegis Engineering Harness** | **Constitution (`< 22 KB`) + 60 Skills + `PreToolUse` Hooks + Dual Cold Auditor + SHA-256 Sandbox + 12 Deterministic Gates.** | Physically blocks unapproved plans, out-of-scope edits, unverified security surfaces, and unstamped commits across **8+ AI agents**. |
 
 ---
 
-## ✨ 3. Catálogo de 60 Agent Skills em 11 Hubs & Motores Determinísticos Políglotas
+## ⚡ Quick Start (30 Seconds)
 
-1. **60 Agent Skills em 11 Hubs Idempotentes (Upstream GitHub com `pinnedCommit` SHA-40 + Fallback Offline):**
-   - **26 Skills de Engenharia (`addyosmani/agent-skills` → Hub `using-agent-skills`):** `interview-me` (`/grill-me`), `doubt-driven-development`, `idea-refine`, `spec-driven-development`, `test-driven-development`, `code-review-and-quality`, `accessibility-engineering`, `security-and-hardening`, etc.
-   - **6 Skills de Qualidade Web (`addyosmani/web-quality-skills` → Hub `web-quality-audit`):** `accessibility`, `core-web-vitals`, `performance`, `seo`, `best-practices`.
-   - **2 Skills Modern Web (`GoogleChrome/modern-web-guidance`):** `modern-web-guidance` e `chrome-extensions`.
-   - **2 Skills de Arquitetura Viva (`tt-a1i/archify` v3.3 → Hub `archify`):** `archify` e `archify-pr`.
-   - **19 Skills de Segurança Defensiva (`google/mantis` → Hubs `mantis-meta-agent` + `mantis-advise`):** pipeline completo de 15 estágios + consultoria Shift-Left.
-   - **1 Skill de Design Engineering (`nutlope/hallmark` v2.0):** `hallmark`.
-   - **4 Skills Soberanas do Aegis (`skills/sovereign/`):** `egm-goldfish-review`, `dag-slice-orchestrator`, `clean-code-audit` (22 regras + `CRAP < 10`) e `mcp-ecosystem-guide`.
-2. **Motores Determinísticos Dual-Runtime (`Node.js >= 20` OU `Python >= 3.10` em `templates/scripts/` e `templates/scripts-python/`):**
-   - `aegis-hook-guard.{mjs,py}`: Fiscal `PreToolUse` Multi-IDE (Antigravity, Claude Code, Cursor, OpenCode) + bloqueio físico de BDD Gherkin (`Dado/Quando/Então`) + `verifiedBlobs` CRLF-safe + orçamento `< 22.000 bytes`.
-   - `audit-verify.{mjs,py}`: Esteira sem shell (`ALLOWED_BINS`, `CWE-78` safe) + **Auto-Imunização Mantis** (`verifyThreatSurfaceAndVaccines` + `--sync-threat`).
-   - `review.{mjs,py,ps1}`, `audit-repo.{mjs,ps1}`, `plan-collision.{mjs,py}`, `blast-radius.{mjs,py}` e `check-test-naming-governance.{mjs,py}`.
+**Prerequisites:** `Node.js >= 20` **OR** `Python >= 3.10` (either runtime works) + `Git`.
 
----
-
-## 🚀 4. Como Instalar do Zero em uma Máquina Nova e Atualizar Projetos
-
-### Pré-requisitos
-- **Node.js >= 20** **OU** **Python >= 3.10** (basta apenas um dos runtimes) + **Git**.
-- *(Opcional)* **GitHub CLI (`gh`)** para puxar cláusulas BDD direto de GitHub Issues no `review`.
-
-### Opção Rápida — Sem clonar nada (via `npx` direto do GitHub)
+### Run directly via `npx` (no clone needed)
 ```bash
-# Dentro da pasta do seu projeto (rode `git init` antes se for projeto zerado):
-npx github:SEU-USUARIO/aegis-harness --target .
+# Inside your project folder (run `git init` first on a brand-new repo):
+npx github:raphaelbalbinot/aegis-harness --target . --agent all
 
-# Para atualizar apenas o motor em um projeto que já usa o Aegis (sem tocar nos seus docs):
-npx github:SEU-USUARIO/aegis-harness --target . --upgrade
+# Upgrade only the engine later (preserves your docs and config):
+npx github:raphaelbalbinot/aegis-harness --target . --upgrade
 ```
 
-### Opção Local — Clonando 1 única vez na máquina
+### Or clone once locally (Node.js or Python)
 ```bash
-# Passo 1 — Clonar o aegis-harness 1 vez (ou em ~/.gemini/config/skills/aegis-harness para skill global no Antigravity):
-git clone https://github.com/SEU-USUARIO/aegis-harness.git ~/aegis-harness
+git clone https://github.com/raphaelbalbinot/aegis-harness.git ~/aegis-harness
 
-# Passo 2 — Criar/entrar no projeto-alvo e inicializar o Git (ativa .git/hooks/pre-commit):
-mkdir meu-projeto && cd meu-projeto && git init
+# Node.js:
+node ~/aegis-harness/bin/init-harness.mjs --target ../my-project --agent all
 
-# Passo 3 — Instalar apontando --target . (funciona com Node OU Python):
-node ~/aegis-harness/bin/init-harness.mjs --target .
-# ou em máquinas só com Python:
-python ~/aegis-harness/bin/init-harness.py --target . --runtime python
+# Python-only machines:
+python ~/aegis-harness/bin/init-harness.py --target ../my-project --agent all --runtime python
 ```
-> **Nota para o time:** quem clonar um **projeto cliente** onde o Aegis já foi instalado recebe `AGENTS.md`, `.agents/`, hooks e `scripts/` prontos, sem precisar clonar o `aegis-harness` na própria máquina.
 
-### Diferença entre Padrão, `--upgrade` e `--force`
+> **Non-destructive by default:** the installer automatically scaffolds your living documentation (`docs/PRD.md`, `docs/ARCHITECTURE.md`, `docs/DIRETRIZES_DOMINIO.md`, and `workspace/kb/THREAT_MODEL.md`) without overwriting anything you already have.
 
-| Modo | O Que Atualiza | O Que Preserva Intacto |
+---
+
+## 🔄 How It Works: The 6-Stage Cycle
+
+Every task flows through a closed loop with deterministic gates and feedback loops — clear for non-specialists, rigorous for senior engineers.
+
+```mermaid
+flowchart LR
+    S1["01. Ideation<br/>interview-me (95%+)<br/>conditional idea-refine"] --> S2["02. Planning<br/>blast-radius · Gherkin<br/>1st Cold Goldfish"]
+    S2 -->|"Confidence < 95% or<br/>Requires human decision"| S1
+    S2 -->|"Human Proceed"| S3["03. Sliced Build<br/>DAG Waves · TDD<br/>SHA-256 Sandbox"]
+    S3 --> S4["04. Automated Gates<br/>12 Gates · 22 Clean Code<br/>Mantis Daily Vaccine"]
+    S4 -->|"Any gate fails"| S3
+    S4 --> S5["05. Cold Audit<br/>review.mjs + 2nd Goldfish<br/>Zero chat history"]
+    S5 -->|"Rejected"| S3
+    S5 -->|"Approved + Stamp"| S6["06. Commit Cycle<br/>Human order · Hook check<br/>Surgical stage · Release"]
+```
+
+- **01. Ideation (`DEFINE`):** Zero premature code while debating requirements. Runs `interview-me` until `≥ 95%` clarity, triggers `idea-refine` conditionally (new product/UX features or explicit exploration — off for bugfixes/refactors), and updates living docs.
+- **02. Implementation Planning (`PLAN`):** Runs `blast-radius` (`XS_EXPRESS` vs. `FULL_EGM_DAG` + `mantis-advise` if security surface is touched), locks files (`plan-collision`), requires `Confidence Gate ≥ 95%` + BDD Gherkin, and passes the draft to the **1st Cold Goldfish (`pro`, zero chat history)**. Any open ambiguity marked `❓ Requer decisão humana` physically blocks submission until clarified via `interview-me`.
+- **03. Isolated Sliced Build (`BUILD`):** Breaks approved plans into disjoint DAG waves guarded by a **SHA-256 whitelist sandbox** (`snapshot-slice` / `verify-slice --revert-unauthorized`). Follows `Red → Green → Refactor` TDD with automatic **Retry Escalation** to a stronger model after 2 failures.
+- **04. Deterministic Validation (`VERIFY`):** `audit-verify.{mjs,py}` (shell-free, `CWE-78` safe) runs **12 gates** (lockfile, AST, architecture boundaries, dead code, typecheck/tests, **22 Clean Code rules** with `CRAP < 10`) plus **Mantis Daily Auto-Immunization** (*New Door Alarm* via `aegis-surface-hash` + *Permanent Vaccine* requiring a real `ast-grep` rule or test for every new `TM-*` threat). Any failure loops back to Stage 03.
+- **05. Cold Audit (`REVIEW`):** The author never approves their own diff. `review.mjs` builds a clean dossier (Gherkin clauses, diff, `TM-*` threats & vaccines, AST/CRAP telemetry) for the **2nd Cold Goldfish (`pro`)**, stamping `.git/aegis-gate-stamp.json` only on clean approval.
+- **06. Commit Cycle (`SHIP`):** Zero proactive commits. When you explicitly authorize a commit, `aegis-hook-guard` verifies the cryptographic file blobs against `.git/aegis-gate-stamp.json`, enforces surgical staging (no `git add .` / `git commit -a` / `--no-verify`), and releases the collision lock.
+
+---
+
+## 🧪 Verify It Yourself (Zero API Cost)
+
+You don't have to take our word for it. Run the deterministic adversarial simulator right now — **0 API keys, 0 LLM cost, 7 real attacks physically blocked**:
+
+```bash
+node scripts/simulate-efficacy.mjs
+```
+
+```text
+🛡️  AEGIS HARNESS v2 — SCORECARD DE EFICÁCIA (SIMULAÇÃO DETERMINÍSTICA)
+✅ 1. Duplo Portão Goldfish Universal (I-01 em XS_EXPRESS)
+✅ 2. Spec & Blob Drift — Anti-Burla Criptográfico no Commit (GF-01)
+✅ 3. Superfície de Segurança — FULL_EGM_DAG + mantis-advise
+✅ 4. Bloqueio Multi-IDE de `git commit -a` e `--no-verify` (F-06)
+✅ 5. Proteção Contra Context Bloat (> 22 KB nas Rules)
+✅ 6. Consolidação Hub-Skill Idempotente (0 Perdas, Menos Ruído)
+✅ 7. Auto-Imunização Mantis — Alarme de Porta Nova & Vacina Permanente
+📊 Resultado: 7/7 cenários adversariais mitigados
+```
+
+Also included:
+- **Governance Test Suite (45 tests):** `npm test`
+- **Live LLM A/B Benchmark (Without Aegis vs. With Aegis v2):** `GEMINI_API_KEY="your-key" node scripts/benchmark-ab.mjs`
+
+---
+
+## 🧱 Under the Hood: 7 Blocks in Your Repo
+
+No external server, no SaaS lock-in, no black box — just versioned files and lightweight local scripts that enforce each other:
+
+```mermaid
+flowchart TD
+    B1["1. Constitution<br/>AGENTS.md (< 22 KB) + .agents/rules/"] -->|"reads & updates"| B2["2. Living Docs<br/>PRD, Architecture, Threat Model"]
+    B1 -->|"triggers"| B3["3. Aegis Core Skills (4)<br/>Goldfish, DAG, Clean Code, MCP"]
+    B1 -->|"triggers on demand"| B4["4. Ecosystem Skills (56)<br/>Addy Osmani, Mantis, Archify, Hallmark"]
+
+    B2 & B3 & B4 -->|"drive & feed"| B5["5. Deterministic Engines<br/>blast-radius, audit-verify, review"]
+    B5 -->|"writes proofs & hashes"| B6["6. State & Stamps<br/>.git/active-plans + gate-stamp"]
+    B6 -->|"verified by"| B7["7. Execution Guards<br/>hooks.json + aegis-hook-guard"]
+    B1 -.->|"defines physical locks"| B7
+```
+
+---
+
+## 🤝 Works With Your AI Agent & Stack
+
+Powered by **Section 0 (Universal Multi-Agent Routing)** in `AGENTS.md` and Dual-Runtime engines (`Node.js` + `Python`), Aegis runs natively across **8+ coding agents** and **7 languages** (`TypeScript/JS`, `Python`, `PHP`, `Go`, `Rust`, `Java`, `C#`):
+
+| AI Agent / IDE | Install Flag | Constitution & Guardrail Integration |
 | :--- | :--- | :--- |
-| **Sem flag (padrão)** | Instala apenas arquivos ausentes. | Tudo que já existe no projeto. |
-| **`--upgrade` *(recomendado)*** | Atualiza o **motor** (`scripts/`, `.agents/rules/`, `.agents/skills/`, hooks, pontes de IDE e `AGENTS.md`). | `docs/PRD.md`, `docs/ARCHITECTURE.md`, `docs/DIRETRIZES_DOMINIO.md`, `workspace/kb/THREAT_MODEL.md` e `harness.config.json`. |
-| **`--force`** | Sobrescreve **100% dos arquivos** (reinstalação completa). | Nada (use apenas com `git status` limpo). |
+| **Google Antigravity / Gemini CLI** | `--agent antigravity` | `AGENTS.md` + `.agents/rules/` + native `PreToolUse` hook (`.agents/hooks.json`) + `invoke_subagent`. |
+| **Anthropic Claude Code** | `--agent claude` | `CLAUDE.md` (`@AGENTS.md`) + `PreToolUse` hook (`.claude/settings.json`) + `.claude/agents/`. |
+| **OpenAI Codex CLI & Web** | `--agent codex` | `AGENTS.md` + `codex exec --sandbox read-only` (Goldfish) + `--full-auto` (DAG slices). |
+| **AWS Kiro** | `--agent kiro` | `AGENTS.md` + `.kiro/steering/aegis.md` + Multi-OS deterministic scripts. |
+| **Cursor** | `--agent cursor` | `AGENTS.md` + `.cursor/hooks.json` (`beforeShellExecution` guard). |
+| **OpenCode (CLI / TUI)** | `--agent opencode` | `AGENTS.md` + native `.opencode/plugins/aegis-hook-guard.mjs` (`tool.execute.before`) + subagents. |
+| **Amazon Q, Windsurf, Copilot, Cline, Roo** | `--agent all` | `AGENTS.md` + universal `.git/hooks/pre-commit` (`aegis-hook-guard --pre-commit`). |
 
 ---
 
-## 🧪 5. Como Avaliar a Eficácia do Aegis (Simulação Determinística & Benchmark A/B)
+## 📚 Deep-Dive Reference
 
-Qualquer pessoa que baixar o repositório pode comprovar na prática o funcionamento dos guardrails anti-drift:
+<details>
+<summary><strong>1. Catalog of 60 Agent Skills in 11 Idempotent Hubs (Upstream + Offline Fallback)</strong></summary>
 
-1. **Simulação Determinística de Guardrails (0 custo de API, 7 cenários adversariais incluindo Spec/Blob Drift e Auto-Imunização Mantis):**
-   ```bash
-   node scripts/simulate-efficacy.mjs
-   ```
-2. **Benchmark A/B com LLM Real (`Sem Aegis` vs. `Com Aegis v2` em 6 tarefas-armadilha com juiz determinístico):**
-   ```bash
-   GEMINI_API_KEY="sua-chave" node scripts/benchmark-ab.mjs
-   ```
-3. **Suíte de Testes de Governança do Harness:**
-   ```bash
-   node --test tests/governance/*.test.mjs
-   ```
+- **Engineering (26 skills — `addyosmani/agent-skills` → Hub `using-agent-skills`):** `interview-me`, `idea-refine`, `doubt-driven-development`, `spec-driven-development`, `test-driven-development`, `code-review-and-quality`, `accessibility-engineering`, `security-and-hardening`, etc.
+- **Web Quality (6 skills — `addyosmani/web-quality-skills` → Hub `web-quality-audit`):** `accessibility`, `core-web-vitals`, `performance`, `seo`, `best-practices`.
+- **Modern Web (2 skills — `GoogleChrome/modern-web-guidance`):** `modern-web-guidance`, `chrome-extensions`.
+- **Living Architecture (2 skills — `tt-a1i/archify` v3.3 → Hub `archify`):** `archify`, `archify-pr`.
+- **Defensive Security (19 skills — `google/mantis` → Hubs `mantis-meta-agent` + `mantis-advise`):** 15-stage pipeline + Shift-Left advisory.
+- **Design Engineering (1 skill — `nutlope/hallmark` v2.0):** `hallmark`.
+- **Aegis Sovereign Core (4 skills — `skills/sovereign/`):** `egm-goldfish-review`, `dag-slice-orchestrator`, `clean-code-audit` (22 rules + `CRAP < 10`), `mcp-ecosystem-guide`.
+
+All upstream skills are pinned by SHA-40 commit in `sources.manifest.json` with an embedded offline cache (`skills/fallback-cache/`) for corporate/air-gapped networks.
+
+</details>
+
+<details>
+<summary><strong>2. Recommended Model Tiers & Free-Tier Rotation Notes</strong></summary>
+
+| Cycle Phase | Recommended Model Profile | Examples |
+| :--- | :--- | :--- |
+| **`DEFINE` / `PLAN` & 1st/2nd Goldfish** | **Reasoning / Frontier** (pinned to `Model: "pro"` to prevent silent downgrade) | Gemini 4 Carbon/Argon/Neon, Claude Sonnet/Opus, GPT-5/o3, DeepSeek-R1 |
+| **`BUILD` (Main Session or DAG Slices)** | **Fast / Mid-tier** (low latency for short TDD loops) | Gemini 4 Hydrogen/Flash/Neon, Claude Sonnet/Haiku, GPT-4.1/Codex-mini |
+| **`AUDIT` (`blast-radius`, `audit-verify`, `scan-clean-code`)** | **0 tokens (100% local deterministic)** | Node.js / Python scripts in `scripts/` |
+
+**Free-tier / multi-model routers (OpenRouter, LiteLLM, Ollama):** deterministic guardrails (`aegis-hook-guard`, `.git/hooks/pre-commit`, `audit-verify`, `ast-grep`, `CRAP < 10`, SHA-256 sandbox) stay 100% enforced regardless of model. Rotate fast/free models freely in `BUILD`, but keep a strong reasoning model pinned for `PLAN` and `goldfish-auditor`.
+
+</details>
+
+<details>
+<summary><strong>3. Install Modes: Default vs. <code>--upgrade</code> vs. <code>--force</code></strong></summary>
+
+| Mode | Updates | Preserves Untouched |
+| :--- | :--- | :--- |
+| **Default (no flag)** | Only missing files. | Everything already in your repo. |
+| **`--upgrade` *(recommended)*** | Engine (`scripts/`, `.agents/rules/`, `.agents/skills/`, hooks, IDE bridges, `AGENTS.md`). | `docs/PRD.md`, `docs/ARCHITECTURE.md`, `docs/DIRETRIZES_DOMINIO.md`, `workspace/kb/THREAT_MODEL.md`, `harness.config.json`. |
+| **`--force`** | Overwrites 100% of harness files. | Nothing (use on clean `git status`). |
+
+</details>
 
 ---
 
-## 🎞️ 6. Apresentação Interativa (Slides Web — Teams-Ready)
+## 🎞️ Interactive Presentation
 
-O repositório inclui uma apresentação interativa em **12 slides** construída com **Hallmark (tema Kiln, modo escuro e claro)**, diagramas SVG em zoom progressivo sobre o ciclo de 6 etapas (Ideação → Planejamento → Construção → Validação → Auditoria a Frio → Ciclo do Commit) e arquitetura em 7 blocos:
+Want to present Aegis Harness to your team or leadership? The repo includes a **12-slide widescreen web presentation** built with **Hallmark (Kiln dark/light theme)** featuring progressive-zoom SVG diagrams for all 6 cycle stages and the 7-block architecture:
 
-- **Abrir apresentação:** [`docs/presentation/index.html`](docs/presentation/index.html) (basta abrir diretamente no navegador; navegação via setas `←` / `→` ou barra `01..12` no topo).
-- **Especificação do roteiro:** [`docs/PLANO_APRESENTACAO_AEGIS.md`](docs/PLANO_APRESENTACAO_AEGIS.md).
+- **Open locally:** [`docs/presentation/index.html`](docs/presentation/index.html) (open directly in any browser; navigate with `←` / `→` keys or the `01..12` top bar).
+- **Slide specification:** [`docs/PLANO_APRESENTACAO_AEGIS.md`](docs/PLANO_APRESENTACAO_AEGIS.md).
+- **Further reading:** [walkinglabs/learn-harness-engineering](https://github.com/walkinglabs/learn-harness-engineering) for the theoretical foundations of Harness Engineering.
+
+---
+
+<div align="center">
+If Aegis Harness helps keep your AI-assisted codebase clean and auditable, consider giving the repo a ⭐!
+</div>

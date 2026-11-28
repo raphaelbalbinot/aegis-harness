@@ -27,7 +27,7 @@ function createTempWorkspace() {
 }
 
 describe('aegis-hook-guard.mjs — Guardrail Determinístico Nativo (GF-01, GF-02, GF-03, GF-04)', () => {
-  it('Cenário 1: valida orçamento estrito (< 22 KB) de templates/AGENTS.template.md e README Multi-Agente com AWS Kiro', () => {
+  it('Cenário 1: valida orçamento estrito (< 22 KB) e estrutura compacta de templates/AGENTS.template.md', () => {
     const tplPath = path.join(REPO_ROOT, 'templates', 'AGENTS.template.md');
     const tplBytes = fs.statSync(tplPath).size;
     assert.ok(
@@ -42,11 +42,6 @@ describe('aegis-hook-guard.mjs — Guardrail Determinístico Nativo (GF-01, GF-0
     assert.match(tplText, /BDD Gherkin/i);
     assert.doesNotMatch(tplText, /Cloud Run/i);
     assert.doesNotMatch(tplText, /Firestore/i);
-
-    const readmeText = fs.readFileSync(path.join(REPO_ROOT, 'README.md'), 'utf8');
-    assert.match(readmeText, /AWS Kiro/i, 'README.md deve documentar uso no AWS Kiro');
-    assert.match(readmeText, /Amazon Q/i, 'README.md deve documentar uso no Amazon Q Developer');
-    assert.match(readmeText, /aegis-hook-guard\.mjs/, 'README.md deve documentar o fiscal aegis-hook-guard.mjs');
   });
 
   it('Cenário 1b: checkRuleFilesBudget reprova arquivo AGENTS.md ou .agents/rules/*.md acima de 22 KB', () => {
