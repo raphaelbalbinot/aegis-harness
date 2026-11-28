@@ -446,6 +446,56 @@ body {
   overflow-wrap: anywhere;
 }
 
+/* Hands-On Grid (Slide 13) */
+.handson-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-md);
+  min-width: 0;
+}
+
+.prompt-card {
+  background-color: var(--color-paper-2);
+  color: var(--color-ink);
+  border: var(--rule-hair) solid var(--color-rule);
+  border-radius: var(--radius-well);
+  padding: var(--space-md);
+  display: grid;
+  gap: var(--space-sm);
+  align-content: space-between;
+  min-width: 0;
+}
+
+.prompt-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-xs);
+  flex-wrap: wrap;
+}
+
+.prompt-card__title {
+  font-size: 1.125rem;
+  font-weight: 500;
+  color: var(--color-ink);
+  margin: 0;
+}
+
+.prompt-card__quote {
+  font-size: 1rem;
+  line-height: 1.5;
+  color: var(--color-ink-2);
+  margin: 0;
+}
+
+.prompt-card__setup {
+  font-family: var(--font-outlier);
+  font-size: 0.875rem;
+  color: var(--color-muted);
+  overflow-wrap: anywhere;
+  margin: 0;
+}
+
 /* Technical Footer Layer */
 .tech-strip {
   display: flex;
@@ -511,14 +561,16 @@ body {
   .macro-rail {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
-  .cycle-grid {
+  .cycle-grid,
+  .handson-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
 @media (max-width: 640px) {
   .macro-rail,
-  .cycle-grid {
+  .cycle-grid,
+  .handson-grid {
     grid-template-columns: minmax(0, 1fr);
   }
   .deck-footer__inner {

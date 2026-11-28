@@ -18,7 +18,7 @@
       <div class="deck-container deck-topbar__inner">
         <div class="deck-brand">
           <a class="deck-wordmark" href="#slide-01">Aegis Harness</a>
-          <span class="deck-counter" id="slideCounter" aria-live="polite">01 / 12</span>
+          <span class="deck-counter" id="slideCounter" aria-live="polite">01 / 13</span>
         </div>
 
         <nav class="slide-strip" role="tablist" aria-label="Navegação de slides">
@@ -33,13 +33,15 @@
           <button class="strip-btn" role="tab" aria-selected="false" aria-controls="slide-09" id="tab-09" tabindex="-1" type="button" title="09 Etapa 06: Ciclo do Commit">09</button>
           <button class="strip-btn" role="tab" aria-selected="false" aria-controls="slide-10" id="tab-10" tabindex="-1" type="button" title="10 Por Baixo do Capô">10</button>
           <button class="strip-btn" role="tab" aria-selected="false" aria-controls="slide-11" id="tab-11" tabindex="-1" type="button" title="11 Portabilidade">11</button>
-          <button class="strip-btn" role="tab" aria-selected="false" aria-controls="slide-12" id="tab-12" tabindex="-1" type="button" title="12 Próximo Passo">12</button>
+          <button class="strip-btn" role="tab" aria-selected="false" aria-controls="slide-12" id="tab-12" tabindex="-1" type="button" title="12 Instalação">12</button>
+          <button class="strip-btn" role="tab" aria-selected="false" aria-controls="slide-13" id="tab-13" tabindex="-1" type="button" title="13 Hands-On">13</button>
         </nav>
 
         <div class="deck-actions">
           <button class="btn btn--ghost" type="button" id="prevBtn" aria-label="Slide anterior">Anterior</button>
           <button class="btn btn--primary" type="button" id="nextBtn" aria-label="Próximo slide">Próximo</button>
           <button class="btn btn--ghost" type="button" id="modeBtn" aria-label="Alternar modo claro e escuro">Modo claro</button>
+          <a class="btn btn--ghost" href="./en.html" aria-label="Switch to English presentation">EN</a>
         </div>
       </div>
     </header>
@@ -719,8 +721,59 @@
           </div>
 
           <div class="hero-actions">
-            <button class="btn btn--primary btn--lg" type="button" data-goto="0">Recomeçar apresentação</button>
+            <button class="btn btn--primary btn--lg" type="button" data-goto="12">Ver Hands-On prático</button>
             <a class="btn btn--ghost btn--lg" href="https://github.com/walkinglabs/learn-harness-engineering" target="_blank" rel="noopener noreferrer">Estudar fundamentos teóricos</a>
+          </div>
+        </section>
+
+        <!-- SLIDE 13: HANDS-ON PRÁTICO -->
+        <section class="slide" role="tabpanel" id="slide-13" aria-labelledby="tab-13" data-title="Hands-On: Experimente as 6 etapas" hidden>
+          <div class="slide-header">
+            <h2 class="slide-title">Hands-On: veja todas as 6 etapas ao vivo</h2>
+            <p class="slide-lead">Escolha um dos prompts abaixo para disparar entrevista, refinamento, segurança Mantis, fatias DAG e os dois auditores a frio.</p>
+          </div>
+
+          <div class="handson-grid">
+            <div class="prompt-card">
+              <div class="prompt-card__head">
+                <h3 class="prompt-card__title">Projeto novo (do zero)</h3>
+                <button class="btn btn--ghost" type="button" data-copy-target="promptGreenfield">Copiar prompt</button>
+              </div>
+              <p class="prompt-card__quote" id="promptGreenfield">Quero criar do zero um serviço web simples para o time compartilhar links internos com prazo de expiração e senha opcional. Antes de escolher stack ou escrever código, quero explorar as melhores opções.</p>
+              <p class="prompt-card__setup">Setup: mkdir link-vault &amp;&amp; cd link-vault &amp;&amp; git init &amp;&amp; npx github:raphaelbalbinot/aegis-harness --target . --agent all</p>
+            </div>
+
+            <div class="prompt-card">
+              <div class="prompt-card__head">
+                <h3 class="prompt-card__title">Projeto já existente</h3>
+                <button class="btn btn--ghost" type="button" data-copy-target="promptBrownfield">Copiar prompt</button>
+              </div>
+              <p class="prompt-card__quote" id="promptBrownfield">Quero criar uma nova rota /api/webhooks/alerts para receber eventos externos e avisar o time quando houver falhas críticas. Antes de qualquer código, quero explorar as melhores opções de desenho.</p>
+              <p class="prompt-card__setup">Setup: npx github:raphaelbalbinot/aegis-harness --target . --agent all</p>
+            </div>
+          </div>
+
+          <div class="cmd-well">
+            <div>
+              <code class="cmd-code" id="promptCommit">Prompt 2 (Etapa 06): Entrega aprovada. Faça o commit cirúrgico apenas dos arquivos do plano e libere a reserva.</code>
+            </div>
+            <button class="btn btn--ghost" type="button" data-copy-target="promptCommit">Copiar Prompt 2</button>
+          </div>
+
+          <div class="diagram-well">
+            <svg class="diagram-svg" width="100%" viewBox="0 0 1200 84" role="img" aria-label="Mapa do que observar no Hands-On: 01 interview-me e idea-refine, 02 blast-radius Mantis e 1º Goldfish, 03 DAG e TDD, 04 12 portões e vacina, 05 2º Goldfish e 06 commit com guarda físico">
+              <line x1="90" y1="28" x2="1110" y2="28" stroke="var(--color-accent)" stroke-width="2"/>
+              <circle cx="90" cy="28" r="14" fill="var(--color-accent)"/><text x="90" y="33" text-anchor="middle" font-size="12" font-weight="500" class="svg-accent-ink">01</text><text x="90" y="66" text-anchor="middle" font-size="13.5" class="svg-ink">interview + refine</text>
+              <circle cx="294" cy="28" r="14" fill="var(--color-accent)"/><text x="294" y="33" text-anchor="middle" font-size="12" font-weight="500" class="svg-accent-ink">02</text><text x="294" y="66" text-anchor="middle" font-size="13.5" class="svg-ink">Mantis + 1º Goldfish</text>
+              <circle cx="498" cy="28" r="14" fill="var(--color-accent)"/><text x="498" y="33" text-anchor="middle" font-size="12" font-weight="500" class="svg-accent-ink">03</text><text x="498" y="66" text-anchor="middle" font-size="13.5" class="svg-ink">DAG + Sandbox</text>
+              <circle cx="702" cy="28" r="14" fill="var(--color-accent)"/><text x="702" y="33" text-anchor="middle" font-size="12" font-weight="500" class="svg-accent-ink">04</text><text x="702" y="66" text-anchor="middle" font-size="13.5" class="svg-ink">12 Portões + Vacina</text>
+              <circle cx="906" cy="28" r="14" fill="var(--color-accent)"/><text x="906" y="33" text-anchor="middle" font-size="12" font-weight="500" class="svg-accent-ink">05</text><text x="906" y="66" text-anchor="middle" font-size="13.5" class="svg-ink">2º Goldfish</text>
+              <circle cx="1110" cy="28" r="14" fill="var(--color-accent)"/><text x="1110" y="33" text-anchor="middle" font-size="12" font-weight="500" class="svg-accent-ink">06</text><text x="1110" y="66" text-anchor="middle" font-size="13.5" class="svg-ink">Commit + Release</text>
+            </svg>
+          </div>
+
+          <div class="hero-actions">
+            <button class="btn btn--primary btn--lg" type="button" data-goto="0">Recomeçar apresentação</button>
           </div>
         </section>
 
@@ -729,7 +782,7 @@
 
     <footer class="deck-footer">
       <div class="deck-container deck-footer__inner">
-        <div id="footerInfo">Slide 01 / 12: Abertura</div>
+        <div id="footerInfo">Slide 01 / 13: Abertura</div>
         <div class="progress-track" aria-hidden="true">
           <div class="progress-fill" id="progressFill"></div>
         </div>
@@ -839,6 +892,19 @@
           }
         });
       }
+
+      document.querySelectorAll('[data-copy-target]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const targetId = btn.getAttribute('data-copy-target');
+          const el = targetId ? document.getElementById(targetId) : null;
+          if (!el || !navigator.clipboard || !navigator.clipboard.writeText) return;
+          const prevLabel = btn.textContent ?? 'Copiar';
+          navigator.clipboard.writeText(el.textContent ?? '').then(() => {
+            btn.textContent = 'Copiado';
+            setTimeout(() => { btn.textContent = prevLabel; }, 1800);
+          });
+        });
+      });
 
       const hash = window.location.hash.replace('#', '');
       const startIdx = slides.findIndex((s) => s.id === hash);

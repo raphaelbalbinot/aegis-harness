@@ -191,9 +191,10 @@ All upstream skills are pinned by SHA-40 commit in `sources.manifest.json` with 
 
 ## 🎞️ Interactive Presentation
 
-Want to present Aegis Harness to your team or leadership? The repo includes a **12-slide widescreen web presentation** built with **Hallmark (Kiln dark/light theme)** featuring progressive-zoom SVG diagrams for all 6 cycle stages and the 7-block architecture:
+Want to present Aegis Harness to your team or leadership? The repo includes a **13-slide widescreen web presentation** (in English and Portuguese) built with **Hallmark (Kiln dark/light theme)** featuring progressive-zoom SVG diagrams for all 6 cycle stages, the 7-block architecture, and a live Hands-On slide:
 
-- **Open live slides:** [https://raphaelbalbinot.github.io/aegis-harness/presentation/](https://raphaelbalbinot.github.io/aegis-harness/presentation/) *(navigate with `←` / `→` keys or the `01..12` top bar; or open `docs/presentation/index.html` locally after cloning)*.
+- **Live slides (English):** [https://raphaelbalbinot.github.io/aegis-harness/presentation/en.html](https://raphaelbalbinot.github.io/aegis-harness/presentation/en.html)
+- **Live slides (Português):** [https://raphaelbalbinot.github.io/aegis-harness/presentation/](https://raphaelbalbinot.github.io/aegis-harness/presentation/)
 - **Slide specification:** [`docs/PLANO_APRESENTACAO_AEGIS.md`](docs/PLANO_APRESENTACAO_AEGIS.md).
 - **Further reading:** [walkinglabs/learn-harness-engineering](https://github.com/walkinglabs/learn-harness-engineering) for the theoretical foundations of Harness Engineering.
 

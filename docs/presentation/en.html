@@ -1,0 +1,908 @@
+<!DOCTYPE html>
+<html lang="en" data-mode="ember">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Aegis Engineering Harness: Presentation</title>
+  <meta name="description" content="Interactive 13-slide widescreen presentation on Aegis Engineering Harness: the 6-stage deterministic cycle, 7-block repository architecture, and live hands-on prompts.">
+  <link rel="preconnect" href="https://api.fontshare.com" crossorigin>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://api.fontshare.com/v2/css?f[]=boska@500&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <div class="deck-shell">
+    <header class="deck-topbar">
+      <div class="deck-container deck-topbar__inner">
+        <div class="deck-brand">
+          <a class="deck-wordmark" href="#slide-01">Aegis Harness</a>
+          <span class="deck-counter" id="slideCounter" aria-live="polite">01 / 13</span>
+        </div>
+
+        <nav class="slide-strip" role="tablist" aria-label="Slide navigation">
+          <button class="strip-btn" role="tab" aria-selected="true" aria-controls="slide-01" id="tab-01" tabindex="0" type="button" title="01 Opening">01</button>
+          <button class="strip-btn" role="tab" aria-selected="false" aria-controls="slide-02" id="tab-02" tabindex="-1" type="button" title="02 Why it matters">02</button>
+          <button class="strip-btn" role="tab" aria-selected="false" aria-controls="slide-03" id="tab-03" tabindex="-1" type="button" title="03 Full cycle map">03</button>
+          <button class="strip-btn" role="tab" aria-selected="false" aria-controls="slide-04" id="tab-04" tabindex="-1" type="button" title="04 Stage 01: Ideation">04</button>
+          <button class="strip-btn" role="tab" aria-selected="false" aria-controls="slide-05" id="tab-05" tabindex="-1" type="button" title="05 Stage 02: Planning">05</button>
+          <button class="strip-btn" role="tab" aria-selected="false" aria-controls="slide-06" id="tab-06" tabindex="-1" type="button" title="06 Stage 03: Sliced Build">06</button>
+          <button class="strip-btn" role="tab" aria-selected="false" aria-controls="slide-07" id="tab-07" tabindex="-1" type="button" title="07 Stage 04: Validation">07</button>
+          <button class="strip-btn" role="tab" aria-selected="false" aria-controls="slide-08" id="tab-08" tabindex="-1" type="button" title="08 Stage 05: Cold Audit">08</button>
+          <button class="strip-btn" role="tab" aria-selected="false" aria-controls="slide-09" id="tab-09" tabindex="-1" type="button" title="09 Stage 06: Commit Cycle">09</button>
+          <button class="strip-btn" role="tab" aria-selected="false" aria-controls="slide-10" id="tab-10" tabindex="-1" type="button" title="10 Under the hood">10</button>
+          <button class="strip-btn" role="tab" aria-selected="false" aria-controls="slide-11" id="tab-11" tabindex="-1" type="button" title="11 Portability">11</button>
+          <button class="strip-btn" role="tab" aria-selected="false" aria-controls="slide-12" id="tab-12" tabindex="-1" type="button" title="12 Install">12</button>
+          <button class="strip-btn" role="tab" aria-selected="false" aria-controls="slide-13" id="tab-13" tabindex="-1" type="button" title="13 Hands-On">13</button>
+        </nav>
+
+        <div class="deck-actions">
+          <button class="btn btn--ghost" type="button" id="prevBtn" aria-label="Previous slide">Prev</button>
+          <button class="btn btn--primary" type="button" id="nextBtn" aria-label="Next slide">Next</button>
+          <button class="btn btn--ghost" type="button" id="modeBtn" aria-label="Toggle light and dark theme">Light mode</button>
+          <a class="btn btn--ghost" href="./index.html" aria-label="Ver apresentação em Português">PT-BR</a>
+        </div>
+      </div>
+    </header>
+
+    <main class="deck-stage">
+      <div class="deck-container">
+
+        <!-- SLIDE 01: OPENING -->
+        <section class="slide" role="tabpanel" id="slide-01" aria-labelledby="tab-01" data-title="Opening">
+          <div class="slide-header">
+            <h1 class="slide-title slide-title--hero">Aegis Engineering Harness</h1>
+            <p class="slide-quote">A frontier LLM is a high-output probabilistic engine with no native brakes. An Engineering Harness does not throttle the model: it channels 100% of that raw power inside deterministic rails where hallucinations, regressions, and technical debt are physically blocked.</p>
+            <p class="slide-caption">Inspired by Addy Osmani and Anthropic Engineering</p>
+            <div class="hero-actions">
+              <button class="btn btn--primary btn--lg" type="button" data-goto="1">Start presentation</button>
+              <button class="btn btn--ghost btn--lg" type="button" data-goto="2">Jump to cycle map</button>
+            </div>
+          </div>
+
+          <div class="diagram-well">
+            <svg class="diagram-svg" width="100%" viewBox="0 0 1200 130" role="img" aria-label="Core thesis diagram: Probabilistic LLM engine flows into Aegis Engineering Harness deterministic rails and produces auditable production delivery">
+              <rect x="10" y="20" width="290" height="90" rx="14" fill="var(--color-paper)" stroke="var(--color-rule)" stroke-width="1.5"/>
+              <text x="155" y="56" text-anchor="middle" font-size="18" font-weight="500" class="svg-ink">Probabilistic engine</text>
+              <text x="155" y="84" text-anchor="middle" font-size="14" class="svg-muted">High power, no native brakes</text>
+
+              <line x1="300" y1="65" x2="364" y2="65" stroke="var(--color-accent)" stroke-width="2.5"/>
+              <polygon points="370,65 358,58 358,72" fill="var(--color-accent)"/>
+
+              <rect x="374" y="10" width="452" height="110" rx="16" fill="var(--color-paper-3)" stroke="var(--color-accent)" stroke-width="2"/>
+              <text x="600" y="54" text-anchor="middle" font-size="22" class="svg-display">Aegis Engineering Harness</text>
+              <text x="600" y="84" text-anchor="middle" font-size="15" class="svg-ink2">6 deterministic stages from ideation to verified commit</text>
+
+              <line x1="826" y1="65" x2="890" y2="65" stroke="var(--color-accent)" stroke-width="2.5"/>
+              <polygon points="896,65 884,58 884,72" fill="var(--color-accent)"/>
+
+              <rect x="900" y="20" width="290" height="90" rx="14" fill="var(--color-paper)" stroke="var(--color-rule)" stroke-width="1.5"/>
+              <text x="1045" y="56" text-anchor="middle" font-size="18" font-weight="500" class="svg-ink">Auditable delivery</text>
+              <text x="1045" y="84" text-anchor="middle" font-size="14" class="svg-muted">Compounding velocity in production</text>
+            </svg>
+          </div>
+        </section>
+
+        <!-- SLIDE 02: WHY IT MATTERS -->
+        <section class="slide" role="tabpanel" id="slide-02" aria-labelledby="tab-02" data-title="Why the cycle exists" hidden>
+          <div class="slide-header">
+            <h2 class="slide-title">Day 1 speed does not survive Day 30</h2>
+            <p class="slide-lead">Without rails, AI accelerates in week one and stalls in week two under regressions and rework. The Harness trades blind haste for compounding velocity.</p>
+          </div>
+
+          <div class="diagram-well">
+            <svg class="diagram-svg" width="100%" viewBox="0 0 1200 300" role="img" aria-label="Delivery velocity curve from Day 1 to Day 30: unguarded Vibe Coding drops sharply after Day 7 while Aegis Harness climbs steadily">
+              <line x1="80" y1="30" x2="80" y2="245" stroke="var(--color-rule)" stroke-width="1.5"/>
+              <line x1="80" y1="245" x2="1140" y2="245" stroke="var(--color-rule)" stroke-width="1.5"/>
+              <line x1="80" y1="138" x2="1140" y2="138" stroke="var(--color-rule)" stroke-dasharray="6 6" stroke-width="1"/>
+              <line x1="360" y1="30" x2="360" y2="245" stroke="var(--color-rule)" stroke-dasharray="6 6" stroke-width="1.5"/>
+
+              <path d="M 88 205 C 180 58, 265 52, 360 122 C 530 192, 790 226, 1120 232" fill="none" stroke="var(--heat-2)" stroke-width="4"/>
+              <path d="M 88 220 C 195 168, 275 142, 360 122 C 555 86, 815 58, 1120 42" fill="none" stroke="var(--color-accent)" stroke-width="4"/>
+
+              <circle cx="360" cy="122" r="7" fill="var(--color-accent)"/>
+              <circle cx="1120" cy="42" r="7" fill="var(--color-accent)"/>
+              <circle cx="1120" cy="232" r="7" fill="var(--heat-2)"/>
+
+              <text x="376" y="48" font-size="16" class="svg-muted">Inflection point (Day 7)</text>
+              <text x="770" y="44" font-size="18" font-weight="500" class="svg-ink">With Aegis Harness (compounding velocity)</text>
+              <text x="740" y="218" font-size="17" class="svg-muted">No rails, Vibe Coding (rework and regression)</text>
+
+              <text x="68" y="42" text-anchor="end" font-size="15" class="svg-muted">High</text>
+              <text x="68" y="248" text-anchor="end" font-size="15" class="svg-muted">Low</text>
+              <text x="88" y="276" font-size="15" class="svg-muted">Day 1</text>
+              <text x="342" y="276" font-size="15" class="svg-muted">Day 7</text>
+              <text x="710" y="276" font-size="15" class="svg-muted">Day 15</text>
+              <text x="1080" y="276" font-size="15" class="svg-ink">Day 30+</text>
+            </svg>
+          </div>
+
+          <div class="tech-strip">
+            <span class="tech-strip__label">Technical layer</span>
+            <span class="tech-tag">Zero self-review bias</span>
+            <span class="tech-tag">Two-Cycle Workflow</span>
+            <span class="tech-tag">Physical PreToolUse locks</span>
+          </div>
+        </section>
+
+        <!-- SLIDE 03: FULL CYCLE MAP -->
+        <section class="slide" role="tabpanel" id="slide-03" aria-labelledby="tab-03" data-title="Full cycle map" hidden>
+          <div class="slide-header">
+            <h2 class="slide-title">The complete 6-stage cycle</h2>
+            <p class="slide-lead">Every delivery moves through this closed loop. Click any stage to zoom into what happens inside.</p>
+          </div>
+
+          <div class="diagram-well">
+            <svg class="diagram-svg" width="100%" viewBox="0 0 1200 92" role="img" aria-label="6-stage macro cycle: 01 Ideation, 02 Planning, 03 Build, 04 Validation, 05 Cold Audit, and 06 Commit Cycle">
+              <line x1="90" y1="46" x2="1110" y2="46" stroke="var(--color-accent)" stroke-width="2.5"/>
+              <g>
+                <circle cx="90" cy="46" r="22" fill="var(--color-paper)" stroke="var(--color-accent)" stroke-width="2"/>
+                <text x="90" y="52" text-anchor="middle" font-size="16" font-weight="500" class="svg-ink">01</text>
+                <text x="90" y="84" text-anchor="middle" font-size="14" class="svg-ink">Ideation</text>
+              </g>
+              <g>
+                <circle cx="294" cy="46" r="22" fill="var(--color-paper)" stroke="var(--color-accent)" stroke-width="2"/>
+                <text x="294" y="52" text-anchor="middle" font-size="16" font-weight="500" class="svg-ink">02</text>
+                <text x="294" y="84" text-anchor="middle" font-size="14" class="svg-ink">Planning</text>
+              </g>
+              <g>
+                <circle cx="498" cy="46" r="22" fill="var(--color-paper)" stroke="var(--color-accent)" stroke-width="2"/>
+                <text x="498" y="52" text-anchor="middle" font-size="16" font-weight="500" class="svg-ink">03</text>
+                <text x="498" y="84" text-anchor="middle" font-size="14" class="svg-ink">Build</text>
+              </g>
+              <g>
+                <circle cx="702" cy="46" r="22" fill="var(--color-paper)" stroke="var(--color-accent)" stroke-width="2"/>
+                <text x="702" y="52" text-anchor="middle" font-size="16" font-weight="500" class="svg-ink">04</text>
+                <text x="702" y="84" text-anchor="middle" font-size="14" class="svg-ink">Validation</text>
+              </g>
+              <g>
+                <circle cx="906" cy="46" r="22" fill="var(--color-paper)" stroke="var(--color-accent)" stroke-width="2"/>
+                <text x="906" y="52" text-anchor="middle" font-size="16" font-weight="500" class="svg-ink">05</text>
+                <text x="906" y="84" text-anchor="middle" font-size="14" class="svg-ink">Cold Audit</text>
+              </g>
+              <g>
+                <circle cx="1110" cy="46" r="22" fill="var(--color-paper)" stroke="var(--color-accent)" stroke-width="2"/>
+                <text x="1110" y="52" text-anchor="middle" font-size="16" font-weight="500" class="svg-ink">06</text>
+                <text x="1110" y="84" text-anchor="middle" font-size="14" class="svg-ink">Commit</text>
+              </g>
+            </svg>
+          </div>
+
+          <div class="cycle-grid">
+            <button class="cycle-node" type="button" data-goto="3">
+              <span class="cycle-node__step">01</span>
+              <h3 class="cycle-node__title">Ideation and Definition</h3>
+              <p class="cycle-node__body">Aligns requirements before thinking about code.</p>
+            </button>
+            <button class="cycle-node" type="button" data-goto="4">
+              <span class="cycle-node__step">02</span>
+              <h3 class="cycle-node__title">Implementation Planning</h3>
+              <p class="cycle-node__body">Maps impact, confidence, and cold-audits the plan.</p>
+            </button>
+            <button class="cycle-node" type="button" data-goto="5">
+              <span class="cycle-node__step">03</span>
+              <h3 class="cycle-node__title">Isolated Sliced Build</h3>
+              <p class="cycle-node__body">Runs disjoint waves with test-first execution.</p>
+            </button>
+            <button class="cycle-node" type="button" data-goto="6">
+              <span class="cycle-node__step">04</span>
+              <h3 class="cycle-node__title">Automated Validation</h3>
+              <p class="cycle-node__body">12 gates, 22 Clean Code rules, and daily security.</p>
+            </button>
+            <button class="cycle-node" type="button" data-goto="7">
+              <span class="cycle-node__step">05</span>
+              <h3 class="cycle-node__title">Cold Audit</h3>
+              <p class="cycle-node__body">A zero-history auditor approves the final diff.</p>
+            </button>
+            <button class="cycle-node" type="button" data-goto="8">
+              <span class="cycle-node__step">06</span>
+              <h3 class="cycle-node__title">Commit Cycle</h3>
+              <p class="cycle-node__body">Human order, physical hook check, surgical staging.</p>
+            </button>
+          </div>
+        </section>
+
+        <!-- SLIDE 04: STAGE 01 — IDEATION -->
+        <section class="slide" role="tabpanel" id="slide-04" aria-labelledby="tab-04" data-title="Stage 01: Ideation" hidden>
+          <div class="macro-rail" aria-label="Macro cycle: Stage 01 active">
+            <button class="macro-pill macro-pill--active" type="button" data-goto="3"><span class="macro-pill__num">01</span><span>Ideation</span></button>
+            <button class="macro-pill" type="button" data-goto="4"><span class="macro-pill__num">02</span><span>Planning</span></button>
+            <button class="macro-pill" type="button" data-goto="5"><span class="macro-pill__num">03</span><span>Build</span></button>
+            <button class="macro-pill" type="button" data-goto="6"><span class="macro-pill__num">04</span><span>Validation</span></button>
+            <button class="macro-pill" type="button" data-goto="7"><span class="macro-pill__num">05</span><span>Cold Audit</span></button>
+            <button class="macro-pill" type="button" data-goto="8"><span class="macro-pill__num">06</span><span>Commit</span></button>
+          </div>
+
+          <div class="slide-header">
+            <h2 class="slide-title">Ideation and Definition</h2>
+            <p class="slide-lead">Zero lines of code are written while requirements are still open. The agent interviews until reaching 95% clarity and updates living docs.</p>
+          </div>
+
+          <div class="diagram-well">
+            <svg class="diagram-svg" width="100%" viewBox="0 0 1200 220" role="img" aria-label="Stage 01 Ideation flow: Initial request goes through Alignment interview up to 95% confidence, Conditional refinement for new features, and Living documentation triad with zero premature code">
+              <rect x="16" y="42" width="220" height="106" rx="14" fill="var(--color-paper)" stroke="var(--color-rule)" stroke-width="1.5"/>
+              <text x="126" y="84" text-anchor="middle" font-size="18" font-weight="500" class="svg-ink">Initial request</text>
+              <text x="126" y="112" text-anchor="middle" font-size="14" class="svg-muted">Problem or business need</text>
+
+              <line x1="236" y1="95" x2="294" y2="95" stroke="var(--color-accent)" stroke-width="2.5"/>
+              <polygon points="300,95 288,88 288,102" fill="var(--color-accent)"/>
+
+              <rect x="304" y="42" width="268" height="106" rx="14" fill="var(--color-paper)" stroke="var(--color-rule)" stroke-width="1.5"/>
+              <text x="438" y="78" text-anchor="middle" font-size="18" font-weight="500" class="svg-ink">Alignment interview</text>
+              <text x="438" y="104" text-anchor="middle" font-size="14" class="svg-ink2">One question at a time to 95%+</text>
+              <text x="438" y="128" text-anchor="middle" font-size="13" class="svg-muted">interview-me</text>
+
+              <line x1="572" y1="95" x2="630" y2="95" stroke="var(--color-accent)" stroke-width="2.5"/>
+              <polygon points="636,95 624,88 624,102" fill="var(--color-accent)"/>
+
+              <rect x="640" y="42" width="248" height="106" rx="14" fill="var(--color-paper)" stroke="var(--color-rule)" stroke-dasharray="6 4" stroke-width="1.5"/>
+              <text x="764" y="80" text-anchor="middle" font-size="18" font-weight="500" class="svg-ink">Optional refinement</text>
+              <text x="764" y="106" text-anchor="middle" font-size="14" class="svg-ink2">New features or exploration</text>
+              <text x="764" y="130" text-anchor="middle" font-size="13" class="svg-muted">conditional idea-refine</text>
+
+              <line x1="888" y1="95" x2="946" y2="95" stroke="var(--color-accent)" stroke-width="2.5"/>
+              <polygon points="952,95 940,88 940,102" fill="var(--color-accent)"/>
+
+              <rect x="956" y="42" width="228" height="106" rx="14" fill="var(--color-paper)" stroke="var(--color-rule)" stroke-width="1.5"/>
+              <text x="1070" y="80" text-anchor="middle" font-size="18" font-weight="500" class="svg-ink">Living docs</text>
+              <text x="1070" y="106" text-anchor="middle" font-size="14" class="svg-ink2">PRD, Architecture, Rules</text>
+              <text x="1070" y="130" text-anchor="middle" font-size="13" class="svg-muted">Zero premature code</text>
+
+              <text x="600" y="198" text-anchor="middle" font-size="15" class="svg-muted">Stage lock: no code edits are permitted while requirements remain open</text>
+            </svg>
+          </div>
+
+          <div class="tech-strip">
+            <span class="tech-strip__label">Technical layer</span>
+            <span class="tech-tag">interview-me</span>
+            <span class="tech-tag">conditional idea-refine</span>
+            <span class="tech-tag">Rule 1.2</span>
+            <span class="tech-tag">docs/PRD, ARCHITECTURE, DIRETRIZES</span>
+          </div>
+        </section>
+
+        <!-- SLIDE 05: STAGE 02 — PLANNING -->
+        <section class="slide" role="tabpanel" id="slide-05" aria-labelledby="tab-05" data-title="Stage 02: Implementation Planning" hidden>
+          <div class="macro-rail" aria-label="Macro cycle: Stage 02 active">
+            <button class="macro-pill" type="button" data-goto="3"><span class="macro-pill__num">01</span><span>Ideation</span></button>
+            <button class="macro-pill macro-pill--active" type="button" data-goto="4"><span class="macro-pill__num">02</span><span>Planning</span></button>
+            <button class="macro-pill" type="button" data-goto="5"><span class="macro-pill__num">03</span><span>Build</span></button>
+            <button class="macro-pill" type="button" data-goto="6"><span class="macro-pill__num">04</span><span>Validation</span></button>
+            <button class="macro-pill" type="button" data-goto="7"><span class="macro-pill__num">05</span><span>Cold Audit</span></button>
+            <button class="macro-pill" type="button" data-goto="8"><span class="macro-pill__num">06</span><span>Commit</span></button>
+          </div>
+
+          <div class="slide-header">
+            <h2 class="slide-title">Implementation Planning</h2>
+            <p class="slide-lead">Before coding, the agent maps impact, locks files, writes Gherkin scenarios, and submits to a cold auditor that can veto open ambiguities.</p>
+          </div>
+
+          <div class="diagram-well">
+            <svg class="diagram-svg" width="100%" viewBox="0 0 1200 245" role="img" aria-label="Stage 02 Planning flow: Impact and file lock, Confidence Gate 95%+ with Gherkin, 1st Cold Goldfish auditor that blocks and loops back to Stage 01 on human decision required, DAG slice allocation, and human approval">
+              <rect x="12" y="30" width="210" height="104" rx="14" fill="var(--color-paper)" stroke="var(--color-rule)" stroke-width="1.5"/>
+              <text x="117" y="68" text-anchor="middle" font-size="17" font-weight="500" class="svg-ink">Impact and lock</text>
+              <text x="117" y="94" text-anchor="middle" font-size="13.5" class="svg-ink2">XS vs. DAG + Mantis</text>
+              <text x="117" y="116" text-anchor="middle" font-size="13" class="svg-muted">Zero parallel collisions</text>
+
+              <line x1="222" y1="82" x2="258" y2="82" stroke="var(--color-accent)" stroke-width="2.5"/>
+              <polygon points="264,82 252,75 252,89" fill="var(--color-accent)"/>
+
+              <rect x="268" y="30" width="214" height="104" rx="14" fill="var(--color-paper)" stroke="var(--color-rule)" stroke-width="1.5"/>
+              <text x="375" y="68" text-anchor="middle" font-size="17" font-weight="500" class="svg-ink">Confidence Gate</text>
+              <text x="375" y="94" text-anchor="middle" font-size="13.5" class="svg-ink2">All decisions 95%+</text>
+              <text x="375" y="116" text-anchor="middle" font-size="13" class="svg-muted">+ BDD Gherkin</text>
+
+              <line x1="482" y1="82" x2="518" y2="82" stroke="var(--color-accent)" stroke-width="2.5"/>
+              <polygon points="524,82 512,75 512,89" fill="var(--color-accent)"/>
+
+              <rect x="528" y="22" width="246" height="120" rx="14" fill="var(--color-paper-3)" stroke="var(--color-accent)" stroke-width="2"/>
+              <text x="651" y="62" text-anchor="middle" font-size="18" font-weight="500" class="svg-ink">1st Cold Auditor</text>
+              <text x="651" y="90" text-anchor="middle" font-size="14" class="svg-ink2">Zero chat memory (GF-01..N)</text>
+              <text x="651" y="116" text-anchor="middle" font-size="13" class="svg-muted">Veto: Requires human decision</text>
+
+              <line x1="774" y1="82" x2="810" y2="82" stroke="var(--color-accent)" stroke-width="2.5"/>
+              <polygon points="816,82 804,75 804,89" fill="var(--color-accent)"/>
+
+              <rect x="820" y="30" width="176" height="104" rx="14" fill="var(--color-paper)" stroke="var(--color-rule)" stroke-width="1.5"/>
+              <text x="908" y="68" text-anchor="middle" font-size="17" font-weight="500" class="svg-ink">DAG Slices</text>
+              <text x="908" y="94" text-anchor="middle" font-size="13.5" class="svg-ink2">Allocates 100% of</text>
+              <text x="908" y="116" text-anchor="middle" font-size="13.5" class="svg-ink2">GF findings</text>
+
+              <line x1="996" y1="82" x2="1032" y2="82" stroke="var(--color-accent)" stroke-width="2.5"/>
+              <polygon points="1038,82 1026,75 1026,89" fill="var(--color-accent)"/>
+
+              <rect x="1042" y="30" width="146" height="104" rx="14" fill="var(--color-accent)"/>
+              <text x="1115" y="74" text-anchor="middle" font-size="17" font-weight="500" class="svg-accent-ink">Human</text>
+              <text x="1115" y="100" text-anchor="middle" font-size="14" class="svg-accent-ink">approval</text>
+
+              <path d="M 651 142 L 651 196 L 117 196 L 117 146" fill="none" stroke="var(--heat-3)" stroke-width="2" stroke-dasharray="6 4"/>
+              <polygon points="117,138 111,150 123,150" fill="var(--heat-3)"/>
+              <text x="384" y="224" text-anchor="middle" font-size="14.5" class="svg-ink2">If confidence is below 95% or Requires human decision: blocks and returns to Stage 01 (interview-me)</text>
+            </svg>
+          </div>
+
+          <div class="tech-strip">
+            <span class="tech-strip__label">Technical layer</span>
+            <span class="tech-tag">blast-radius</span>
+            <span class="tech-tag">mantis-advise</span>
+            <span class="tech-tag">plan-collision</span>
+            <span class="tech-tag">Confidence Gate 95%+</span>
+            <span class="tech-tag">BDD Gherkin</span>
+            <span class="tech-tag">1st Goldfish Gate</span>
+          </div>
+        </section>
+
+        <!-- SLIDE 06: STAGE 03 — BUILD -->
+        <section class="slide" role="tabpanel" id="slide-06" aria-labelledby="tab-06" data-title="Stage 03: Isolated Sliced Build" hidden>
+          <div class="macro-rail" aria-label="Macro cycle: Stage 03 active">
+            <button class="macro-pill" type="button" data-goto="3"><span class="macro-pill__num">01</span><span>Ideation</span></button>
+            <button class="macro-pill" type="button" data-goto="4"><span class="macro-pill__num">02</span><span>Planning</span></button>
+            <button class="macro-pill macro-pill--active" type="button" data-goto="5"><span class="macro-pill__num">03</span><span>Build</span></button>
+            <button class="macro-pill" type="button" data-goto="6"><span class="macro-pill__num">04</span><span>Validation</span></button>
+            <button class="macro-pill" type="button" data-goto="7"><span class="macro-pill__num">05</span><span>Cold Audit</span></button>
+            <button class="macro-pill" type="button" data-goto="8"><span class="macro-pill__num">06</span><span>Commit</span></button>
+          </div>
+
+          <div class="slide-header">
+            <h2 class="slide-title">Isolated Sliced Build</h2>
+            <p class="slide-lead">The approved plan splits into disjoint slices guarded by a cryptographic boundary. Each slice writes Gherkin tests first and reverts any out-of-scope edit.</p>
+          </div>
+
+          <div class="diagram-well">
+            <svg class="diagram-svg" width="100%" viewBox="0 0 1200 245" role="img" aria-label="Stage 03 Build flow: SHA-256 scope snapshot, Red Green Refactor TDD loop with automatic Retry Escalation after 2 failures, and boundary verification reverting unauthorized edits">
+              <rect x="16" y="34" width="250" height="110" rx="14" fill="var(--color-paper)" stroke="var(--color-rule)" stroke-width="1.5"/>
+              <text x="141" y="76" text-anchor="middle" font-size="18" font-weight="500" class="svg-ink">Scope lock</text>
+              <text x="141" y="104" text-anchor="middle" font-size="14" class="svg-ink2">SHA-256 snapshot of</text>
+              <text x="141" y="126" text-anchor="middle" font-size="14" class="svg-muted">whitelisted files</text>
+
+              <line x1="266" y1="89" x2="322" y2="89" stroke="var(--color-accent)" stroke-width="2.5"/>
+              <polygon points="328,89 316,82 316,96" fill="var(--color-accent)"/>
+
+              <rect x="332" y="26" width="324" height="126" rx="14" fill="var(--color-paper-3)" stroke="var(--color-accent)" stroke-width="2"/>
+              <text x="494" y="68" text-anchor="middle" font-size="19" font-weight="500" class="svg-ink">Short TDD cycle</text>
+              <text x="494" y="98" text-anchor="middle" font-size="15" class="svg-ink2">Gherkin test (Red) → Code (Green)</text>
+              <text x="494" y="124" text-anchor="middle" font-size="14" class="svg-muted">→ Simplification (Refactor)</text>
+
+              <line x1="656" y1="89" x2="712" y2="89" stroke="var(--color-accent)" stroke-width="2.5"/>
+              <polygon points="718,89 706,82 706,96" fill="var(--color-accent)"/>
+
+              <rect x="722" y="34" width="236" height="110" rx="14" fill="var(--color-paper)" stroke="var(--color-rule)" stroke-width="1.5"/>
+              <text x="840" y="76" text-anchor="middle" font-size="18" font-weight="500" class="svg-ink">Boundary check</text>
+              <text x="840" y="104" text-anchor="middle" font-size="14" class="svg-ink2">Auto-reverts edits</text>
+              <text x="840" y="126" text-anchor="middle" font-size="14" class="svg-muted">outside slice whitelist</text>
+
+              <line x1="958" y1="89" x2="1008" y2="89" stroke="var(--color-accent)" stroke-width="2.5"/>
+              <polygon points="1014,89 1002,82 1002,96" fill="var(--color-accent)"/>
+
+              <rect x="1018" y="34" width="166" height="110" rx="14" fill="var(--color-accent)"/>
+              <text x="1101" y="82" text-anchor="middle" font-size="18" font-weight="500" class="svg-accent-ink">Slice green</text>
+              <text x="1101" y="108" text-anchor="middle" font-size="14" class="svg-accent-ink">Next DAG wave</text>
+
+              <path d="M 560 152 L 560 198 L 428 198 L 428 160" fill="none" stroke="var(--heat-3)" stroke-width="2" stroke-dasharray="6 4"/>
+              <polygon points="428,152 422,164 434,164" fill="var(--heat-3)"/>
+              <text x="494" y="226" text-anchor="middle" font-size="14.5" class="svg-ink2">Retry Escalation: after 2 test failures, automatically escalates to a stronger model</text>
+            </svg>
+          </div>
+
+          <div class="tech-strip">
+            <span class="tech-strip__label">Technical layer</span>
+            <span class="tech-tag">dag-slice-orchestrator</span>
+            <span class="tech-tag">Hard Sandbox SHA-256</span>
+            <span class="tech-tag">snapshot-slice / verify-slice</span>
+            <span class="tech-tag">Inner Loop TDD</span>
+          </div>
+        </section>
+
+        <!-- SLIDE 07: STAGE 04 — VALIDATION -->
+        <section class="slide" role="tabpanel" id="slide-07" aria-labelledby="tab-07" data-title="Stage 04: Automated Validation" hidden>
+          <div class="macro-rail" aria-label="Macro cycle: Stage 04 active">
+            <button class="macro-pill" type="button" data-goto="3"><span class="macro-pill__num">01</span><span>Ideation</span></button>
+            <button class="macro-pill" type="button" data-goto="4"><span class="macro-pill__num">02</span><span>Planning</span></button>
+            <button class="macro-pill" type="button" data-goto="5"><span class="macro-pill__num">03</span><span>Build</span></button>
+            <button class="macro-pill macro-pill--active" type="button" data-goto="6"><span class="macro-pill__num">04</span><span>Validation</span></button>
+            <button class="macro-pill" type="button" data-goto="7"><span class="macro-pill__num">05</span><span>Cold Audit</span></button>
+            <button class="macro-pill" type="button" data-goto="8"><span class="macro-pill__num">06</span><span>Commit</span></button>
+          </div>
+
+          <div class="slide-header">
+            <h2 class="slide-title">Automated Validation Pipeline</h2>
+            <p class="slide-lead">Machine verifies machine: 12 deterministic gates, 22 Clean Code rules, and daily security auto-immunization. Any failure loops back to Stage 03.</p>
+          </div>
+
+          <div class="diagram-well">
+            <svg class="diagram-svg" width="100%" viewBox="0 0 1200 245" role="img" aria-label="Stage 04 Validation flow: 12 deterministic gates, 22 Clean Code rules with CRAP below 10, Daily Mantis New Door Alarm and Permanent Vaccine, stamping green pipeline or looping back to Stage 03 on failure">
+              <rect x="16" y="34" width="262" height="110" rx="14" fill="var(--color-paper)" stroke="var(--color-rule)" stroke-width="1.5"/>
+              <text x="147" y="74" text-anchor="middle" font-size="18" font-weight="500" class="svg-ink">12 Gates</text>
+              <text x="147" y="102" text-anchor="middle" font-size="14" class="svg-ink2">Types, architecture, tests</text>
+              <text x="147" y="124" text-anchor="middle" font-size="14" class="svg-muted">and dead code</text>
+
+              <line x1="278" y1="89" x2="326" y2="89" stroke="var(--color-accent)" stroke-width="2.5"/>
+              <polygon points="332,89 320,82 320,96" fill="var(--color-accent)"/>
+
+              <rect x="336" y="34" width="256" height="110" rx="14" fill="var(--color-paper)" stroke="var(--color-rule)" stroke-width="1.5"/>
+              <text x="464" y="74" text-anchor="middle" font-size="18" font-weight="500" class="svg-ink">Clean Code 22/22</text>
+              <text x="464" y="102" text-anchor="middle" font-size="14" class="svg-ink2">Low complexity</text>
+              <text x="464" y="124" text-anchor="middle" font-size="14" class="svg-muted">CRAP below 10</text>
+
+              <line x1="592" y1="89" x2="640" y2="89" stroke="var(--color-accent)" stroke-width="2.5"/>
+              <polygon points="646,89 634,82 634,96" fill="var(--color-accent)"/>
+
+              <rect x="650" y="26" width="298" height="126" rx="14" fill="var(--color-paper-3)" stroke="var(--color-accent)" stroke-width="2"/>
+              <text x="799" y="66" text-anchor="middle" font-size="18" font-weight="500" class="svg-ink">Daily Mantis</text>
+              <text x="799" y="94" text-anchor="middle" font-size="14" class="svg-ink2">New Door Alarm +</text>
+              <text x="799" y="118" text-anchor="middle" font-size="14" class="svg-muted">Permanent Vaccine Protocol</text>
+
+              <line x1="948" y1="89" x2="996" y2="89" stroke="var(--color-accent)" stroke-width="2.5"/>
+              <polygon points="1002,89 990,82 990,96" fill="var(--color-accent)"/>
+
+              <rect x="1006" y="34" width="178" height="110" rx="14" fill="var(--color-accent)"/>
+              <text x="1095" y="82" text-anchor="middle" font-size="18" font-weight="500" class="svg-accent-ink">Pipeline green</text>
+              <text x="1095" y="108" text-anchor="middle" font-size="14" class="svg-accent-ink">Writes stamp</text>
+
+              <path d="M 799 152 L 799 198 L 147 198 L 147 152" fill="none" stroke="var(--heat-3)" stroke-width="2" stroke-dasharray="6 4"/>
+              <polygon points="147,144 141,156 153,156" fill="var(--heat-3)"/>
+              <text x="473" y="226" text-anchor="middle" font-size="14.5" class="svg-ink2">Any gate failure blocks progression and returns to Stage 03 (Build / Fix)</text>
+            </svg>
+          </div>
+
+          <div class="tech-strip">
+            <span class="tech-strip__label">Technical layer</span>
+            <span class="tech-tag">audit-verify.{mjs,py}</span>
+            <span class="tech-tag">ast-grep</span>
+            <span class="tech-tag">knip</span>
+            <span class="tech-tag">aegis-surface-hash</span>
+            <span class="tech-tag">Threat-to-Vaccine (TM-*)</span>
+          </div>
+        </section>
+
+        <!-- SLIDE 08: STAGE 05 — COLD AUDIT -->
+        <section class="slide" role="tabpanel" id="slide-08" aria-labelledby="tab-08" data-title="Stage 05: Cold Audit" hidden>
+          <div class="macro-rail" aria-label="Macro cycle: Stage 05 active">
+            <button class="macro-pill" type="button" data-goto="3"><span class="macro-pill__num">01</span><span>Ideation</span></button>
+            <button class="macro-pill" type="button" data-goto="4"><span class="macro-pill__num">02</span><span>Planning</span></button>
+            <button class="macro-pill" type="button" data-goto="5"><span class="macro-pill__num">03</span><span>Build</span></button>
+            <button class="macro-pill" type="button" data-goto="6"><span class="macro-pill__num">04</span><span>Validation</span></button>
+            <button class="macro-pill macro-pill--active" type="button" data-goto="7"><span class="macro-pill__num">05</span><span>Cold Audit</span></button>
+            <button class="macro-pill" type="button" data-goto="8"><span class="macro-pill__num">06</span><span>Commit</span></button>
+          </div>
+
+          <div class="slide-header">
+            <h2 class="slide-title">Zero-Context Cold Audit</h2>
+            <p class="slide-lead">The author never approves their own code. A second auditor with zero chat history checks only raw facts before issuing the approval stamp.</p>
+          </div>
+
+          <div class="diagram-well">
+            <svg class="diagram-svg" width="100%" viewBox="0 0 1200 245" role="img" aria-label="Stage 05 Cold Audit flow: Automated dossier bundles BDD, diff, threats and vaccines; 2nd Cold Auditor reviews 4 axes with zero history; Verdict either loops back for TDD fix or issues approval stamp">
+              <rect x="16" y="34" width="290" height="110" rx="14" fill="var(--color-paper)" stroke="var(--color-rule)" stroke-width="1.5"/>
+              <text x="161" y="74" text-anchor="middle" font-size="18" font-weight="500" class="svg-ink">Automated dossier</text>
+              <text x="161" y="102" text-anchor="middle" font-size="14" class="svg-ink2">BDD spec + full diff +</text>
+              <text x="161" y="124" text-anchor="middle" font-size="14" class="svg-muted">TM-* threats and vaccines</text>
+
+              <line x1="306" y1="89" x2="366" y2="89" stroke="var(--color-accent)" stroke-width="2.5"/>
+              <polygon points="372,89 360,82 360,96" fill="var(--color-accent)"/>
+
+              <rect x="376" y="34" width="320" height="110" rx="14" fill="var(--color-paper)" stroke="var(--color-rule)" stroke-width="1.5"/>
+              <text x="536" y="68" text-anchor="middle" font-size="19" font-weight="500" class="svg-ink">2nd Cold Auditor</text>
+              <text x="536" y="96" text-anchor="middle" font-size="15" class="svg-ink2">Zero chat memory</text>
+              <text x="536" y="122" text-anchor="middle" font-size="14" class="svg-muted">Audits 4 objective axes</text>
+
+              <line x1="696" y1="89" x2="756" y2="89" stroke="var(--color-accent)" stroke-width="2.5"/>
+              <polygon points="762,89 750,82 750,96" fill="var(--color-accent)"/>
+
+              <rect x="766" y="26" width="188" height="126" rx="14" fill="var(--color-paper-3)" stroke="var(--color-accent)" stroke-width="2"/>
+              <text x="860" y="76" text-anchor="middle" font-size="18" font-weight="500" class="svg-ink">Verdict</text>
+              <text x="860" y="104" text-anchor="middle" font-size="14" class="svg-ink2">Approved or</text>
+              <text x="860" y="126" text-anchor="middle" font-size="14" class="svg-muted">Rejected</text>
+
+              <line x1="954" y1="89" x2="1004" y2="89" stroke="var(--color-accent)" stroke-width="2.5"/>
+              <polygon points="1010,89 998,82 998,96" fill="var(--color-accent)"/>
+
+              <rect x="1014" y="34" width="170" height="110" rx="14" fill="var(--color-accent)"/>
+              <text x="1099" y="82" text-anchor="middle" font-size="18" font-weight="500" class="svg-accent-ink">Approval</text>
+              <text x="1099" y="108" text-anchor="middle" font-size="14" class="svg-accent-ink">stamp</text>
+
+              <path d="M 860 152 L 860 198 L 161 198 L 161 152" fill="none" stroke="var(--heat-3)" stroke-width="2" stroke-dasharray="6 4"/>
+              <polygon points="161,144 155,156 167,156" fill="var(--heat-3)"/>
+              <text x="510" y="226" text-anchor="middle" font-size="14.5" class="svg-ink2">If rejected: fixes via TDD and resubmits until clean approval</text>
+            </svg>
+          </div>
+
+          <div class="tech-strip">
+            <span class="tech-strip__label">Technical layer</span>
+            <span class="tech-tag">2nd Goldfish Gate</span>
+            <span class="tech-tag">review.mjs</span>
+            <span class="tech-tag">4 Non-Negotiable Axes</span>
+            <span class="tech-tag">.git/aegis-gate-stamp.json</span>
+          </div>
+        </section>
+
+        <!-- SLIDE 09: STAGE 06 — COMMIT CYCLE -->
+        <section class="slide" role="tabpanel" id="slide-09" aria-labelledby="tab-09" data-title="Stage 06: Commit Cycle" hidden>
+          <div class="macro-rail" aria-label="Macro cycle: Stage 06 active">
+            <button class="macro-pill" type="button" data-goto="3"><span class="macro-pill__num">01</span><span>Ideation</span></button>
+            <button class="macro-pill" type="button" data-goto="4"><span class="macro-pill__num">02</span><span>Planning</span></button>
+            <button class="macro-pill" type="button" data-goto="5"><span class="macro-pill__num">03</span><span>Build</span></button>
+            <button class="macro-pill" type="button" data-goto="6"><span class="macro-pill__num">04</span><span>Validation</span></button>
+            <button class="macro-pill" type="button" data-goto="7"><span class="macro-pill__num">05</span><span>Cold Audit</span></button>
+            <button class="macro-pill macro-pill--active" type="button" data-goto="8"><span class="macro-pill__num">06</span><span>Commit</span></button>
+          </div>
+
+          <div class="slide-header">
+            <h2 class="slide-title">The Commit Cycle</h2>
+            <p class="slide-lead">AI never commits on its own. After your explicit order, the hook verifies cryptographic stamps, stages only planned files, and releases the lock.</p>
+          </div>
+
+          <div class="diagram-well">
+            <svg class="diagram-svg" width="100%" viewBox="0 0 1200 220" role="img" aria-label="Stage 06 Commit Cycle: Explicit human order, Physical hook verifies pipeline and audit stamp hashes, Surgical staging of planned files only, and Commit plus lock release">
+              <rect x="16" y="42" width="224" height="106" rx="14" fill="var(--color-paper)" stroke="var(--color-rule)" stroke-width="1.5"/>
+              <text x="128" y="84" text-anchor="middle" font-size="18" font-weight="500" class="svg-ink">Human order</text>
+              <text x="128" y="112" text-anchor="middle" font-size="14" class="svg-muted">Zero proactive commits</text>
+
+              <line x1="240" y1="95" x2="292" y2="95" stroke="var(--color-accent)" stroke-width="2.5"/>
+              <polygon points="298,95 286,88 286,102" fill="var(--color-accent)"/>
+
+              <rect x="302" y="42" width="286" height="106" rx="14" fill="var(--color-paper)" stroke="var(--color-rule)" stroke-width="1.5"/>
+              <text x="445" y="78" text-anchor="middle" font-size="18" font-weight="500" class="svg-ink">Physical guard (Hook)</text>
+              <text x="445" y="104" text-anchor="middle" font-size="14" class="svg-ink2">Checks pipeline + stamp +</text>
+              <text x="445" y="128" text-anchor="middle" font-size="14" class="svg-muted">exact staged blob hashes</text>
+
+              <line x1="588" y1="95" x2="640" y2="95" stroke="var(--color-accent)" stroke-width="2.5"/>
+              <polygon points="646,95 634,88 634,102" fill="var(--color-accent)"/>
+
+              <rect x="650" y="42" width="244" height="106" rx="14" fill="var(--color-paper)" stroke="var(--color-rule)" stroke-width="1.5"/>
+              <text x="772" y="84" text-anchor="middle" font-size="18" font-weight="500" class="svg-ink">Surgical staging</text>
+              <text x="772" y="112" text-anchor="middle" font-size="14" class="svg-muted">Planned files only</text>
+
+              <line x1="894" y1="95" x2="946" y2="95" stroke="var(--color-accent)" stroke-width="2.5"/>
+              <polygon points="952,95 940,88 940,102" fill="var(--color-accent)"/>
+
+              <rect x="956" y="42" width="228" height="106" rx="14" fill="var(--color-accent)"/>
+              <text x="1070" y="84" text-anchor="middle" font-size="18" font-weight="500" class="svg-accent-ink">Commit &amp; Release</text>
+              <text x="1070" y="112" text-anchor="middle" font-size="14" class="svg-accent-ink">Releases lock for team</text>
+
+              <text x="600" y="198" text-anchor="middle" font-size="15" class="svg-muted">Missing stamps or post-audit file edits trigger an immediate physical block</text>
+            </svg>
+          </div>
+
+          <div class="tech-strip">
+            <span class="tech-strip__label">Technical layer</span>
+            <span class="tech-tag">Rule 1.1</span>
+            <span class="tech-tag">aegis-hook-guard.{mjs,py}</span>
+            <span class="tech-tag">git diff --cached</span>
+            <span class="tech-tag">plan-collision release</span>
+          </div>
+        </section>
+
+        <!-- SLIDE 10: UNDER THE HOOD (7 BLOCKS) -->
+        <section class="slide" role="tabpanel" id="slide-10" aria-labelledby="tab-10" data-title="Under the hood: 7 blocks" hidden>
+          <div class="slide-header">
+            <h2 class="slide-title">Seven blocks inside your repository</h2>
+            <p class="slide-lead">No external server and no black box: just versioned files and local scripts that enforce each other.</p>
+          </div>
+
+          <div class="diagram-well">
+            <svg class="diagram-svg" width="100%" viewBox="0 0 1560 404" role="img" aria-label="7-block repository architecture: Constitution at top connects Living Docs, Aegis Core Skills (4), and Ecosystem Skills (56), which drive Deterministic Engines, writing proofs to State and Stamps, verified by Execution Guards guided by Constitution locks">
+              <rect x="570" y="12" width="420" height="84" rx="14" fill="var(--color-paper)" stroke="var(--color-rule)" stroke-width="1.5"/>
+              <text x="780" y="48" text-anchor="middle" font-size="21" font-weight="500" class="svg-ink">1. Constitution</text>
+              <text x="780" y="74" text-anchor="middle" font-size="15" class="svg-muted">AGENTS.md (&lt; 22 KB) + .agents/rules/</text>
+
+              <line x1="780" y1="96" x2="780" y2="146" stroke="var(--color-accent)" stroke-width="2.5"/>
+              <polygon points="780,152 773,140 787,140" fill="var(--color-accent)"/>
+              <text x="794" y="130" font-size="14" font-weight="500" class="svg-ink2">triggers</text>
+
+              <path d="M 650 96 L 650 116 L 260 116 L 260 146" fill="none" stroke="var(--color-accent)" stroke-width="2.5"/>
+              <polygon points="260,152 253,140 267,140" fill="var(--color-accent)"/>
+              <text x="455" y="110" text-anchor="middle" font-size="14" font-weight="500" class="svg-ink2">reads &amp; updates</text>
+
+              <path d="M 910 96 L 910 116 L 1280 116 L 1280 146" fill="none" stroke="var(--color-accent)" stroke-width="2.5"/>
+              <polygon points="1280,152 1273,140 1287,140" fill="var(--color-accent)"/>
+              <text x="1095" y="110" text-anchor="middle" font-size="14" font-weight="500" class="svg-ink2">triggers on demand</text>
+
+              <rect x="60" y="154" width="400" height="88" rx="14" fill="var(--color-paper)" stroke="var(--color-rule)" stroke-width="1.5"/>
+              <text x="260" y="192" text-anchor="middle" font-size="20" font-weight="500" class="svg-ink">2. Living Docs</text>
+              <text x="260" y="220" text-anchor="middle" font-size="15" class="svg-muted">PRD, Architecture, Rules &amp; THREAT_MODEL</text>
+
+              <rect x="580" y="154" width="400" height="88" rx="14" fill="var(--color-paper)" stroke="var(--color-rule)" stroke-width="1.5"/>
+              <text x="780" y="192" text-anchor="middle" font-size="20" font-weight="500" class="svg-ink">3. Aegis Core Skills (4)</text>
+              <text x="780" y="220" text-anchor="middle" font-size="15" class="svg-muted">Goldfish, DAG, Clean Code 22/22, MCP</text>
+
+              <rect x="1080" y="154" width="400" height="88" rx="14" fill="var(--color-paper)" stroke="var(--color-rule)" stroke-width="1.5"/>
+              <text x="1280" y="192" text-anchor="middle" font-size="20" font-weight="500" class="svg-ink">4. Ecosystem Skills (56)</text>
+              <text x="1280" y="220" text-anchor="middle" font-size="15" class="svg-muted">Addy Osmani, Mantis, Archify, Hallmark</text>
+
+              <line x1="260" y1="242" x2="260" y2="294" stroke="var(--color-accent)" stroke-width="2.5"/>
+              <polygon points="260,300 253,288 267,288" fill="var(--color-accent)"/>
+              <path d="M 780 242 L 780 268 L 260 268" fill="none" stroke="var(--color-accent)" stroke-width="2"/>
+              <path d="M 1280 242 L 1280 268 L 780 268" fill="none" stroke="var(--color-accent)" stroke-width="2"/>
+              <text x="520" y="261" text-anchor="middle" font-size="14" font-weight="500" class="svg-ink2">drive and feed</text>
+
+              <rect x="60" y="302" width="400" height="88" rx="14" fill="var(--color-paper)" stroke="var(--color-rule)" stroke-width="1.5"/>
+              <text x="260" y="340" text-anchor="middle" font-size="20" font-weight="500" class="svg-ink">5. Deterministic Engines</text>
+              <text x="260" y="368" text-anchor="middle" font-size="15" class="svg-muted">blast-radius, plan-collision, audit-verify, review</text>
+
+              <line x1="460" y1="346" x2="572" y2="346" stroke="var(--color-accent)" stroke-width="2.5"/>
+              <polygon points="578,346 566,339 566,353" fill="var(--color-accent)"/>
+              <text x="520" y="336" text-anchor="middle" font-size="14" font-weight="500" class="svg-ink2">writes proofs</text>
+
+              <rect x="580" y="302" width="380" height="88" rx="14" fill="var(--color-paper)" stroke="var(--color-rule)" stroke-width="1.5"/>
+              <text x="770" y="340" text-anchor="middle" font-size="20" font-weight="500" class="svg-ink">6. State &amp; Stamps</text>
+              <text x="770" y="368" text-anchor="middle" font-size="15" class="svg-muted">active-plans.json + aegis-gate-stamp.json</text>
+
+              <line x1="960" y1="346" x2="1072" y2="346" stroke="var(--color-accent)" stroke-width="2.5"/>
+              <polygon points="1078,346 1066,339 1066,353" fill="var(--color-accent)"/>
+              <text x="1020" y="336" text-anchor="middle" font-size="14" font-weight="500" class="svg-ink2">verified by</text>
+
+              <rect x="1080" y="302" width="400" height="88" rx="14" fill="var(--color-accent)"/>
+              <text x="1280" y="340" text-anchor="middle" font-size="20" font-weight="500" class="svg-accent-ink">7. Execution Guards</text>
+              <text x="1280" y="368" text-anchor="middle" font-size="15" class="svg-accent-ink">hooks.json + aegis-hook-guard</text>
+
+              <path d="M 990 54 L 1510 54 L 1510 346 L 1488 346" fill="none" stroke="var(--heat-3)" stroke-width="2.5" stroke-dasharray="7 5"/>
+              <polygon points="1480,346 1492,339 1492,353" fill="var(--heat-3)"/>
+              <text x="1496" y="44" text-anchor="end" font-size="14" font-weight="500" class="svg-ink2">defines physical locks</text>
+            </svg>
+          </div>
+
+          <div class="tech-strip">
+            <span class="tech-strip__label">Technical layer</span>
+            <span class="tech-tag">4 sovereign skills</span>
+            <span class="tech-tag">56 upstream skills + offline fallback</span>
+            <span class="tech-tag">Zero external server</span>
+          </div>
+        </section>
+
+        <!-- SLIDE 11: UNIVERSAL PORTABILITY -->
+        <section class="slide" role="tabpanel" id="slide-11" aria-labelledby="tab-11" data-title="Universal portability" hidden>
+          <div class="slide-header">
+            <h2 class="slide-title">One standard, any AI tool</h2>
+            <p class="slide-lead">Built on open files and lightweight local scripts, Aegis governs the leading AI coding assistants and languages with zero vendor lock-in.</p>
+          </div>
+
+          <div class="diagram-well">
+            <svg class="diagram-svg" width="100%" viewBox="0 0 1200 250" role="img" aria-label="Universal portability diagram: Single constitution under 22 KB connects to 8+ AI assistants and Dual-Runtime Node and Python engines for TypeScript, Python, Go, PHP, Java, and Rust">
+              <rect x="16" y="64" width="310" height="122" rx="16" fill="var(--color-accent)"/>
+              <text x="171" y="114" text-anchor="middle" font-size="22" font-weight="500" class="svg-accent-ink">Single Constitution</text>
+              <text x="171" y="144" text-anchor="middle" font-size="15" class="svg-accent-ink">Hub &amp; Spoke (&lt; 22 KB)</text>
+
+              <line x1="326" y1="100" x2="416" y2="66" stroke="var(--color-accent)" stroke-width="2.5"/>
+              <line x1="326" y1="150" x2="416" y2="184" stroke="var(--color-accent)" stroke-width="2.5"/>
+
+              <rect x="424" y="16" width="760" height="100" rx="14" fill="var(--color-paper)" stroke="var(--color-rule)" stroke-width="1.5"/>
+              <text x="454" y="56" font-size="19" font-weight="500" class="svg-ink">8+ Supported AI Assistants</text>
+              <text x="454" y="88" font-size="15.5" class="svg-ink2">Antigravity, Claude Code, OpenAI Codex, AWS Kiro, Amazon Q, Cursor, Windsurf &amp; Copilot</text>
+
+              <rect x="424" y="134" width="760" height="100" rx="14" fill="var(--color-paper)" stroke="var(--color-rule)" stroke-width="1.5"/>
+              <text x="454" y="174" font-size="19" font-weight="500" class="svg-ink">Dual-Runtime Engine (Node.js or Python)</text>
+              <text x="454" y="206" font-size="15.5" class="svg-ink2">Auto-detection for TypeScript, Python, Go, PHP, Java &amp; Rust with offline fallback</text>
+            </svg>
+          </div>
+
+          <div class="tech-strip">
+            <span class="tech-strip__label">Technical layer</span>
+            <span class="tech-tag">Section 0 Universal</span>
+            <span class="tech-tag">Dual-Runtime Node/Python</span>
+            <span class="tech-tag">60 Skills in 11 Hubs</span>
+            <span class="tech-tag">init-harness --upgrade</span>
+          </div>
+        </section>
+
+        <!-- SLIDE 12: INSTALL -->
+        <section class="slide" role="tabpanel" id="slide-12" aria-labelledby="tab-12" data-title="Install in one command" hidden>
+          <div class="slide-header">
+            <h2 class="slide-title">Deterministic rails in one command</h2>
+            <p class="slide-lead">Install in greenfield or existing repos: the bootstrapper scaffolds your living docs (PRD, Architecture, Rules, and Threat Model) without overwriting existing files.</p>
+          </div>
+
+          <div class="cmd-well">
+            <div>
+              <code class="cmd-code" id="installCmd">node bin/init-harness.mjs --target ../my-project --agent all</code>
+              <p class="slide-caption">Python: <code>python bin/init-harness.py --target ../my-project --agent all</code></p>
+            </div>
+            <button class="btn btn--ghost" type="button" id="copyBtn">Copy command</button>
+          </div>
+
+          <div class="diagram-well">
+            <svg class="diagram-svg" width="100%" viewBox="0 0 1200 106" role="img" aria-label="6-stage cycle recap: Ideation, Planning, Build, Validation, Cold Audit, and Safe Commit">
+              <line x1="90" y1="42" x2="1110" y2="42" stroke="var(--color-accent)" stroke-width="2.5"/>
+              <circle cx="90" cy="42" r="18" fill="var(--color-accent)"/><text x="90" y="48" text-anchor="middle" font-size="14" font-weight="500" class="svg-accent-ink">01</text><text x="90" y="84" text-anchor="middle" font-size="15" class="svg-ink">Ideation</text>
+              <circle cx="294" cy="42" r="18" fill="var(--color-accent)"/><text x="294" y="48" text-anchor="middle" font-size="14" font-weight="500" class="svg-accent-ink">02</text><text x="294" y="84" text-anchor="middle" font-size="15" class="svg-ink">Planning</text>
+              <circle cx="498" cy="42" r="18" fill="var(--color-accent)"/><text x="498" y="48" text-anchor="middle" font-size="14" font-weight="500" class="svg-accent-ink">03</text><text x="498" y="84" text-anchor="middle" font-size="15" class="svg-ink">Build</text>
+              <circle cx="702" cy="42" r="18" fill="var(--color-accent)"/><text x="702" y="48" text-anchor="middle" font-size="14" font-weight="500" class="svg-accent-ink">04</text><text x="702" y="84" text-anchor="middle" font-size="15" class="svg-ink">Validation</text>
+              <circle cx="906" cy="42" r="18" fill="var(--color-accent)"/><text x="906" y="48" text-anchor="middle" font-size="14" font-weight="500" class="svg-accent-ink">05</text><text x="906" y="84" text-anchor="middle" font-size="15" class="svg-ink">Cold Audit</text>
+              <circle cx="1110" cy="42" r="18" fill="var(--color-accent)"/><text x="1110" y="48" text-anchor="middle" font-size="14" font-weight="500" class="svg-accent-ink">06</text><text x="1110" y="84" text-anchor="middle" font-size="15" class="svg-ink">Commit</text>
+            </svg>
+          </div>
+
+          <div class="hero-actions">
+            <button class="btn btn--primary btn--lg" type="button" data-goto="12">Try the live Hands-On</button>
+            <a class="btn btn--ghost btn--lg" href="https://github.com/walkinglabs/learn-harness-engineering" target="_blank" rel="noopener noreferrer">Study theoretical foundations</a>
+          </div>
+        </section>
+
+        <!-- SLIDE 13: HANDS-ON -->
+        <section class="slide" role="tabpanel" id="slide-13" aria-labelledby="tab-13" data-title="Hands-On: Watch all 6 stages live" hidden>
+          <div class="slide-header">
+            <h2 class="slide-title">Hands-On: watch all 6 stages live</h2>
+            <p class="slide-lead">Pick either prompt below to trigger alignment interviews, idea refinement, Mantis security, DAG slices, and both cold auditors.</p>
+          </div>
+
+          <div class="handson-grid">
+            <div class="prompt-card">
+              <div class="prompt-card__head">
+                <h3 class="prompt-card__title">Greenfield project (from scratch)</h3>
+                <button class="btn btn--ghost" type="button" data-copy-target="promptGreenfield">Copy prompt</button>
+              </div>
+              <p class="prompt-card__quote" id="promptGreenfield">I want to build from scratch a simple web service for our team to share internal links with an expiration time and optional password. Before picking a stack or writing code, help me explore the best design options.</p>
+              <p class="prompt-card__setup">Setup: mkdir link-vault &amp;&amp; cd link-vault &amp;&amp; git init &amp;&amp; npx github:raphaelbalbinot/aegis-harness --target . --agent all</p>
+            </div>
+
+            <div class="prompt-card">
+              <div class="prompt-card__head">
+                <h3 class="prompt-card__title">Existing project (brownfield)</h3>
+                <button class="btn btn--ghost" type="button" data-copy-target="promptBrownfield">Copy prompt</button>
+              </div>
+              <p class="prompt-card__quote" id="promptBrownfield">I want to add a new /api/webhooks/alerts route to receive external events and alert our team on critical failures. Before writing any code, help me explore the best design options.</p>
+              <p class="prompt-card__setup">Setup: npx github:raphaelbalbinot/aegis-harness --target . --agent all</p>
+            </div>
+          </div>
+
+          <div class="cmd-well">
+            <div>
+              <code class="cmd-code" id="promptCommit">Prompt 2 (Stage 06): Delivery approved. Make a surgical commit of the planned files only and release the lock.</code>
+            </div>
+            <button class="btn btn--ghost" type="button" data-copy-target="promptCommit">Copy Prompt 2</button>
+          </div>
+
+          <div class="diagram-well">
+            <svg class="diagram-svg" width="100%" viewBox="0 0 1200 84" role="img" aria-label="What to observe during the Hands-On: 01 interview and refine, 02 Mantis and 1st Goldfish, 03 DAG and Sandbox, 04 12 gates and vaccine, 05 2nd Goldfish, and 06 Commit plus lock release">
+              <line x1="90" y1="28" x2="1110" y2="28" stroke="var(--color-accent)" stroke-width="2"/>
+              <circle cx="90" cy="28" r="14" fill="var(--color-accent)"/><text x="90" y="33" text-anchor="middle" font-size="12" font-weight="500" class="svg-accent-ink">01</text><text x="90" y="66" text-anchor="middle" font-size="13.5" class="svg-ink">interview + refine</text>
+              <circle cx="294" cy="28" r="14" fill="var(--color-accent)"/><text x="294" y="33" text-anchor="middle" font-size="12" font-weight="500" class="svg-accent-ink">02</text><text x="294" y="66" text-anchor="middle" font-size="13.5" class="svg-ink">Mantis + 1st Goldfish</text>
+              <circle cx="498" cy="28" r="14" fill="var(--color-accent)"/><text x="498" y="33" text-anchor="middle" font-size="12" font-weight="500" class="svg-accent-ink">03</text><text x="498" y="66" text-anchor="middle" font-size="13.5" class="svg-ink">DAG + Sandbox</text>
+              <circle cx="702" cy="28" r="14" fill="var(--color-accent)"/><text x="702" y="33" text-anchor="middle" font-size="12" font-weight="500" class="svg-accent-ink">04</text><text x="702" y="66" text-anchor="middle" font-size="13.5" class="svg-ink">12 Gates + Vaccine</text>
+              <circle cx="906" cy="28" r="14" fill="var(--color-accent)"/><text x="906" y="33" text-anchor="middle" font-size="12" font-weight="500" class="svg-accent-ink">05</text><text x="906" y="66" text-anchor="middle" font-size="13.5" class="svg-ink">2nd Goldfish</text>
+              <circle cx="1110" cy="28" r="14" fill="var(--color-accent)"/><text x="1110" y="33" text-anchor="middle" font-size="12" font-weight="500" class="svg-accent-ink">06</text><text x="1110" y="66" text-anchor="middle" font-size="13.5" class="svg-ink">Commit + Release</text>
+            </svg>
+          </div>
+
+          <div class="hero-actions">
+            <button class="btn btn--primary btn--lg" type="button" data-goto="0">Restart presentation</button>
+          </div>
+        </section>
+
+      </div>
+    </main>
+
+    <footer class="deck-footer">
+      <div class="deck-container deck-footer__inner">
+        <div id="footerInfo">Slide 01 / 13: Opening</div>
+        <div class="progress-track" aria-hidden="true">
+          <div class="progress-fill" id="progressFill"></div>
+        </div>
+        <div>Navigate with arrow keys or the top bar</div>
+      </div>
+    </footer>
+  </div>
+
+  <script>
+    (function () {
+      const tabs = Array.from(document.querySelectorAll('.strip-btn'));
+      const slides = Array.from(document.querySelectorAll('.slide'));
+      const prevBtn = document.getElementById('prevBtn');
+      const nextBtn = document.getElementById('nextBtn');
+      const modeBtn = document.getElementById('modeBtn');
+      const copyBtn = document.getElementById('copyBtn');
+      const installCmd = document.getElementById('installCmd');
+      const counter = document.getElementById('slideCounter');
+      const footerInfo = document.getElementById('footerInfo');
+      const progressFill = document.getElementById('progressFill');
+      let current = 0;
+
+      function showSlide(index, focusTab) {
+        if (index < 0) index = slides.length - 1;
+        if (index >= slides.length) index = 0;
+        current = index;
+
+        tabs.forEach((tab, i) => {
+          const active = i === current;
+          tab.setAttribute('aria-selected', active ? 'true' : 'false');
+          tab.tabIndex = active ? 0 : -1;
+          if (active && focusTab) tab.focus();
+        });
+
+        slides.forEach((slide, i) => {
+          slide.hidden = i !== current;
+        });
+
+        const num = String(current + 1).padStart(2, '0');
+        const total = String(slides.length).padStart(2, '0');
+        const title = slides[current].getAttribute('data-title') ?? '';
+        counter.textContent = num + ' / ' + total;
+        footerInfo.textContent = 'Slide ' + num + ' / ' + total + ': ' + title;
+        progressFill.style.transform = 'scaleX(' + ((current + 1) / slides.length) + ')';
+
+        if (history.replaceState) {
+          history.replaceState(null, '', '#' + slides[current].id);
+        }
+      }
+
+      tabs.forEach((tab, idx) => {
+        tab.addEventListener('click', () => showSlide(idx, false));
+        tab.addEventListener('keydown', (e) => {
+          if (e.key === 'ArrowRight') {
+            e.preventDefault();
+            showSlide(idx + 1, true);
+          } else if (e.key === 'ArrowLeft') {
+            e.preventDefault();
+            showSlide(idx - 1, true);
+          }
+        });
+      });
+
+      document.querySelectorAll('[data-goto]').forEach((el) => {
+        el.addEventListener('click', () => {
+          const target = Number(el.getAttribute('data-goto') ?? 0);
+          showSlide(target, false);
+        });
+      });
+
+      prevBtn.addEventListener('click', () => showSlide(current - 1, false));
+      nextBtn.addEventListener('click', () => showSlide(current + 1, false));
+
+      window.addEventListener('keydown', (e) => {
+        if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.getAttribute('role') === 'tab')) {
+          return;
+        }
+        if (e.key === 'ArrowRight' || e.key === 'PageDown') {
+          e.preventDefault();
+          showSlide(current + 1, false);
+        } else if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
+          e.preventDefault();
+          showSlide(current - 1, false);
+        } else if (e.key === 'Home') {
+          e.preventDefault();
+          showSlide(0, false);
+        } else if (e.key === 'End') {
+          e.preventDefault();
+          showSlide(slides.length - 1, false);
+        }
+      });
+
+      modeBtn.addEventListener('click', () => {
+        const root = document.documentElement;
+        const next = root.getAttribute('data-mode') === 'bisque' ? 'ember' : 'bisque';
+        root.setAttribute('data-mode', next);
+        modeBtn.textContent = next === 'bisque' ? 'Dark mode' : 'Light mode';
+      });
+
+      if (copyBtn && installCmd) {
+        copyBtn.addEventListener('click', () => {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(installCmd.textContent ?? '').then(() => {
+              copyBtn.textContent = 'Copied';
+              setTimeout(() => { copyBtn.textContent = 'Copy command'; }, 1800);
+            });
+          }
+        });
+      }
+
+      document.querySelectorAll('[data-copy-target]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const targetId = btn.getAttribute('data-copy-target');
+          const el = targetId ? document.getElementById(targetId) : null;
+          if (!el || !navigator.clipboard || !navigator.clipboard.writeText) return;
+          const prevLabel = btn.textContent ?? 'Copy';
+          navigator.clipboard.writeText(el.textContent ?? '').then(() => {
+            btn.textContent = 'Copied';
+            setTimeout(() => { btn.textContent = prevLabel; }, 1800);
+          });
+        });
+      });
+
+      const hash = window.location.hash.replace('#', '');
+      const startIdx = slides.findIndex((s) => s.id === hash);
+      showSlide(startIdx >= 0 ? startIdx : 0, false);
+    })();
+  </script>
+</body>
+</html>
