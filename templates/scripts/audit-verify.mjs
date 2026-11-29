@@ -193,32 +193,55 @@ function runThreatOnlyCli(repoRoot, syncThreat) {
 
 const AUTOSYNC_SUBDIRS = ['backend', 'frontend', 'api', 'web', 'server', 'client', 'app', 'mobile'];
 const FLUTTER_MANIFEST_RE = /^\s*flutter\s*:/m;
+const SIMPLE_MANIFEST_GATES = [
+  ['Package.swift', 'Swift Test', 'swift test'],
+  ['go.mod', 'Go Test', 'go test ./...'],
+  ['Cargo.toml', 'Cargo Test', 'cargo test'],
+  ['pom.xml', 'Java Test', 'mvn test'],
+];
 
-function detectManifestGatesInDir(dirPath, relPrefix = '') {
-  const has = (name) => fs.existsSync(path.join(dirPath, name));
-  const suffix = relPrefix ? ` (${relPrefix})` : '';
+function detectJsAndPyGates(dirPath, relPrefix, suffix) {
   const gates = [];
-  if (has('package.json')) {
+  const pkgPath = path.join(dirPath, 'package.json');
+  if (fs.existsSync(pkgPath)) {
     try {
-      const pkg = JSON.parse(fs.readFileSync(path.join(dirPath, 'package.json'), 'utf8'));
+      const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
       if (pkg.scripts?.test) {
-        gates.push({ name: `Automated Test Suite${suffix}`, command: relPrefix ? `npm --prefix ${relPrefix} test` : 'npm test' });
+        const cmd = relPrefix ? `npm --prefix ${relPrefix} test` : 'npm test';
+        gates.push({ name: `Automated Test Suite${suffix}`, command: cmd });
       }
     } catch { /* ignore invalid json */ }
   }
-  if (has('pyproject.toml') || has('requirements.txt')) {
-    gates.push({ name: `Pytest Suite${suffix}`, command: relPrefix ? `pytest ${relPrefix}` : 'pytest' });
+  if (fs.existsSync(path.join(dirPath, 'pyproject.toml')) || fs.existsSync(path.join(dirPath, 'requirements.txt'))) {
+    const pyCmd = relPrefix ? `pytest ${relPrefix}` : 'pytest';
+    gates.push({ name: `Pytest Suite${suffix}`, command: pyCmd });
   }
-  if (has('pubspec.yaml')) {
-    const cleanYaml = fs.readFileSync(path.join(dirPath, 'pubspec.yaml'), 'utf8').replace(/#.*$/gm, '');
+  return gates;
+}
+
+function detectDartAndJvmGates(dirPath, suffix) {
+  const gates = [];
+  const pubspecPath = path.join(dirPath, 'pubspec.yaml');
+  if (fs.existsSync(pubspecPath)) {
+    const cleanYaml = fs.readFileSync(pubspecPath, 'utf8').replace(/#.*$/gm, '');
     const isFlutter = FLUTTER_MANIFEST_RE.test(cleanYaml);
-    gates.push({ name: `${isFlutter ? 'Flutter' : 'Dart'} Test${suffix}`, command: isFlutter ? 'flutter test' : 'dart test' });
+    const label = isFlutter ? 'Flutter Test' : 'Dart Test';
+    const cmd = isFlutter ? 'flutter test' : 'dart test';
+    gates.push({ name: `${label}${suffix}`, command: cmd });
   }
-  if (has('Package.swift')) gates.push({ name: `Swift Test${suffix}`, command: 'swift test' });
-  if (has('go.mod')) gates.push({ name: `Go Test${suffix}`, command: 'go test ./...' });
-  if (has('Cargo.toml')) gates.push({ name: `Cargo Test${suffix}`, command: 'cargo test' });
-  if (has('pom.xml')) gates.push({ name: `Java Test${suffix}`, command: 'mvn test' });
-  else if (has('build.gradle.kts') || has('build.gradle')) gates.push({ name: `Gradle Test${suffix}`, command: 'gradle test' });
+  const hasGradle = fs.existsSync(path.join(dirPath, 'build.gradle.kts')) || fs.existsSync(path.join(dirPath, 'build.gradle'));
+  if (!fs.existsSync(path.join(dirPath, 'pom.xml')) && hasGradle) {
+    gates.push({ name: `Gradle Test${suffix}`, command: 'gradle test' });
+  }
+  return gates;
+}
+
+function detectManifestGatesInDir(dirPath, relPrefix = '') {
+  const suffix = relPrefix ? ` (${relPrefix})` : '';
+  const gates = [...detectJsAndPyGates(dirPath, relPrefix, suffix), ...detectDartAndJvmGates(dirPath, suffix)];
+  for (const [marker, label, command] of SIMPLE_MANIFEST_GATES) {
+    if (fs.existsSync(path.join(dirPath, marker))) gates.push({ name: `${label}${suffix}`, command });
+  }
   if (fs.existsSync(dirPath) && fs.readdirSync(dirPath).some((f) => f.endsWith('.csproj') || f.endsWith('.sln'))) {
     gates.push({ name: `Dotnet Test${suffix}`, command: 'dotnet test' });
   }

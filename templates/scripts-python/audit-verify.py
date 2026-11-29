@@ -145,36 +145,46 @@ def verify_threat_surface_and_vaccines(repo_root: Path, sync: bool = False) -> d
 
 AUTOSYNC_SUBDIRS = ("backend", "frontend", "api", "web", "server", "client", "app", "mobile")
 FLUTTER_MANIFEST_RE = re.compile(r"^\s*flutter\s*:", re.MULTILINE)
+SIMPLE_MANIFEST_GATES = (
+    ("Package.swift", "Swift Test", "swift test"),
+    ("go.mod", "Go Test", "go test ./..."),
+    ("Cargo.toml", "Cargo Test", "cargo test"),
+    ("pom.xml", "Java Test", "mvn test"),
+)
+
+
+def _detect_js_py_gates(dir_path: Path, rel_prefix: str, suffix: str) -> list[dict[str, str]]:
+    gates: list[dict[str, str]] = []
+    pkg_path = dir_path / "package.json"
+    if pkg_path.is_file():
+        pkg = json.loads(pkg_path.read_text(encoding="utf-8"))
+        if (pkg.get("scripts") or {}).get("test"):
+            cmd = f"npm --prefix {rel_prefix} test" if rel_prefix else "npm test"
+            gates.append({"name": f"Automated Test Suite{suffix}", "command": cmd})
+    if (dir_path / "pyproject.toml").is_file() or (dir_path / "requirements.txt").is_file():
+        gates.append({"name": f"Pytest Suite{suffix}", "command": f"pytest {rel_prefix}" if rel_prefix else "pytest"})
+    return gates
+
+
+def _detect_dart_jvm_gates(dir_path: Path, suffix: str) -> list[dict[str, str]]:
+    gates: list[dict[str, str]] = []
+    pubspec = dir_path / "pubspec.yaml"
+    if pubspec.is_file():
+        clean = re.sub(r"#.*$", "", pubspec.read_text(encoding="utf-8", errors="ignore"), flags=re.MULTILINE)
+        is_flutter = bool(FLUTTER_MANIFEST_RE.search(clean))
+        gates.append({"name": f"{'Flutter' if is_flutter else 'Dart'} Test{suffix}", "command": "flutter test" if is_flutter else "dart test"})
+    has_gradle = (dir_path / "build.gradle.kts").is_file() or (dir_path / "build.gradle").is_file()
+    if not (dir_path / "pom.xml").is_file() and has_gradle:
+        gates.append({"name": f"Gradle Test{suffix}", "command": "gradle test"})
+    return gates
 
 
 def _detect_manifest_gates(dir_path: Path, rel_prefix: str = "") -> list[dict[str, str]]:
     suffix = f" ({rel_prefix})" if rel_prefix else ""
-    gates: list[dict[str, str]] = []
-    pkg_path = dir_path / "package.json"
-    if pkg_path.is_file():
-        try:
-            pkg = json.loads(pkg_path.read_text(encoding="utf-8"))
-            if (pkg.get("scripts") or {}).get("test"):
-                cmd = f"npm --prefix {rel_prefix} test" if rel_prefix else "npm test"
-                gates.append({"name": f"Automated Test Suite{suffix}", "command": cmd})
-        except Exception:
-            pass
-    if (dir_path / "pyproject.toml").is_file() or (dir_path / "requirements.txt").is_file():
-        gates.append({"name": f"Pytest Suite{suffix}", "command": f"pytest {rel_prefix}" if rel_prefix else "pytest"})
-    if (dir_path / "pubspec.yaml").is_file():
-        clean = re.sub(r"#.*$", "", (dir_path / "pubspec.yaml").read_text(encoding="utf-8", errors="ignore"), flags=re.MULTILINE)
-        is_flutter = bool(FLUTTER_MANIFEST_RE.search(clean))
-        gates.append({"name": f"{'Flutter' if is_flutter else 'Dart'} Test{suffix}", "command": "flutter test" if is_flutter else "dart test"})
-    if (dir_path / "Package.swift").is_file():
-        gates.append({"name": f"Swift Test{suffix}", "command": "swift test"})
-    if (dir_path / "go.mod").is_file():
-        gates.append({"name": f"Go Test{suffix}", "command": "go test ./..."})
-    if (dir_path / "Cargo.toml").is_file():
-        gates.append({"name": f"Cargo Test{suffix}", "command": "cargo test"})
-    if (dir_path / "pom.xml").is_file():
-        gates.append({"name": f"Java Test{suffix}", "command": "mvn test"})
-    elif (dir_path / "build.gradle.kts").is_file() or (dir_path / "build.gradle").is_file():
-        gates.append({"name": f"Gradle Test{suffix}", "command": "gradle test"})
+    gates = [*_detect_js_py_gates(dir_path, rel_prefix, suffix), *_detect_dart_jvm_gates(dir_path, suffix)]
+    for marker, label, cmd in SIMPLE_MANIFEST_GATES:
+        if (dir_path / marker).is_file():
+            gates.append({"name": f"{label}{suffix}", "command": cmd})
     if dir_path.is_dir() and any(f.suffix in (".csproj", ".sln") for f in dir_path.iterdir() if f.is_file()):
         gates.append({"name": f"Dotnet Test{suffix}", "command": "dotnet test"})
     return gates
