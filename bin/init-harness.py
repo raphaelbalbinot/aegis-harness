@@ -609,7 +609,7 @@ def main(argv: list[str] | None = None) -> int:
     install_docs_and_configs(target_dir, stack, bool(opts["force"]), str(opts["runtime"]))
     install_bridges_and_constitution(target_dir, stack, opts, host)
     install_git_pre_commit_hook(target_dir, force_motor)
-    cli_print(f"🎉 [Aegis Harness v2.1 Python | host={host} | stack={stack['language']}] {'Upgrade do motor' if opts.get('upgrade') else 'Instalação'} concluído em {target_dir}!")
+    cli_print(f"🎉 [Aegis Harness v2.1 Python | host={host} | stack={stack['language']}] {'Upgrade do motor concluído' if opts.get('upgrade') else 'Instalação concluída'} em {target_dir}!")
     return 0
 
 

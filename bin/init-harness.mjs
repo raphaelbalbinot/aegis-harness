@@ -11,6 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { setupRecommendedMcps } from './mcp-setup.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -74,6 +75,16 @@ function cliPrint(message) {
   process.stdout.write(`${message}\n`);
 }
 
+const CLI_BOOL_FLAGS = {
+  '--offline': 'offline',
+  '--force': 'force',
+  '--upgrade': 'upgrade',
+  '--update-cache': 'updateCache',
+  '--skip-global-duplicates': 'skipGlobalDuplicates',
+  '--all-skills': 'allSkills',
+  '--setup-mcp': 'setupMcp',
+};
+
 function parseCliOptions(argv) {
   const opts = {
     target: process.cwd(),
@@ -85,18 +96,16 @@ function parseCliOptions(argv) {
     updateCache: false,
     skipGlobalDuplicates: false,
     allSkills: false,
+    setupMcp: false,
+    mcpGlobalPath: '',
   };
   for (let i = 2; i < argv.length; i++) {
     const arg = argv[i];
-    if (arg === '--target' && argv[i + 1]) opts.target = path.resolve(argv[++i]);
+    if (CLI_BOOL_FLAGS[arg]) opts[CLI_BOOL_FLAGS[arg]] = true;
+    else if (arg === '--target' && argv[i + 1]) opts.target = path.resolve(argv[++i]);
     else if (arg === '--agent' && argv[i + 1]) opts.agent = String(argv[++i]).toLowerCase();
     else if (arg === '--runtime' && argv[i + 1]) opts.runtime = String(argv[++i]).toLowerCase();
-    else if (arg === '--offline') opts.offline = true;
-    else if (arg === '--force') opts.force = true;
-    else if (arg === '--upgrade') opts.upgrade = true;
-    else if (arg === '--update-cache') opts.updateCache = true;
-    else if (arg === '--skip-global-duplicates') opts.skipGlobalDuplicates = true;
-    else if (arg === '--all-skills') opts.allSkills = true;
+    else if (arg === '--mcp-global-path' && argv[i + 1]) opts.mcpGlobalPath = path.resolve(argv[++i]);
   }
   return opts;
 }
@@ -693,7 +702,8 @@ function runBootstrapCli() {
   writeHarnessAndConstitution(opts.target, stack, { force: opts.force, upgrade: opts.upgrade, agentHost });
   installHostBridges({ opts, stack, agentHost, forceMotor });
   installGitPreCommitHook(opts.target, { force: forceMotor });
-  cliPrint(`🎉 [Aegis Harness v2.1 | host=${agentHost} | stack=${stack.language}] ${opts.upgrade ? 'Upgrade do motor' : 'Instalação'} concluído em ${opts.target}!`);
+  setupRecommendedMcps({ harnessRoot: HARNESS_ROOT, targetDir: opts.target, agentHost, setupMcp: opts.setupMcp, mcpGlobalPath: opts.mcpGlobalPath, print: cliPrint });
+  cliPrint(`🎉 [Aegis Harness v2.1 | host=${agentHost} | stack=${stack.language}] ${opts.upgrade ? 'Upgrade do motor concluído' : 'Instalação concluída'} em ${opts.target}!`);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(__filename)) {

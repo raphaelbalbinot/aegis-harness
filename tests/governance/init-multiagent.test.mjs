@@ -148,22 +148,22 @@ describe('Aegis Harness v2.0 — Multi-Agent & Multi-OS Bootstrapper (Fatia 4)',
       { file: 'App.csproj', content: '<Project Sdk="Microsoft.NET.Sdk"></Project>\n', lang: 'csharp', cmd: 'dotnet test' },
     ];
     for (const c of cases) {
-      const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-stack-'));
+      const stackDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-stack-'));
       try {
-        fs.writeFileSync(path.join(tmp, c.file), c.content, 'utf8');
-        const nodeStack = detectProjectStack(tmp);
+        fs.writeFileSync(path.join(stackDir, c.file), c.content, 'utf8');
+        const nodeStack = detectProjectStack(stackDir);
         assert.equal(nodeStack.language, c.lang, `Node detect ${c.file}`);
         assert.ok(nodeStack.gates.some((g) => g.command === c.cmd), `Node gate ${c.cmd}`);
         const pyOut = execFileSync(
           'python',
-          ['-c', 'import json, sys; from pathlib import Path; sys.path.insert(0, "bin"); import importlib; m = importlib.import_module("init-harness"); print(json.dumps(m.detect_project_stack(Path(sys.argv[1]))))', tmp],
+          ['-c', 'import json, sys; from pathlib import Path; sys.path.insert(0, "bin"); import importlib; m = importlib.import_module("init-harness"); print(json.dumps(m.detect_project_stack(Path(sys.argv[1]))))', stackDir],
           { cwd: REPO_ROOT, encoding: 'utf8' }
         );
         const pyStack = JSON.parse(pyOut);
         assert.equal(pyStack.language, c.lang, `Python detect ${c.file}`);
         assert.ok(pyStack.gates.some((g) => g.command === c.cmd), `Python gate ${c.cmd}`);
       } finally {
-        fs.rmSync(tmp, { recursive: true, force: true });
+        fs.rmSync(stackDir, { recursive: true, force: true });
       }
     }
 
@@ -180,6 +180,38 @@ describe('Aegis Harness v2.0 — Multi-Agent & Multi-OS Bootstrapper (Fatia 4)',
       assert.equal(updated.gates.length, 2, 'Auto-sync deve preservar gates existentes e apenas adicionar novos');
     } finally {
       fs.rmSync(monoDir, { recursive: true, force: true });
+    }
+  });
+
+  it('Deve fazer setup transparente e não-destrutivo de MCPs (zero-key only, sem duplicar global, --setup-mcp isolado)', async () => {
+    const { mergeMcpConfig, setupRecommendedMcps } = await import('../../bin/mcp-setup.mjs');
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-mcp-test-'));
+    try {
+      const fakeGlobal = path.join(tmpDir, 'global', 'mcp_config.json');
+      const projDir = path.join(tmpDir, 'proj');
+      fs.mkdirSync(projDir, { recursive: true });
+
+      const pureRes = mergeMcpConfig({ mcpServers: { custom: { command: 'x' } } }, { mcpServers: { 'sequential-thinking': { command: 'npx' }, 'brave-search': { command: 'npx' } } });
+      assert.ok(pureRes.merged.mcpServers.custom, 'Preserva MCP customizado');
+      assert.ok(pureRes.merged.mcpServers['sequential-thinking'], 'Adiciona MCP zero-key');
+      assert.equal(pureRes.merged.mcpServers['brave-search'], undefined, 'Nunca auto-ativa brave-search');
+
+      setupRecommendedMcps({ harnessRoot: REPO_ROOT, targetDir: projDir, agentHost: 'all', setupMcp: false, mcpGlobalPath: fakeGlobal });
+      assert.equal(fs.existsSync(fakeGlobal), false, 'Sem --setup-mcp não cria config global');
+      const claudeMcp = JSON.parse(fs.readFileSync(path.join(projDir, '.mcp.json'), 'utf8'));
+      assert.ok(claudeMcp.mcpServers['sequential-thinking']);
+      assert.ok(claudeMcp.mcpServers['chrome-devtools-mcp']);
+      assert.equal(claudeMcp.mcpServers['brave-search'], undefined);
+
+      fs.mkdirSync(path.dirname(fakeGlobal), { recursive: true });
+      fs.writeFileSync(fakeGlobal, JSON.stringify({ mcpServers: { 'my-custom-mcp': { command: 'echo' } } }), 'utf8');
+      setupRecommendedMcps({ harnessRoot: REPO_ROOT, targetDir: projDir, agentHost: 'antigravity', setupMcp: true, mcpGlobalPath: fakeGlobal });
+      const updatedGlobal = JSON.parse(fs.readFileSync(fakeGlobal, 'utf8'));
+      assert.ok(updatedGlobal.mcpServers['my-custom-mcp'], 'Preserva MCP customizado no global');
+      assert.ok(updatedGlobal.mcpServers['sequential-thinking']);
+      assert.ok(updatedGlobal.mcpServers['chrome-devtools-mcp']);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
 });
