@@ -11,6 +11,9 @@
   },
   "scripts": {
     "test": "node --test tests/governance/*.test.mjs",
-    "simulate": "node scripts/simulate-efficacy.mjs"
+    "simulate": "node scripts/simulate-efficacy.mjs",
+    "audit:clean-code": "node skills/sovereign/clean-code-audit/scripts/scan-clean-code.mjs --changed --enforce-zero-rules",
+    "audit:verify": "node templates/scripts/audit-verify.mjs",
+    "precommit": "node templates/scripts/audit-verify.mjs"
   }
 }

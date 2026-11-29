@@ -1,0 +1,14 @@
+{
+  "language": "javascript",
+  "autoSyncStacks": false,
+  "gates": [
+    {
+      "name": "Clean Code 22 Rules Scan",
+      "command": "node skills/sovereign/clean-code-audit/scripts/scan-clean-code.mjs --changed --enforce-zero-rules"
+    },
+    {
+      "name": "Governance Test Suite",
+      "command": "npm test"
+    }
+  ]
+}

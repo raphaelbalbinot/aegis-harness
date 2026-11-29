@@ -9,6 +9,7 @@
 [![Multi-Agent](https://img.shields.io/badge/Agents-8%2B%20IDEs%20%26%20CLIs-orange)](#works-with-your-ai-agent)
 [![Skills](https://img.shields.io/badge/Agent%20Skills-60%20in%2011%20Hubs-blue)](#under-the-hood-7-blocks-in-your-repo)
 [![Tests](https://img.shields.io/badge/Governance%20Tests-45%20passing-brightgreen)](#verify-it-yourself-zero-api-cost)
+[![Dogfooding](https://img.shields.io/badge/Dogfooding-Self--governed%20by%20Aegis-success)](#verify-it-yourself-zero-api-cost)
 
 [Quick Start](#-quick-start-30-seconds) · [How It Works](#-how-it-works-the-6-stage-cycle) · [Under the Hood](#-under-the-hood-7-blocks-in-your-repo) · [Verify It Yourself](#-verify-it-yourself-zero-api-cost) · [Interactive Slides](#-interactive-presentation) · [🇧🇷 Português](README.pt-BR.md)
 

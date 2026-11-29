@@ -547,4 +547,23 @@ describe('aegis-hook-guard.mjs — Guardrail Determinístico Nativo (GF-01, GF-0
     assert.match(tplText, /idea-refine/);
     assert.match(skillText, /❓ Requer decisão humana/);
   });
+
+  it('Cenário 12: Dogfooding — harness.config.json, package.json e .git/hooks/pre-commit ativos na raiz', () => {
+    const cfgPath = path.join(REPO_ROOT, 'harness.config.json');
+    assert.ok(fs.existsSync(cfgPath), 'harness.config.json deve existir na raiz do aegis-harness');
+    const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+    assert.equal(cfg.autoSyncStacks, false, 'autoSyncStacks deve ser false na raiz do próprio harness');
+    assert.ok(Array.isArray(cfg.gates) && cfg.gates.length >= 2, 'Deve definir os gates de Clean Code e testes');
+    const allowedStarts = new Set(['node', 'npm', 'npx', 'python', 'pytest']);
+    for (const gate of cfg.gates) {
+      const bin = String(gate.command ?? '').trim().split(/\s+/)[0];
+      assert.ok(allowedStarts.has(bin), `Executável '${bin}' deve pertencer à allowlist`);
+    }
+    const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
+    assert.match(String(pkg.scripts?.precommit ?? ''), /audit-verify\.mjs/);
+    const hookPath = path.join(REPO_ROOT, '.git', 'hooks', 'pre-commit');
+    if (fs.existsSync(hookPath)) {
+      assert.match(fs.readFileSync(hookPath, 'utf8'), /aegis-hook-guard\.mjs --pre-commit/);
+    }
+  });
 });
