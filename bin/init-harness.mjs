@@ -224,6 +224,15 @@ const STATIC_STACK_PROFILES = [
   ['build.gradle', KOTLIN_GRADLE_RE, { language: 'kotlin', stackSummary: 'KOTLIN', gates: [{ name: 'Kotlin Test', command: 'gradle test' }] }],
 ];
 
+function matchStaticStackProfile(targetDir, hasFile) {
+  for (const [marker, contentRe, profile] of STATIC_STACK_PROFILES) {
+    if (!hasFile(String(marker))) continue;
+    if (contentRe && !contentRe.test(readFileNoComments(path.join(targetDir, String(marker))))) continue;
+    return /** @type {any} */ (profile);
+  }
+  return null;
+}
+
 function buildNonJsStackProfile(targetDir, hasFile) {
   if (hasFile('pyproject.toml') || hasFile('requirements.txt')) {
     return { language: 'python', stackSummary: 'PYTHON', gates: [{ name: 'Test Naming Governance', command: 'python scripts/check-test-naming-governance.py' }, { name: 'Pytest Suite', command: 'pytest' }] };
@@ -232,11 +241,8 @@ function buildNonJsStackProfile(targetDir, hasFile) {
     const phpVerify = hasFile('vendor/bin/phpunit') ? 'vendor/bin/phpunit' : 'composer validate --no-check-all';
     return { language: 'php', stackSummary: 'PHP', gates: [{ name: 'Composer Validate', command: 'composer validate --no-check-publish' }, { name: 'PHP Verification', command: phpVerify }] };
   }
-  for (const [marker, contentRe, profile] of STATIC_STACK_PROFILES) {
-    if (!hasFile(String(marker))) continue;
-    if (contentRe && !contentRe.test(readFileNoComments(path.join(targetDir, String(marker))))) continue;
-    return /** @type {any} */ (profile);
-  }
+  const staticMatch = matchStaticStackProfile(targetDir, hasFile);
+  if (staticMatch) return staticMatch;
   if (hasFile('pom.xml') || hasFile('build.gradle') || hasFile('build.gradle.kts')) {
     return { language: 'java', stackSummary: 'JAVA', gates: [{ name: 'Java Test', command: hasFile('pom.xml') ? 'mvn test' : 'gradle test' }] };
   }
@@ -381,7 +387,13 @@ function syncUpstreamSkills(upstream, targetSkillsDir, syncOpts) {
       copyDirRecursive(srcSkill, path.join(targetSkillsDir, skillName), upstream);
     }
   } finally {
-    if (tempCloneDir && fs.existsSync(tempCloneDir)) fs.rmSync(tempCloneDir, { recursive: true, force: true });
+    if (tempCloneDir && fs.existsSync(tempCloneDir)) {
+      try {
+        fs.rmSync(tempCloneDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 150 });
+      } catch (err) {
+        if (process.env.AEGIS_DEBUG === '1') cliPrint(`[WARN] Falha ao limpar temp ${tempCloneDir}: ${String(err)}`);
+      }
+    }
   }
 }
 

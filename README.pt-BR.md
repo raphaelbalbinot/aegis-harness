@@ -138,12 +138,12 @@ Graças à **Seção 0 (Roteamento Modular Universal)** em `AGENTS.md` e aos mot
 | Assistente / IDE | Flag de Instalação | Integração Constitucional e Guardrails |
 | :--- | :--- | :--- |
 | **Google Antigravity / Gemini CLI** | `--agent antigravity` | `AGENTS.md` + `.agents/rules/` + hook nativo `PreToolUse` (`.agents/hooks.json`) + `invoke_subagent`. |
+| **OpenCode (CLI / TUI)** | `--agent opencode` | `AGENTS.md` + plugin nativo `.opencode/plugins/aegis-hook-guard.mjs` (`tool.execute.before`) + subagentes. |
+| **GitHub Copilot, Windsurf, Amazon Q, Cline, Roo** | `--agent all` | `AGENTS.md` + trava universal `.git/hooks/pre-commit` (`aegis-hook-guard --pre-commit`). |
+| **AWS Kiro** | `--agent kiro` | `AGENTS.md` + `.kiro/steering/aegis.md` + scripts determinísticos Multi-OS. |
 | **Anthropic Claude Code** | `--agent claude` | `CLAUDE.md` (`@AGENTS.md`) + hook `PreToolUse` (`.claude/settings.json`) + `.claude/agents/`. |
 | **OpenAI Codex CLI & Web** | `--agent codex` | `AGENTS.md` + `codex exec --sandbox read-only` (Goldfish) + `--full-auto` (fatias DAG). |
-| **AWS Kiro** | `--agent kiro` | `AGENTS.md` + `.kiro/steering/aegis.md` + scripts determinísticos Multi-OS. |
 | **Cursor** | `--agent cursor` | `AGENTS.md` + `.cursor/hooks.json` (`beforeShellExecution`). |
-| **OpenCode (CLI / TUI)** | `--agent opencode` | `AGENTS.md` + plugin nativo `.opencode/plugins/aegis-hook-guard.mjs` (`tool.execute.before`) + subagentes. |
-| **Amazon Q, Windsurf, Copilot, Cline, Roo** | `--agent all` | `AGENTS.md` + trava universal `.git/hooks/pre-commit` (`aegis-hook-guard --pre-commit`). |
 
 ---
 
