@@ -441,9 +441,12 @@
               <text x="1095" y="82" text-anchor="middle" font-size="18" font-weight="500" class="svg-accent-ink">Esteira verde</text>
               <text x="1095" y="108" text-anchor="middle" font-size="14" class="svg-accent-ink">Grava carimbo</text>
 
-              <path d="M 799 152 L 799 198 L 147 198 L 147 152" fill="none" stroke="var(--heat-3)" stroke-width="2" stroke-dasharray="6 4"/>
-              <polygon points="147,144 141,156 153,156" fill="var(--heat-3)"/>
-              <text x="473" y="226" text-anchor="middle" font-size="14.5" class="svg-ink2">Falha em qualquer portão bloqueia o avanço e volta para a Etapa 03 (Construção / Correção)</text>
+              <line x1="147" y1="144" x2="147" y2="196" stroke="var(--heat-3)" stroke-width="2" stroke-dasharray="6 4"/>
+              <line x1="464" y1="144" x2="464" y2="196" stroke="var(--heat-3)" stroke-width="2" stroke-dasharray="6 4"/>
+              <line x1="799" y1="152" x2="799" y2="196" stroke="var(--heat-3)" stroke-width="2" stroke-dasharray="6 4"/>
+              <line x1="799" y1="196" x2="26" y2="196" stroke="var(--heat-3)" stroke-width="2" stroke-dasharray="6 4"/>
+              <polygon points="16,196 28,190 28,202" fill="var(--heat-3)"/>
+              <text x="412" y="226" text-anchor="middle" font-size="14.5" class="svg-ink2">Falha em qualquer portão: bloqueia o avanço e volta para a Etapa 03 (Construção / Correção)</text>
             </svg>
           </div>
 
@@ -503,9 +506,9 @@
               <text x="1099" y="82" text-anchor="middle" font-size="18" font-weight="500" class="svg-accent-ink">Carimbo</text>
               <text x="1099" y="108" text-anchor="middle" font-size="14" class="svg-accent-ink">de aprovação</text>
 
-              <path d="M 860 144 L 860 198 L 161 198 L 161 152" fill="none" stroke="var(--heat-3)" stroke-width="2" stroke-dasharray="6 4"/>
-              <polygon points="161,144 155,156 167,156" fill="var(--heat-3)"/>
-              <text x="510" y="226" text-anchor="middle" font-size="14.5" class="svg-ink2">Se reprovar: corrige via TDD e reenvia ao auditor até aprovação limpa</text>
+              <path d="M 860 152 L 860 196 L 26 196" fill="none" stroke="var(--heat-3)" stroke-width="2" stroke-dasharray="6 4"/>
+              <polygon points="16,196 28,190 28,202" fill="var(--heat-3)"/>
+              <text x="444" y="226" text-anchor="middle" font-size="14.5" class="svg-ink2">Se reprovar: volta para a Etapa 03 (Construção / TDD)</text>
             </svg>
           </div>
 
@@ -535,34 +538,36 @@
           </div>
 
           <div class="diagram-well">
-            <svg class="diagram-svg" width="100%" viewBox="0 0 1200 220" role="img" aria-label="Fluxo interno da Etapa 06 Ciclo do Commit: Autorização expressa do usuário, Guarda automático confere esteira e carimbo de auditoria, Seleção cirúrgica apenas dos arquivos do plano, Commit salvo e Liberação da reserva">
-              <rect x="16" y="42" width="224" height="106" rx="14" fill="var(--color-paper)" stroke="var(--color-rule)" stroke-width="1.5"/>
-              <text x="128" y="84" text-anchor="middle" font-size="18" font-weight="500" class="svg-ink">Ordem humana</text>
-              <text x="128" y="112" text-anchor="middle" font-size="14" class="svg-muted">Zero commit proativo</text>
+            <svg class="diagram-svg" width="100%" viewBox="0 0 1200 245" role="img" aria-label="Fluxo interno da Etapa 06 Ciclo do Commit: Autorização expressa do usuário, Guarda automático confere esteira e carimbo de auditoria devolvendo para Etapas 04 e 05 se houver drift ou falta de carimbo, Seleção cirúrgica apenas dos arquivos do plano, Commit salvo e Liberação da reserva">
+              <rect x="16" y="34" width="224" height="110" rx="14" fill="var(--color-paper)" stroke="var(--color-rule)" stroke-width="1.5"/>
+              <text x="128" y="78" text-anchor="middle" font-size="18" font-weight="500" class="svg-ink">Ordem humana</text>
+              <text x="128" y="106" text-anchor="middle" font-size="14" class="svg-muted">Zero commit proativo</text>
 
-              <line x1="240" y1="95" x2="292" y2="95" stroke="var(--color-accent)" stroke-width="2.5"/>
-              <polygon points="298,95 286,88 286,102" fill="var(--color-accent)"/>
+              <line x1="240" y1="89" x2="292" y2="89" stroke="var(--color-accent)" stroke-width="2.5"/>
+              <polygon points="298,89 286,82 286,96" fill="var(--color-accent)"/>
 
-              <rect x="302" y="42" width="286" height="106" rx="14" fill="var(--color-paper)" stroke="var(--color-rule)" stroke-width="1.5"/>
-              <text x="445" y="76" text-anchor="middle" font-size="18" font-weight="500" class="svg-ink">Guarda físico (Hook)</text>
-              <text x="445" y="104" text-anchor="middle" font-size="14" class="svg-ink2">Confere esteira + carimbo +</text>
-              <text x="445" y="128" text-anchor="middle" font-size="14" class="svg-muted">hashes exatos dos arquivos</text>
+              <rect x="302" y="26" width="286" height="126" rx="14" fill="var(--color-paper-3)" stroke="var(--color-accent)" stroke-width="2"/>
+              <text x="445" y="70" text-anchor="middle" font-size="18" font-weight="500" class="svg-ink">Guarda físico (Hook)</text>
+              <text x="445" y="98" text-anchor="middle" font-size="14" class="svg-ink2">Confere esteira + carimbo +</text>
+              <text x="445" y="122" text-anchor="middle" font-size="14" class="svg-muted">hashes exatos dos arquivos</text>
 
-              <line x1="588" y1="95" x2="640" y2="95" stroke="var(--color-accent)" stroke-width="2.5"/>
-              <polygon points="646,95 634,88 634,102" fill="var(--color-accent)"/>
+              <line x1="588" y1="89" x2="640" y2="89" stroke="var(--color-accent)" stroke-width="2.5"/>
+              <polygon points="646,89 634,82 634,96" fill="var(--color-accent)"/>
 
-              <rect x="650" y="42" width="244" height="106" rx="14" fill="var(--color-paper)" stroke="var(--color-rule)" stroke-width="1.5"/>
-              <text x="772" y="84" text-anchor="middle" font-size="18" font-weight="500" class="svg-ink">Seleção cirúrgica</text>
-              <text x="772" y="112" text-anchor="middle" font-size="14" class="svg-muted">Só os arquivos do plano</text>
+              <rect x="650" y="34" width="244" height="110" rx="14" fill="var(--color-paper)" stroke="var(--color-rule)" stroke-width="1.5"/>
+              <text x="772" y="78" text-anchor="middle" font-size="18" font-weight="500" class="svg-ink">Seleção cirúrgica</text>
+              <text x="772" y="106" text-anchor="middle" font-size="14" class="svg-muted">Só os arquivos do plano</text>
 
-              <line x1="894" y1="95" x2="946" y2="95" stroke="var(--color-accent)" stroke-width="2.5"/>
-              <polygon points="952,95 940,88 940,102" fill="var(--color-accent)"/>
+              <line x1="894" y1="89" x2="946" y2="89" stroke="var(--color-accent)" stroke-width="2.5"/>
+              <polygon points="952,89 940,82 940,96" fill="var(--color-accent)"/>
 
-              <rect x="956" y="42" width="228" height="106" rx="14" fill="var(--color-accent)"/>
-              <text x="1070" y="84" text-anchor="middle" font-size="18" font-weight="500" class="svg-accent-ink">Commit e Release</text>
-              <text x="1070" y="112" text-anchor="middle" font-size="14" class="svg-accent-ink">Libera reserva do time</text>
+              <rect x="956" y="34" width="228" height="110" rx="14" fill="var(--color-accent)"/>
+              <text x="1070" y="78" text-anchor="middle" font-size="18" font-weight="500" class="svg-accent-ink">Commit e Release</text>
+              <text x="1070" y="106" text-anchor="middle" font-size="14" class="svg-accent-ink">Libera reserva do time</text>
 
-              <text x="600" y="198" text-anchor="middle" font-size="15" class="svg-muted">Se faltar carimbo ou houver arquivo editado após a auditoria, o commit é bloqueado fisicamente</text>
+              <path d="M 445 152 L 445 196 L 26 196" fill="none" stroke="var(--heat-3)" stroke-width="2" stroke-dasharray="6 4"/>
+              <polygon points="16,196 28,190 28,202" fill="var(--heat-3)"/>
+              <text x="412" y="226" text-anchor="middle" font-size="14.5" class="svg-ink2">Sem carimbo ou com arquivo alterado pós-auditoria: bloqueia e volta para Validação e Auditoria a Frio</text>
             </svg>
           </div>
 
@@ -609,11 +614,11 @@
 
               <rect x="580" y="154" width="400" height="88" rx="14" fill="var(--color-paper)" stroke="var(--color-rule)" stroke-width="1.5"/>
               <text x="780" y="192" text-anchor="middle" font-size="20" font-weight="500" class="svg-ink">3. Skills Aegis (4)</text>
-              <text x="780" y="220" text-anchor="middle" font-size="15" class="svg-muted">Goldfish, DAG, Clean Code 22/22, MCP</text>
+              <text x="780" y="220" text-anchor="middle" font-size="14.5" class="svg-muted">Goldfish, DAG, Clean Code, Guia MCP</text>
 
               <rect x="1080" y="154" width="400" height="88" rx="14" fill="var(--color-paper)" stroke="var(--color-rule)" stroke-width="1.5"/>
-              <text x="1280" y="192" text-anchor="middle" font-size="20" font-weight="500" class="svg-ink">4. Ecossistema (56)</text>
-              <text x="1280" y="220" text-anchor="middle" font-size="15" class="svg-muted">Addy Osmani, Mantis, Archify, Hallmark</text>
+              <text x="1280" y="192" text-anchor="middle" font-size="20" font-weight="500" class="svg-ink">4. Ecossistema (56 + MCPs)</text>
+              <text x="1280" y="220" text-anchor="middle" font-size="14.5" class="svg-muted">Osmani, Modern Web, Mantis, Archify, Hallmark</text>
 
               <!-- Setas Nível 2 -> 5. Motores Determinísticos -->
               <line x1="260" y1="242" x2="260" y2="294" stroke="var(--color-accent)" stroke-width="2.5"/>
@@ -654,6 +659,7 @@
             <span class="tech-strip__label">Camada técnica</span>
             <span class="tech-tag">4 skills soberanas</span>
             <span class="tech-tag">56 skills upstream + fallback offline</span>
+            <span class="tech-tag">MCPs locais (Sequential, DevTools, Repomix)</span>
             <span class="tech-tag">Zero servidor externo</span>
           </div>
         </section>
@@ -676,7 +682,7 @@
 
               <rect x="424" y="16" width="760" height="100" rx="14" fill="var(--color-paper)" stroke="var(--color-rule)" stroke-width="1.5"/>
               <text x="454" y="56" font-size="19" font-weight="500" class="svg-ink">8+ Assistentes de IA suportados</text>
-              <text x="454" y="88" font-size="15.5" class="svg-ink2">Antigravity, Claude Code, OpenAI Codex, AWS Kiro, Amazon Q, Cursor, Windsurf e Copilot</text>
+              <text x="454" y="88" font-size="15.5" class="svg-ink2">Antigravity, OpenCode, GitHub Copilot, AWS Kiro, Claude Code, Codex, Cursor, Windsurf e outros</text>
 
               <rect x="424" y="134" width="760" height="100" rx="14" fill="var(--color-paper)" stroke="var(--color-rule)" stroke-width="1.5"/>
               <text x="454" y="174" font-size="19" font-weight="500" class="svg-ink">Motor Dual-Runtime (Node.js ou Python)</text>
