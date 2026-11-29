@@ -118,7 +118,7 @@
       "remoteSubdir": "skills",
       "fallbackDir": "skills/fallback-cache/hallmark",
       "skills": ["hallmark"],
-      "pinnedCommit": "04977e15f3d6ee4b74c887dac3eb52665d6c92",
+      "pinnedCommit": "04977e15f3dfd6ee4b74c887dac3eb52665d6c92",
       "excludeDirs": ["scripts/fixtures"],
       "excludeFileSuffixes": [".test.mjs"]
     },
@@ -129,8 +129,7 @@
       "skills": [
         "clean-code-audit",
         "dag-slice-orchestrator",
-        "egm-goldfish-review",
-        "mcp-ecosystem-guide"
+        "egm-goldfish-review"
       ]
     }
   ]

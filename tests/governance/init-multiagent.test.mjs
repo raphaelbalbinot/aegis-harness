@@ -68,11 +68,12 @@ describe('Aegis Harness v2.0 — Multi-Agent & Multi-OS Bootstrapper (Fatia 4)',
     }
   });
   
-  it('Deve consolidar Mantis e Hubs (11 Hubs)', () => {
+  it('Deve consolidar Mantis e Hubs (10 Hubs + limpeza RETIRED_SKILLS)', () => {
     const skillsDir = path.join(sharedDir, '.agents', 'skills');
     assert.ok(fs.existsSync(path.join(skillsDir, 'mantis-meta-agent')), 'Mantis Hub existe');
     assert.ok(fs.existsSync(path.join(skillsDir, 'mantis-meta-agent', 'references', 'mantis-plan.md')), 'Sub-skill movida para references');
     assert.ok(fs.existsSync(path.join(skillsDir, 'using-agent-skills', 'references', 'accessibility-engineering.md')), 'Hub using-agent-skills consolidado');
+    assert.equal(fs.existsSync(path.join(skillsDir, 'mcp-ecosystem-guide')), false, 'Skill aposentada removida');
   });
 
   it('Deve atualizar scripts com --upgrade preservando docs/PRD.md, THREAT_MODEL.md e harness.config.json (Node + Python)', () => {
@@ -191,15 +192,15 @@ describe('Aegis Harness v2.0 — Multi-Agent & Multi-OS Bootstrapper (Fatia 4)',
       const projDir = path.join(tmpDir, 'proj');
       fs.mkdirSync(projDir, { recursive: true });
 
-      const pureRes = mergeMcpConfig({ mcpServers: { custom: { command: 'x' } } }, { mcpServers: { 'sequential-thinking': { command: 'npx' }, 'brave-search': { command: 'npx' } } });
+      const pureRes = mergeMcpConfig({ mcpServers: { custom: { command: 'x' } } }, { mcpServers: { 'chrome-devtools-mcp': { command: 'npx' }, 'brave-search': { command: 'npx' } } });
       assert.ok(pureRes.merged.mcpServers.custom, 'Preserva MCP customizado');
-      assert.ok(pureRes.merged.mcpServers['sequential-thinking'], 'Adiciona MCP zero-key');
+      assert.ok(pureRes.merged.mcpServers['chrome-devtools-mcp'], 'Adiciona MCP zero-key');
       assert.equal(pureRes.merged.mcpServers['brave-search'], undefined, 'Nunca auto-ativa brave-search');
 
       setupRecommendedMcps({ harnessRoot: REPO_ROOT, targetDir: projDir, agentHost: 'all', setupMcp: false, mcpGlobalPath: fakeGlobal });
       assert.equal(fs.existsSync(fakeGlobal), false, 'Sem --setup-mcp não cria config global');
       const claudeMcp = JSON.parse(fs.readFileSync(path.join(projDir, '.mcp.json'), 'utf8'));
-      assert.ok(claudeMcp.mcpServers['sequential-thinking']);
+      assert.equal(claudeMcp.mcpServers['sequential-thinking'], undefined);
       assert.ok(claudeMcp.mcpServers['chrome-devtools-mcp']);
       assert.equal(claudeMcp.mcpServers['brave-search'], undefined);
 
@@ -208,7 +209,7 @@ describe('Aegis Harness v2.0 — Multi-Agent & Multi-OS Bootstrapper (Fatia 4)',
       setupRecommendedMcps({ harnessRoot: REPO_ROOT, targetDir: projDir, agentHost: 'antigravity', setupMcp: true, mcpGlobalPath: fakeGlobal });
       const updatedGlobal = JSON.parse(fs.readFileSync(fakeGlobal, 'utf8'));
       assert.ok(updatedGlobal.mcpServers['my-custom-mcp'], 'Preserva MCP customizado no global');
-      assert.ok(updatedGlobal.mcpServers['sequential-thinking']);
+      assert.equal(updatedGlobal.mcpServers['sequential-thinking'], undefined);
       assert.ok(updatedGlobal.mcpServers['chrome-devtools-mcp']);
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });

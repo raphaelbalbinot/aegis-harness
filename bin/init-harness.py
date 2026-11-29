@@ -56,8 +56,8 @@ HUB_MAP: dict[str, list[str]] = {
     "clean-code-audit": [],
     "dag-slice-orchestrator": [],
     "egm-goldfish-review": [],
-    "mcp-ecosystem-guide": [],
 }
+RETIRED_SKILLS = ("mcp-ecosystem-guide",)
 MANTIS_ISOLATED_TOP = {"mantis-meta-agent", "mantis-advise"}
 PYTHON_HOOK_CMD = (
     "python -c \"import os,runpy;"
@@ -436,6 +436,10 @@ def _upsert_hub_index(hub_md: Path, heading: str, ref_names: list[str]) -> None:
 
 
 def consolidate_skill_hubs(target_skills_dir: Path) -> None:
+    for retired in RETIRED_SKILLS:
+        retired_dir = target_skills_dir / retired
+        if retired_dir.exists():
+            shutil.rmtree(retired_dir, ignore_errors=True)
     for hub_name, sub_skills in HUB_MAP.items():
         hub_dir = target_skills_dir / hub_name
         if not hub_dir.is_dir() or not sub_skills:

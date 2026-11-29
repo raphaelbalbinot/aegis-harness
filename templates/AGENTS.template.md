@@ -14,6 +14,7 @@ Carregue sob demanda apenas os módulos aplicáveis ao escopo da tarefa:
 | **Segurança & Threat Model** | `.agents/rules/security-threat-model.md` | Sempre que `blast-radius` marcar `securitySurfaceTouched: true`. |
 | **IA, LLMs & FinOps** | `.agents/rules/ai-finops.md` | Pipelines de IA, prompts, context caching ou telemetria de custo. |
 | **Frontend & Qualidade Web** | `.agents/rules/web-frontend.md` | HTML/CSS/DOM/JS client-side, acessibilidade, CWV ou SEO. |
+| **Debugging & Ferramentas** | `.agents/rules/debugging-tools-research.md` | Bugs (Anti-Guessing), `ast-grep`/`knip`/`Repomix`, pesquisa web. |
 
 ---
 
@@ -25,9 +26,10 @@ Carregue sob demanda apenas os módulos aplicáveis ao escopo da tarefa:
 
 ### 1.2 Alinhamento, Confidence Gate (≥ 95%) & Gherkin
 - **NUNCA** inicie `BUILD` sem autorização expressa do usuário.
-- **Confidence Gate (≥ 95%):** antes de `RequestFeedback: true` (inclusive em `XS_EXPRESS`), **todas** as decisões de arquitetura, escopo, contrato e UX devem ter **≥ 95% de certeza**. Qualquer ponto `< 95%` exige **parar e perguntar** (`interview-me`) antes de fechar o plano ou classificar `XS_EXPRESS`.
-- Todo `implementation_plan.md` (`<appDataDir>/brain/<conversation-id>/`) **DEVE** conter **`## 🎯 Confidence Gate (≥ 95%)`** (percentuais `≥ 95%`, zero decisões em aberto) e **BDD Gherkin (`Dado / Quando / Então`)**. Nunca grave planos em `tasks/todo.md`.
-- **`idea-refine` condicional:** rode automaticamente apenas em feature nova de produto/UX (`docs/PRD.md`), pós-`interview-me` com solução em aberto ou pedido exploratório (desligado em bugfix/refactor/`XS_EXPRESS`). Qualquer `❓ Requer decisão humana` do 1º Goldfish bloqueia `RequestFeedback: true` até `interview-me`.
+- **Confidence Gate (≥ 95%):** antes de `RequestFeedback: true` (inclusive `XS_EXPRESS`), todas as decisões de arquitetura, escopo, contrato e UX devem ter **≥ 95% de certeza**; `< 95%` exige **parar e perguntar** (`interview-me`).
+- Todo `implementation_plan.md` (`<appDataDir>/brain/<conversation-id>/`) **DEVE** conter `## 🎯 Confidence Gate (≥ 95%)` e **BDD Gherkin (`Dado / Quando / Então`)**. Nunca grave planos em `tasks/todo.md`.
+- **`idea-refine` condicional:** só em feature nova (`docs/PRD.md`), pós-`interview-me` em aberto ou pedido exploratório (off em bugfix/refactor/`XS_EXPRESS`).
+- **Veto Humano (1º Goldfish):** se marcar `❓ Requer decisão humana`, é **proibido** suprimir ou auto-resolver — consulte o usuário (`ask_question`) antes de `RequestFeedback: true`.
 
 ### 1.3 Duplo Portão 🐠 Goldfish Universal & Proporcionalidade (`blast-radius`)
 - Execute `node scripts/blast-radius.mjs <arquivos> --json` (ou `python scripts/blast-radius.py`) **1 única vez na Fase `PLAN`**. Todo plano exige **1º e 2º Portão 🐠 Goldfish (`planGoldfishRequired: true`, `codeGoldfishRequired: true`, `Model: "pro"`)**:

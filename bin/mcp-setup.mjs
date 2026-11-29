@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-export const DEFAULT_ZERO_KEY_MCPS = ['sequential-thinking', 'chrome-devtools-mcp'];
+export const DEFAULT_ZERO_KEY_MCPS = ['chrome-devtools-mcp'];
 
 function readJsonSafe(filePath) {
   if (!fs.existsSync(filePath)) return {};
@@ -65,7 +65,7 @@ export function setupRecommendedMcps({ harnessRoot, targetDir, agentHost, setupM
   if (agentHost === 'cursor' || agentHost === 'all') writeMergedConfig(path.join(targetDir, '.cursor', 'mcp.json'), templateConfig, globalKeys);
 
   if (missingGlobal.length === 0) {
-    print('✅ [MCP] MCPs recomendados (sequential-thinking, chrome-devtools-mcp) já ativos globalmente.');
+    print('✅ [MCP] MCP recomendado (chrome-devtools-mcp) já ativo globalmente.');
     return { missingGlobal, globalAdded: [] };
   }
   if (setupMcp && (agentHost === 'antigravity' || agentHost === 'all')) {

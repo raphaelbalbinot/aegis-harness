@@ -4,7 +4,7 @@
  * bin/init-harness.mjs — Aegis Harness Polyglot & Dual-Runtime Bootstrapper
  *
  * Detecta stacks políglotas (TS/JS, Python, PHP, Go, Rust, Java, C#), sincroniza
- * 60 Agent Skills consolidadas em 11 Hubs idempotentes e instala bridges Multi-IDE.
+ * 59 Agent Skills consolidadas em 10 Hubs idempotentes e instala bridges Multi-IDE.
  */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -65,8 +65,8 @@ const HUB_MAP = {
   'clean-code-audit': [],
   'dag-slice-orchestrator': [],
   'egm-goldfish-review': [],
-  'mcp-ecosystem-guide': [],
 };
+const RETIRED_SKILLS = ['mcp-ecosystem-guide'];
 const MANTIS_ISOLATED_TOP = new Set(['mantis-meta-agent', 'mantis-advise']);
 const PYTHON_HOOK_CMD =
   "python -c \"import os,runpy;p='scripts/aegis-hook-guard.py' if os.path.exists('scripts/aegis-hook-guard.py') else '../scripts/aegis-hook-guard.py';runpy.run_path(p,run_name='__main__')\"";
@@ -453,11 +453,15 @@ export function consolidateMantisHubSkill(targetSkillsDir) {
 }
 
 /**
- * Consolida as 60 Agent Skills nos 11 Hubs canônicos com índice idempotente e limpeza de upgrades.
+ * Consolida as 59 Agent Skills nos 10 Hubs canônicos com índice idempotente e limpeza de upgrades.
  * Exemplo: consolidateSkillHubs(path.join(targetDir, '.agents', 'skills'));
  * @param {string} targetSkillsDir
  */
 export function consolidateSkillHubs(targetSkillsDir) {
+  for (const retired of RETIRED_SKILLS) {
+    const retiredDir = path.join(targetSkillsDir, retired);
+    if (fs.existsSync(retiredDir)) fs.rmSync(retiredDir, { recursive: true, force: true });
+  }
   for (const [hubName, subSkills] of Object.entries(HUB_MAP)) {
     const hubDir = path.join(targetSkillsDir, hubName);
     if (!fs.existsSync(hubDir) || subSkills.length === 0) continue;
