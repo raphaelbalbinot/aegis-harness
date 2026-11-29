@@ -16,7 +16,7 @@ import { setupRecommendedMcps } from './mcp-setup.mjs';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const HARNESS_ROOT = path.resolve(__dirname, '..');
-const GIT_CLONE_TIMEOUT_MS = 15000;
+const GIT_CLONE_TIMEOUT_MS = 60000;
 const MAX_TEST_DOMAINS = 8;
 const PINNED_SHA_RE = /^[0-9a-f]{40}$/i;
 

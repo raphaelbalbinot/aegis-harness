@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 HARNESS_ROOT = Path(__file__).resolve().parent.parent
-GIT_CLONE_TIMEOUT_SECONDS = 15
+GIT_CLONE_TIMEOUT_SECONDS = 60
 MAX_TEST_DOMAINS = 8
 PINNED_SHA_RE = re.compile(r"^[0-9a-f]{40}$", re.IGNORECASE)
 VALID_AGENT_HOSTS = {"antigravity", "claude", "codex", "opencode", "kiro", "cursor", "all"}

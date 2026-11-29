@@ -1,9 +1,9 @@
-node_modules/
-scratch/
-tests/
-docs/
-.hallmark/
-.git/
+/node_modules/
+/scratch/
+/tests/
+/docs/
+/.hallmark/
+/.git/
 *.log
 .env
 .env.*
