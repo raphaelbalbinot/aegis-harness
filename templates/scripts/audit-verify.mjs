@@ -258,7 +258,9 @@ export function syncDetectedStacksToConfig(repoRoot, configPath) {
   const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
   if (config.autoSyncStacks === false) return [];
   const existing = Array.isArray(config.gates) ? config.gates : [];
-  const existingCmds = new Set(existing.map((g) => (typeof g?.command === 'string' ? g.command.trim() : '')));
+  const existingCmds = existing.map((g) => (typeof g?.command === 'string' ? g.command.trim() : ''));
+  const TOOL_EQUIV = { pytest: /\bpytest\b/, 'npm test': /\b(?:npm|pnpm|yarn|vitest|jest)\b.*\btest\b|\bvitest\b|\bjest\b/, 'gradle test': /\bgradlew?\b.*\btest\b/, 'mvn test': /\bmvnw?\b.*\btest\b/, 'dotnet test': /\bdotnet\s+test\b/, 'flutter test': /\bflutter\s+test\b/, 'dart test': /\bdart\s+test\b/, 'swift test': /\bswift\s+test\b/, 'go test ./...': /\bgo\s+test\b/, 'cargo test': /\bcargo\s+test\b/ };
+  const hasEquivalentGate = (cmd) => existingCmds.some((e) => e === cmd || Boolean(TOOL_EQUIV[cmd]?.test(e)));
   const discovered = [...detectManifestGatesInDir(repoRoot, '')];
   for (const sub of AUTOSYNC_SUBDIRS) {
     const subPath = path.join(repoRoot, sub);
@@ -266,7 +268,7 @@ export function syncDetectedStacksToConfig(repoRoot, configPath) {
       discovered.push(...detectManifestGatesInDir(subPath, sub));
     }
   }
-  const added = discovered.filter((g) => !existingCmds.has(g.command.trim()));
+  const added = discovered.filter((g) => !hasEquivalentGate(g.command.trim()));
   if (added.length > 0) {
     config.gates = [...existing, ...added];
     fs.writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`, 'utf8');

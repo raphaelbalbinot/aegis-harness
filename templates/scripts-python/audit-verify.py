@@ -197,13 +197,24 @@ def sync_detected_stacks_to_config(repo_root: Path, config_path: Path) -> list[d
     if config.get("autoSyncStacks") is False:
         return []
     existing = config.get("gates") if isinstance(config.get("gates"), list) else []
-    existing_cmds = {str(g.get("command", "")).strip() for g in existing if isinstance(g, dict)}
+    existing_cmds = [str(g.get("command", "")).strip() for g in existing if isinstance(g, dict)]
+    tool_equiv = {
+        "pytest": r"\bpytest\b", "npm test": r"\b(?:npm|pnpm|yarn)\b.*\btest\b|\bvitest\b|\bjest\b",
+        "gradle test": r"\bgradlew?\b.*\btest\b", "mvn test": r"\bmvnw?\b.*\btest\b", "dotnet test": r"\bdotnet\s+test\b",
+        "flutter test": r"\bflutter\s+test\b", "dart test": r"\bdart\s+test\b", "swift test": r"\bswift\s+test\b",
+        "go test ./...": r"\bgo\s+test\b", "cargo test": r"\bcargo\s+test\b",
+    }
+
+    def _has_equiv(cmd: str) -> bool:
+        pat = tool_equiv.get(cmd)
+        return any(e == cmd or (pat is not None and bool(re.search(pat, e))) for e in existing_cmds)
+
     discovered = _detect_manifest_gates(repo_root, "")
     for sub in AUTOSYNC_SUBDIRS:
         sub_path = repo_root / sub
         if sub_path.is_dir():
             discovered.extend(_detect_manifest_gates(sub_path, sub))
-    added = [g for g in discovered if g["command"].strip() not in existing_cmds]
+    added = [g for g in discovered if not _has_equiv(g["command"].strip())]
     if added:
         config["gates"] = [*existing, *added]
         config_path.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
