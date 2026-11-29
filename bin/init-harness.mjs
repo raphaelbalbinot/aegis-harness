@@ -206,9 +206,22 @@ function buildJsStackProfile(targetDir, hasFile) {
   return { language, stackSummary: frameworks.length > 0 ? frameworks.join(', ') : language.toUpperCase(), gates };
 }
 
+const FLUTTER_YAML_RE = /^\s*flutter\s*:/m;
+const KOTLIN_GRADLE_RE = /\b(?:org\.jetbrains\.kotlin|kotlin\s*\()/;
+
+function readFileNoComments(filePath) {
+  if (!fs.existsSync(filePath)) return '';
+  return fs.readFileSync(filePath, 'utf8').replace(/#.*$/gm, '');
+}
+
 const STATIC_STACK_PROFILES = [
-  ['go.mod', { language: 'go', stackSummary: 'GO', gates: [{ name: 'Go Vet', command: 'go vet ./...' }, { name: 'Go Test', command: 'go test ./...' }] }],
-  ['Cargo.toml', { language: 'rust', stackSummary: 'RUST', gates: [{ name: 'Cargo Test', command: 'cargo test' }] }],
+  ['go.mod', null, { language: 'go', stackSummary: 'GO', gates: [{ name: 'Go Vet', command: 'go vet ./...' }, { name: 'Go Test', command: 'go test ./...' }] }],
+  ['Cargo.toml', null, { language: 'rust', stackSummary: 'RUST', gates: [{ name: 'Cargo Test', command: 'cargo test' }] }],
+  ['Package.swift', null, { language: 'swift', stackSummary: 'SWIFT', gates: [{ name: 'Swift Test', command: 'swift test' }] }],
+  ['pubspec.yaml', FLUTTER_YAML_RE, { language: 'dart', stackSummary: 'FLUTTER / DART', gates: [{ name: 'Flutter Analyze', command: 'flutter analyze' }, { name: 'Flutter Test', command: 'flutter test' }] }],
+  ['pubspec.yaml', null, { language: 'dart', stackSummary: 'DART', gates: [{ name: 'Dart Analyze', command: 'dart analyze' }, { name: 'Dart Test', command: 'dart test' }] }],
+  ['build.gradle.kts', KOTLIN_GRADLE_RE, { language: 'kotlin', stackSummary: 'KOTLIN', gates: [{ name: 'Kotlin Test', command: 'gradle test' }] }],
+  ['build.gradle', KOTLIN_GRADLE_RE, { language: 'kotlin', stackSummary: 'KOTLIN', gates: [{ name: 'Kotlin Test', command: 'gradle test' }] }],
 ];
 
 function buildNonJsStackProfile(targetDir, hasFile) {
@@ -219,8 +232,10 @@ function buildNonJsStackProfile(targetDir, hasFile) {
     const phpVerify = hasFile('vendor/bin/phpunit') ? 'vendor/bin/phpunit' : 'composer validate --no-check-all';
     return { language: 'php', stackSummary: 'PHP', gates: [{ name: 'Composer Validate', command: 'composer validate --no-check-publish' }, { name: 'PHP Verification', command: phpVerify }] };
   }
-  for (const [marker, profile] of STATIC_STACK_PROFILES) {
-    if (hasFile(String(marker))) return /** @type {any} */ (profile);
+  for (const [marker, contentRe, profile] of STATIC_STACK_PROFILES) {
+    if (!hasFile(String(marker))) continue;
+    if (contentRe && !contentRe.test(readFileNoComments(path.join(targetDir, String(marker))))) continue;
+    return /** @type {any} */ (profile);
   }
   if (hasFile('pom.xml') || hasFile('build.gradle') || hasFile('build.gradle.kts')) {
     return { language: 'java', stackSummary: 'JAVA', gates: [{ name: 'Java Test', command: hasFile('pom.xml') ? 'mvn test' : 'gradle test' }] };
@@ -231,7 +246,7 @@ function buildNonJsStackProfile(targetDir, hasFile) {
   return { language: 'polyglot', stackSummary: 'POLYGLOT', gates: [{ name: 'Test Naming Governance', command: 'node scripts/check-test-naming-governance.mjs' }] };
 }
 
-const MONOREPO_SUBDIRS = ['backend', 'frontend', 'api', 'web', 'server', 'client', 'app'];
+const MONOREPO_SUBDIRS = ['backend', 'frontend', 'api', 'web', 'server', 'client', 'app', 'mobile'];
 
 function buildSubdirJsProfile(dirPath, relPrefix) {
   const hasTs = fs.existsSync(path.join(dirPath, 'tsconfig.json'));

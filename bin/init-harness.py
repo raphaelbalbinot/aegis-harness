@@ -207,11 +207,35 @@ def _build_js_profile(target_dir: Path) -> dict[str, Any]:
     return {"language": language, "stackSummary": ", ".join(fws) if fws else language.upper(), "gates": gates}
 
 
+FLUTTER_YAML_RE = re.compile(r"^\s*flutter\s*:", re.MULTILINE)
+KOTLIN_GRADLE_RE = re.compile(r"\b(?:org\.jetbrains\.kotlin|kotlin\s*\()")
+
+
+def _read_no_comments(file_path: Path) -> str:
+    if not file_path.is_file():
+        return ""
+    return re.sub(r"#.*$", "", file_path.read_text(encoding="utf-8", errors="ignore"), flags=re.MULTILINE)
+
+
+STATIC_STACK_PROFILES: list[tuple[str, re.Pattern[str] | None, dict[str, Any]]] = [
+    ("go.mod", None, {"language": "go", "stackSummary": "GO", "gates": [{"name": "Go Vet", "command": "go vet ./..."}, {"name": "Go Test", "command": "go test ./..."}]}),
+    ("Cargo.toml", None, {"language": "rust", "stackSummary": "RUST", "gates": [{"name": "Cargo Test", "command": "cargo test"}]}),
+    ("Package.swift", None, {"language": "swift", "stackSummary": "SWIFT", "gates": [{"name": "Swift Test", "command": "swift test"}]}),
+    ("pubspec.yaml", FLUTTER_YAML_RE, {"language": "dart", "stackSummary": "FLUTTER / DART", "gates": [{"name": "Flutter Analyze", "command": "flutter analyze"}, {"name": "Flutter Test", "command": "flutter test"}]}),
+    ("pubspec.yaml", None, {"language": "dart", "stackSummary": "DART", "gates": [{"name": "Dart Analyze", "command": "dart analyze"}, {"name": "Dart Test", "command": "dart test"}]}),
+    ("build.gradle.kts", KOTLIN_GRADLE_RE, {"language": "kotlin", "stackSummary": "KOTLIN", "gates": [{"name": "Kotlin Test", "command": "gradle test"}]}),
+    ("build.gradle", KOTLIN_GRADLE_RE, {"language": "kotlin", "stackSummary": "KOTLIN", "gates": [{"name": "Kotlin Test", "command": "gradle test"}]}),
+]
+
+
 def _build_compiled_stack_profile(target_dir: Path) -> dict[str, Any]:
-    if (target_dir / "go.mod").is_file():
-        return {"language": "go", "stackSummary": "GO", "gates": [{"name": "Go Vet", "command": "go vet ./..."}, {"name": "Go Test", "command": "go test ./..."}]}
-    if (target_dir / "Cargo.toml").is_file():
-        return {"language": "rust", "stackSummary": "RUST", "gates": [{"name": "Cargo Test", "command": "cargo test"}]}
+    for marker, content_re, profile in STATIC_STACK_PROFILES:
+        marker_path = target_dir / marker
+        if not marker_path.is_file():
+            continue
+        if content_re and not content_re.search(_read_no_comments(marker_path)):
+            continue
+        return profile
     if any((target_dir / m).is_file() for m in ("pom.xml", "build.gradle", "build.gradle.kts")):
         cmd = "mvn test" if (target_dir / "pom.xml").is_file() else "gradle test"
         return {"language": "java", "stackSummary": "JAVA", "gates": [{"name": "Java Test", "command": cmd}]}
@@ -229,7 +253,7 @@ def _build_non_js_profile(target_dir: Path) -> dict[str, Any]:
     return _build_compiled_stack_profile(target_dir)
 
 
-MONOREPO_SUBDIRS = ("backend", "frontend", "api", "web", "server", "client", "app")
+MONOREPO_SUBDIRS = ("backend", "frontend", "api", "web", "server", "client", "app", "mobile")
 
 
 def _build_subdir_js_profile(dir_path: Path, rel_prefix: str) -> dict[str, Any]:

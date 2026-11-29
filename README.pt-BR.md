@@ -132,7 +132,7 @@ flowchart TD
 
 ## 🤝 Compatibilidade Multi-Agente e Linguagens
 
-Graças à **Seção 0 (Roteamento Modular Universal)** em `AGENTS.md` e aos motores Dual-Runtime (`Node.js` + `Python`), o Aegis opera nativamente em **8+ assistentes de IA** e **7 linguagens** (`TypeScript/JS`, `Python`, `PHP`, `Go`, `Rust`, `Java`, `C#`):
+Graças à **Seção 0 (Roteamento Modular Universal)** em `AGENTS.md` e aos motores Dual-Runtime (`Node.js` + `Python`), o Aegis opera nativamente em **8+ assistentes de IA** e **10 linguagens** (`TypeScript/JS`, `Python`, `PHP`, `Go`, `Rust`, `Java`, `Kotlin`, `C#/.NET`, `Flutter/Dart`, `Swift`) com **auto-sync aditivo de stacks** para monorepos evolutivos:
 
 | Assistente / IDE | Flag de Instalação | Integração Constitucional e Guardrails |
 | :--- | :--- | :--- |

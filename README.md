@@ -132,7 +132,7 @@ flowchart TD
 
 ## 🤝 Works With Your AI Agent & Stack
 
-Powered by **Section 0 (Universal Multi-Agent Routing)** in `AGENTS.md` and Dual-Runtime engines (`Node.js` + `Python`), Aegis runs natively across **8+ coding agents** and **7 languages** (`TypeScript/JS`, `Python`, `PHP`, `Go`, `Rust`, `Java`, `C#`):
+Powered by **Section 0 (Universal Multi-Agent Routing)** in `AGENTS.md` and Dual-Runtime engines (`Node.js` + `Python`), Aegis runs natively across **8+ coding agents** and **10 languages** (`TypeScript/JS`, `Python`, `PHP`, `Go`, `Rust`, `Java`, `Kotlin`, `C#/.NET`, `Flutter/Dart`, `Swift`) with **additive stack auto-sync** for evolving monorepos:
 
 | AI Agent / IDE | Install Flag | Constitution & Guardrail Integration |
 | :--- | :--- | :--- |

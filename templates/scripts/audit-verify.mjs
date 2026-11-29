@@ -22,7 +22,7 @@ const CORE_TM_IDS = new Set(['TM-CORE-01', 'TM-CORE-02', 'TM-CORE-03', 'TM-CORE-
 const SURFACE_HASH_RE = /<!--\s*aegis-surface-hash:\s*([a-z0-9_-]+)\s*-->/i;
 const ALLOWED_VACCINE_PREFIX_RE = /^(?:rules|tests|scripts)\//;
 const VACCINE_ASSERT_RE = /\b(?:assert|expect|rule:|pattern:)/i;
-const ALLOWED_BINS = new Set(['node', 'npm', 'npx', 'pnpm', 'yarn', 'python', 'python3', 'pytest', '.venv/Scripts/python.exe', '.venv/bin/python', '.venv/Scripts/pytest.exe', '.venv/bin/pytest', 'uv', 'ruff', 'mypy', 'php', 'composer', 'phpunit', 'pest', 'phpstan', 'vendor/bin/phpunit', 'vendor/bin/pest', 'vendor/bin/phpstan', 'go', 'cargo', 'mvn', 'gradle', 'dotnet']);
+const ALLOWED_BINS = new Set(['node', 'npm', 'npx', 'pnpm', 'yarn', 'python', 'python3', 'pytest', '.venv/Scripts/python.exe', '.venv/bin/python', '.venv/Scripts/pytest.exe', '.venv/bin/pytest', 'uv', 'ruff', 'mypy', 'php', 'composer', 'phpunit', 'pest', 'phpstan', 'vendor/bin/phpunit', 'vendor/bin/pest', 'vendor/bin/phpstan', 'go', 'cargo', 'mvn', 'gradle', 'dotnet', 'flutter', 'dart', 'swift']);
 const METACHARS = /([;|&><$`'"\r\n])/;
 const EVAL_FLAGS = new Set(['-e', '--eval', '-c', '-r']);
 const TOKEN_REGEX = /^[a-zA-Z0-9_./\\@:=+-]+$/;
@@ -191,6 +191,66 @@ function runThreatOnlyCli(repoRoot, syncThreat) {
   if (!threatRes.ok) process.exit(1);
 }
 
+const AUTOSYNC_SUBDIRS = ['backend', 'frontend', 'api', 'web', 'server', 'client', 'app', 'mobile'];
+const FLUTTER_MANIFEST_RE = /^\s*flutter\s*:/m;
+
+function detectManifestGatesInDir(dirPath, relPrefix = '') {
+  const has = (name) => fs.existsSync(path.join(dirPath, name));
+  const suffix = relPrefix ? ` (${relPrefix})` : '';
+  const gates = [];
+  if (has('package.json')) {
+    try {
+      const pkg = JSON.parse(fs.readFileSync(path.join(dirPath, 'package.json'), 'utf8'));
+      if (pkg.scripts?.test) {
+        gates.push({ name: `Automated Test Suite${suffix}`, command: relPrefix ? `npm --prefix ${relPrefix} test` : 'npm test' });
+      }
+    } catch { /* ignore invalid json */ }
+  }
+  if (has('pyproject.toml') || has('requirements.txt')) {
+    gates.push({ name: `Pytest Suite${suffix}`, command: relPrefix ? `pytest ${relPrefix}` : 'pytest' });
+  }
+  if (has('pubspec.yaml')) {
+    const cleanYaml = fs.readFileSync(path.join(dirPath, 'pubspec.yaml'), 'utf8').replace(/#.*$/gm, '');
+    const isFlutter = FLUTTER_MANIFEST_RE.test(cleanYaml);
+    gates.push({ name: `${isFlutter ? 'Flutter' : 'Dart'} Test${suffix}`, command: isFlutter ? 'flutter test' : 'dart test' });
+  }
+  if (has('Package.swift')) gates.push({ name: `Swift Test${suffix}`, command: 'swift test' });
+  if (has('go.mod')) gates.push({ name: `Go Test${suffix}`, command: 'go test ./...' });
+  if (has('Cargo.toml')) gates.push({ name: `Cargo Test${suffix}`, command: 'cargo test' });
+  if (has('pom.xml')) gates.push({ name: `Java Test${suffix}`, command: 'mvn test' });
+  else if (has('build.gradle.kts') || has('build.gradle')) gates.push({ name: `Gradle Test${suffix}`, command: 'gradle test' });
+  if (fs.existsSync(dirPath) && fs.readdirSync(dirPath).some((f) => f.endsWith('.csproj') || f.endsWith('.sln'))) {
+    gates.push({ name: `Dotnet Test${suffix}`, command: 'dotnet test' });
+  }
+  return gates;
+}
+
+/**
+ * Sincronização aditiva de stacks: adiciona gates de linguagens recém-criadas (ex.: monorepo evolutivo) sem sobrescrever gates existentes.
+ * @param {string} repoRoot
+ * @param {string} configPath
+ */
+export function syncDetectedStacksToConfig(repoRoot, configPath) {
+  if (!fs.existsSync(configPath)) return [];
+  const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+  if (config.autoSyncStacks === false) return [];
+  const existing = Array.isArray(config.gates) ? config.gates : [];
+  const existingCmds = new Set(existing.map((g) => (typeof g?.command === 'string' ? g.command.trim() : '')));
+  const discovered = [...detectManifestGatesInDir(repoRoot, '')];
+  for (const sub of AUTOSYNC_SUBDIRS) {
+    const subPath = path.join(repoRoot, sub);
+    if (fs.existsSync(subPath) && fs.statSync(subPath).isDirectory()) {
+      discovered.push(...detectManifestGatesInDir(subPath, sub));
+    }
+  }
+  const added = discovered.filter((g) => !existingCmds.has(g.command.trim()));
+  if (added.length > 0) {
+    config.gates = [...existing, ...added];
+    fs.writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`, 'utf8');
+  }
+  return added;
+}
+
 function main() {
   const syncThreat = process.argv.includes('--sync-threat');
   const rootIdx = process.argv.indexOf('--root');
@@ -199,6 +259,10 @@ function main() {
 
   const configPath = path.resolve(repoRoot, 'harness.config.json');
   if (!fs.existsSync(configPath)) process.exit(1);
+  const addedGates = syncDetectedStacksToConfig(repoRoot, configPath);
+  if (addedGates.length > 0) {
+    process.stdout.write(`${JSON.stringify({ event: 'stack_autosync_added', added: addedGates.map((g) => g.command) })}\n`);
+  }
   const config = JSON.parse(fs.readFileSync(configPath, 'utf-8'));
   const gates = Array.isArray(config.gates) ? config.gates : [];
   if (gates.length === 0) process.exit(1);

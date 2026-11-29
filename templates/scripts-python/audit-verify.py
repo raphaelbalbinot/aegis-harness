@@ -29,7 +29,7 @@ ALLOWED_BINS = {
     ".venv/Scripts/python.exe", ".venv/bin/python", ".venv/Scripts/pytest.exe", ".venv/bin/pytest",
     "uv", "ruff", "mypy", "php", "composer", "phpunit", "pest", "phpstan",
     "vendor/bin/phpunit", "vendor/bin/pest", "vendor/bin/phpstan", "go",
-    "cargo", "mvn", "gradle", "dotnet",
+    "cargo", "mvn", "gradle", "dotnet", "flutter", "dart", "swift",
 }
 SHELL_METACHARS = re.compile(r"[&|;<>`$'\"\r\n]")
 EVAL_FLAGS = {"-e", "--eval", "-c", "-r"}
@@ -143,9 +143,70 @@ def verify_threat_surface_and_vaccines(repo_root: Path, sync: bool = False) -> d
     return {"ok": True, "synced": False, "surfaceFiles": surface_files, "expectedHash": expected_hash, "errors": []}
 
 
+AUTOSYNC_SUBDIRS = ("backend", "frontend", "api", "web", "server", "client", "app", "mobile")
+FLUTTER_MANIFEST_RE = re.compile(r"^\s*flutter\s*:", re.MULTILINE)
+
+
+def _detect_manifest_gates(dir_path: Path, rel_prefix: str = "") -> list[dict[str, str]]:
+    suffix = f" ({rel_prefix})" if rel_prefix else ""
+    gates: list[dict[str, str]] = []
+    pkg_path = dir_path / "package.json"
+    if pkg_path.is_file():
+        try:
+            pkg = json.loads(pkg_path.read_text(encoding="utf-8"))
+            if (pkg.get("scripts") or {}).get("test"):
+                cmd = f"npm --prefix {rel_prefix} test" if rel_prefix else "npm test"
+                gates.append({"name": f"Automated Test Suite{suffix}", "command": cmd})
+        except Exception:
+            pass
+    if (dir_path / "pyproject.toml").is_file() or (dir_path / "requirements.txt").is_file():
+        gates.append({"name": f"Pytest Suite{suffix}", "command": f"pytest {rel_prefix}" if rel_prefix else "pytest"})
+    if (dir_path / "pubspec.yaml").is_file():
+        clean = re.sub(r"#.*$", "", (dir_path / "pubspec.yaml").read_text(encoding="utf-8", errors="ignore"), flags=re.MULTILINE)
+        is_flutter = bool(FLUTTER_MANIFEST_RE.search(clean))
+        gates.append({"name": f"{'Flutter' if is_flutter else 'Dart'} Test{suffix}", "command": "flutter test" if is_flutter else "dart test"})
+    if (dir_path / "Package.swift").is_file():
+        gates.append({"name": f"Swift Test{suffix}", "command": "swift test"})
+    if (dir_path / "go.mod").is_file():
+        gates.append({"name": f"Go Test{suffix}", "command": "go test ./..."})
+    if (dir_path / "Cargo.toml").is_file():
+        gates.append({"name": f"Cargo Test{suffix}", "command": "cargo test"})
+    if (dir_path / "pom.xml").is_file():
+        gates.append({"name": f"Java Test{suffix}", "command": "mvn test"})
+    elif (dir_path / "build.gradle.kts").is_file() or (dir_path / "build.gradle").is_file():
+        gates.append({"name": f"Gradle Test{suffix}", "command": "gradle test"})
+    if dir_path.is_dir() and any(f.suffix in (".csproj", ".sln") for f in dir_path.iterdir() if f.is_file()):
+        gates.append({"name": f"Dotnet Test{suffix}", "command": "dotnet test"})
+    return gates
+
+
+def sync_detected_stacks_to_config(repo_root: Path, config_path: Path) -> list[dict[str, str]]:
+    if not config_path.is_file():
+        return []
+    config = json.loads(config_path.read_text(encoding="utf-8"))
+    if config.get("autoSyncStacks") is False:
+        return []
+    existing = config.get("gates") if isinstance(config.get("gates"), list) else []
+    existing_cmds = {str(g.get("command", "")).strip() for g in existing if isinstance(g, dict)}
+    discovered = _detect_manifest_gates(repo_root, "")
+    for sub in AUTOSYNC_SUBDIRS:
+        sub_path = repo_root / sub
+        if sub_path.is_dir():
+            discovered.extend(_detect_manifest_gates(sub_path, sub))
+    added = [g for g in discovered if g["command"].strip() not in existing_cmds]
+    if added:
+        config["gates"] = [*existing, *added]
+        config_path.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
+    return added
+
+
 def run_audit_verify(repo_root: Path) -> int:
     guard_ns = _load_hook_guard_ns()
-    gates = _read_gates_from_config(repo_root / "harness.config.json")
+    config_path = repo_root / "harness.config.json"
+    added = sync_detected_stacks_to_config(repo_root, config_path)
+    if added:
+        sys.stdout.write(json.dumps({"event": "stack_autosync_added", "added": [g["command"] for g in added]}) + "\n")
+    gates = _read_gates_from_config(config_path)
     for gate in gates:
         raw_cmd = gate.get("command") if isinstance(gate, dict) else None
         if not raw_cmd:

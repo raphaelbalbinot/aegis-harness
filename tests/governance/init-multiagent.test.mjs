@@ -136,4 +136,50 @@ describe('Aegis Harness v2.0 — Multi-Agent & Multi-OS Bootstrapper (Fatia 4)',
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it('Deve detectar Flutter, Dart puro (sem falso positivo em comentário), Kotlin vs Java, Swift e C#/.NET em Node e Python + Auto-Sync aditivo', async () => {
+    const { syncDetectedStacksToConfig } = await import('../../templates/scripts/audit-verify.mjs');
+    const cases = [
+      { file: 'pubspec.yaml', content: 'name: app\ndependencies:\n  flutter:\n    sdk: flutter\n', lang: 'dart', cmd: 'flutter test' },
+      { file: 'pubspec.yaml', content: 'name: cli\n# flutter:\n#   sdk: flutter\n', lang: 'dart', cmd: 'dart test' },
+      { file: 'build.gradle.kts', content: 'plugins { kotlin("jvm") version "2.0.0" }\n', lang: 'kotlin', cmd: 'gradle test' },
+      { file: 'build.gradle.kts', content: 'plugins { java }\n', lang: 'java', cmd: 'gradle test' },
+      { file: 'Package.swift', content: '// swift-tools-version: 5.9\n', lang: 'swift', cmd: 'swift test' },
+      { file: 'App.csproj', content: '<Project Sdk="Microsoft.NET.Sdk"></Project>\n', lang: 'csharp', cmd: 'dotnet test' },
+    ];
+    for (const c of cases) {
+      const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-stack-'));
+      try {
+        fs.writeFileSync(path.join(tmp, c.file), c.content, 'utf8');
+        const nodeStack = detectProjectStack(tmp);
+        assert.equal(nodeStack.language, c.lang, `Node detect ${c.file}`);
+        assert.ok(nodeStack.gates.some((g) => g.command === c.cmd), `Node gate ${c.cmd}`);
+        const pyOut = execFileSync(
+          'python',
+          ['-c', 'import json, sys; from pathlib import Path; sys.path.insert(0, "bin"); import importlib; m = importlib.import_module("init-harness"); print(json.dumps(m.detect_project_stack(Path(sys.argv[1]))))', tmp],
+          { cwd: REPO_ROOT, encoding: 'utf8' }
+        );
+        const pyStack = JSON.parse(pyOut);
+        assert.equal(pyStack.language, c.lang, `Python detect ${c.file}`);
+        assert.ok(pyStack.gates.some((g) => g.command === c.cmd), `Python gate ${c.cmd}`);
+      } finally {
+        fs.rmSync(tmp, { recursive: true, force: true });
+      }
+    }
+
+    const monoDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-autosync-'));
+    try {
+      const cfgPath = path.join(monoDir, 'harness.config.json');
+      fs.writeFileSync(cfgPath, JSON.stringify({ gates: [{ name: 'Pytest', command: 'pytest' }] }), 'utf8');
+      fs.mkdirSync(path.join(monoDir, 'frontend'), { recursive: true });
+      fs.writeFileSync(path.join(monoDir, 'frontend', 'package.json'), JSON.stringify({ scripts: { test: 'vitest run' } }), 'utf8');
+      const added = syncDetectedStacksToConfig(monoDir, cfgPath);
+      assert.equal(added.length, 1);
+      assert.equal(added[0].command, 'npm --prefix frontend test');
+      const updated = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+      assert.equal(updated.gates.length, 2, 'Auto-sync deve preservar gates existentes e apenas adicionar novos');
+    } finally {
+      fs.rmSync(monoDir, { recursive: true, force: true });
+    }
+  });
 });
