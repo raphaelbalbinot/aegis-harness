@@ -211,6 +211,11 @@ describe('Aegis Harness v2.0 — Multi-Agent & Multi-OS Bootstrapper (Fatia 4)',
       assert.ok(updatedGlobal.mcpServers['my-custom-mcp'], 'Preserva MCP customizado no global');
       assert.equal(updatedGlobal.mcpServers['sequential-thinking'], undefined);
       assert.ok(updatedGlobal.mcpServers['chrome-devtools-mcp']);
+
+      const pluginGlobal = path.join(tmpDir, 'plugin-env', 'mcp_config.json');
+      fs.mkdirSync(path.join(tmpDir, 'plugin-env', 'mcp', 'chrome-devtools-mcp'), { recursive: true });
+      const pluginRes = setupRecommendedMcps({ harnessRoot: REPO_ROOT, targetDir: projDir, agentHost: 'antigravity', setupMcp: false, mcpGlobalPath: pluginGlobal });
+      assert.deepEqual(pluginRes.missingGlobal, [], 'Detecta MCP ativo via plugin em ~/.gemini/antigravity/mcp/');
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }

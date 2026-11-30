@@ -49,6 +49,18 @@ function writeMergedConfig(filePath, templateConfig, skipKeys) {
   return { ok: true, added };
 }
 
+function collectGlobalMcpKeys(globalPath) {
+  const globalConfig = readJsonSafe(globalPath);
+  const keys = new Set(Object.keys(globalConfig?.mcpServers ?? {}));
+  const mcpDir = path.join(path.dirname(globalPath), 'mcp');
+  if (fs.existsSync(mcpDir)) {
+    for (const entry of fs.readdirSync(mcpDir, { withFileTypes: true })) {
+      if (entry.isDirectory()) keys.add(entry.name);
+    }
+  }
+  return keys;
+}
+
 /**
  * Detecta MCPs globais e realiza merge não-destrutivo por projeto ou no global (quando `setupMcp: true`).
  * @param {{ harnessRoot: string; targetDir: string; agentHost: string; setupMcp?: boolean; mcpGlobalPath?: string; print?: (msg: string) => void }} params
@@ -57,8 +69,7 @@ export function setupRecommendedMcps({ harnessRoot, targetDir, agentHost, setupM
   const tplPath = path.join(harnessRoot, 'templates', 'configs', 'mcp-servers.template.json');
   const templateConfig = readJsonSafe(tplPath) ?? {};
   const globalPath = mcpGlobalPath || path.join(os.homedir(), '.gemini', 'antigravity', 'mcp_config.json');
-  const globalConfig = readJsonSafe(globalPath);
-  const globalKeys = new Set(Object.keys(globalConfig?.mcpServers ?? {}));
+  const globalKeys = collectGlobalMcpKeys(globalPath);
   const missingGlobal = DEFAULT_ZERO_KEY_MCPS.filter((k) => !globalKeys.has(k));
 
   if (agentHost === 'claude' || agentHost === 'all') writeMergedConfig(path.join(targetDir, '.mcp.json'), templateConfig, globalKeys);
