@@ -22,20 +22,21 @@ Carregue sob demanda apenas os módulos aplicáveis ao escopo da tarefa:
 
 ### 1.1 Sem Commit Proativo & Staging Cirúrgico
 - **NUNCA** execute `git commit` ou `git push` sem comando expresso do usuário.
-- **Proibido `git add .`, `git add -A` e `git commit -a/--all`:** faça staging cirúrgico apenas dos arquivos da entrega, referenciando a issue (`<type>(<scope>): <descrição> (#<ID>)`), e libere o registro via `plan-collision release --issue <ID>`.
+- **Proibido `git add .`, `git add -A` e `git commit -a/--all`:** faça staging cirúrgico dos arquivos da entrega (`<type>(<scope>): <desc> (#<ID>)`) e libere via `plan-collision release --issue <ID>`.
 
 ### 1.2 Alinhamento, Confidence Gate (≥ 95%) & Gherkin
 - **NUNCA** inicie `BUILD` sem autorização expressa do usuário.
 - **Confidence Gate (≥ 95%):** antes de `RequestFeedback: true` (inclusive `XS_EXPRESS`), todas as decisões de arquitetura, escopo, contrato e UX devem ter **≥ 95% de certeza**; `< 95%` exige **parar e perguntar** (`interview-me`).
 - Todo `implementation_plan.md` (`<appDataDir>/brain/<conversation-id>/`) **DEVE** conter `## 🎯 Confidence Gate (≥ 95%)` e **BDD Gherkin (`Dado / Quando / Então`)**. Nunca grave planos em `tasks/todo.md`.
 - **`idea-refine` condicional:** só em feature nova (`docs/PRD.md`), pós-`interview-me` em aberto ou pedido exploratório (off em bugfix/refactor/`XS_EXPRESS`).
+- **Tríade Viva (`docs/`):** em toda implementação, mudança ou evolução, sincronize `docs/PRD.md` (produto/aceite), `docs/ARCHITECTURE.md` (stack/topologia/contratos) e `docs/DIRETRIZES_DOMINIO.md` (regras de negócio/DDD/qualidade).
 - **Veto Humano (1º Goldfish):** se marcar `❓ Requer decisão humana`, é **proibido** suprimir ou auto-resolver — consulte o usuário (`ask_question`) antes de `RequestFeedback: true`.
 
 ### 1.3 Duplo Portão 🐠 Goldfish Universal & Proporcionalidade (`blast-radius`)
-- Execute `node scripts/blast-radius.mjs <arquivos> --json` (ou `python scripts/blast-radius.py`) **1 única vez na Fase `PLAN`**. Todo plano exige **1º e 2º Portão 🐠 Goldfish (`planGoldfishRequired: true`, `codeGoldfishRequired: true`, `Model: "pro"`)**:
-  - **Passo 1 (`PLAN`):** grave rascunho de `implementation_plan.md` com `RequestFeedback: false`, invoque o **1º Goldfish (`Cold Spec Review`)**, consolide `## 🐠 Relatório Cold Spec Review` (`GF-01..N`) e só então defina `RequestFeedback: true` (bloqueado fisicamente sem Confidence Gate, Gherkin e `GF-01`).
-  - **Execução (`BUILD`):** **`XS_EXPRESS`** (1 arquivo folha `LOW` sem consumidores) roda sequencialmente na sessão principal sem ondas/subagentes DAG; **`FULL_EGM_DAG`** despacha subagentes `slice-executor` por onda com whitelists disjuntas.
-  - **Passo 2 (`REVIEW`):** **SEMPRE obrigatório** antes do `git commit`. Rode `audit-verify` + `review` e invoque o **2º Goldfish (`pro`)** passando **apenas o caminho** `scratch/review_prompt.md` até obter `APROVADO`.
+- Execute `node scripts/blast-radius.mjs <arquivos> --json` (ou `blast-radius.py`) **1x na Fase `PLAN`**. Todo plano exige **1º e 2º 🐠 Goldfish (`planGoldfishRequired: true`, `codeGoldfishRequired: true`, `Model: "pro"`)**:
+  - **Passo 1 (`PLAN`):** grave rascunho de `implementation_plan.md` (`RequestFeedback: false`), rode **1º Goldfish**, consolide `## 🐠 Relatório Cold Spec Review` (`GF-01..N`) e só então `RequestFeedback: true` (bloqueado sem Confidence Gate, Gherkin e `GF-01`).
+  - **Execução (`BUILD`):** **`XS_EXPRESS`** (1 folha `LOW` sem consumidores) roda na sessão principal; **`FULL_EGM_DAG`** despacha `slice-executor` por onda com whitelists disjuntas.
+  - **Passo 2 (`REVIEW`):** **obrigatório** antes do `git commit`. Rode `audit-verify` + `review` e invoque **2º Goldfish (`pro`)** com **apenas o caminho** `scratch/review_prompt.md` até `APROVADO`.
 
 ### 1.4 TDD, Refactor de Qualidade & Escopo Cirúrgico
 - Siga **🔴 RED → 🟢 GREEN → 🔵 REFACTOR**: escreva o teste falhando primeiro (`using-agent-skills/references/test-driven-development.md`), implemente o mínimo e refatore com `code-review-and-quality` + `code-simplification` (`using-agent-skills/references/`) + `clean-code-audit` (`scan-clean-code.mjs`, 22 regras, `CRAP < 10`).
@@ -53,7 +54,7 @@ Carregue sob demanda apenas os módulos aplicáveis ao escopo da tarefa:
 - **`SHIP` & Arquitetura:** `using-agent-skills/references/{git-workflow-and-versioning,shipping-and-launch}.md` | `[archify explainer: on-demand]` e `[archify pr: on-demand]`
 
 ### 1.7 Transparência Enxuta no Chat
-Ao concluir uma entrega, apresente um **resumo executivo compacto (3–5 linhas)** do que mudou e os outputs exatos do micro-gate verde.
+Ao concluir, apresente **resumo executivo compacto (3–5 linhas)** com mudanças e micro-gate verde.
 
 ---
 

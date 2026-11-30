@@ -190,6 +190,14 @@ def _detect_manifest_gates(dir_path: Path, rel_prefix: str = "") -> list[dict[st
     return gates
 
 
+TOOL_EQUIV = {
+    "pytest": r"\bpytest\b", "npm test": r"\b(?:npm|pnpm|yarn)\b.*\btest\b|\bvitest\b|\bjest\b",
+    "gradle test": r"\bgradlew?\b.*\btest\b", "mvn test": r"\bmvnw?\b.*\btest\b", "dotnet test": r"\bdotnet\s+test\b",
+    "flutter test": r"\bflutter\s+test\b", "dart test": r"\bdart\s+test\b", "swift test": r"\bswift\s+test\b",
+    "go test ./...": r"\bgo\s+test\b", "cargo test": r"\bcargo\s+test\b",
+}
+
+
 def sync_detected_stacks_to_config(repo_root: Path, config_path: Path) -> list[dict[str, str]]:
     if not config_path.is_file():
         return []
@@ -198,15 +206,9 @@ def sync_detected_stacks_to_config(repo_root: Path, config_path: Path) -> list[d
         return []
     existing = config.get("gates") if isinstance(config.get("gates"), list) else []
     existing_cmds = [str(g.get("command", "")).strip() for g in existing if isinstance(g, dict)]
-    tool_equiv = {
-        "pytest": r"\bpytest\b", "npm test": r"\b(?:npm|pnpm|yarn)\b.*\btest\b|\bvitest\b|\bjest\b",
-        "gradle test": r"\bgradlew?\b.*\btest\b", "mvn test": r"\bmvnw?\b.*\btest\b", "dotnet test": r"\bdotnet\s+test\b",
-        "flutter test": r"\bflutter\s+test\b", "dart test": r"\bdart\s+test\b", "swift test": r"\bswift\s+test\b",
-        "go test ./...": r"\bgo\s+test\b", "cargo test": r"\bcargo\s+test\b",
-    }
 
     def _has_equiv(cmd: str) -> bool:
-        pat = tool_equiv.get(cmd)
+        pat = TOOL_EQUIV.get(cmd)
         return any(e == cmd or (pat is not None and bool(re.search(pat, e))) for e in existing_cmds)
 
     discovered = _detect_manifest_gates(repo_root, "")
