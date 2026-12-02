@@ -116,8 +116,8 @@ sequenceDiagram
    - **Alarme de Porta Nova (`<!-- aegis-surface-hash -->` + `--sync-threat`):** ao criar nova rota/auth/storage/IA (Node, Python, Go ou PHP), `blast-radius` aciona `mantis-advise` e `audit-verify.{mjs,py}` bloqueia fisicamente a entrega se o hash não estiver sincronizado.
    - **Vacina Permanente (`Threat-to-Vaccine` por `TM-*`):** toda nova ameaça identificada no dia a dia exige vínculo físico na coluna *Vacina Automática* com uma regra `rules/*.yml` (`ast-grep`) ou teste real em `tests/**` — fim do "post-it" passivo.
    - **Pré-Injeção no 2º Goldfish (`review.{mjs,py}`):** injeta as linhas `| TM-* |` + vacinas em `scratch/review_prompt.md`, somado ao hardening pós-Mantis Pass 1 (`verifiedBlobs`, `ALLOWED_BINS`, `pinnedCommit` SHA-40).
-2. **Arquitetura `59 Agent Skills em 10 Hubs Idempotentes` (incluindo `Hallmark v2.0`):**
-   - Consolida as 59 skills em 10 hubs limpos (`using-agent-skills`, `web-quality-audit`, `mantis-meta-agent` + `mantis-advise`, `archify`, `modern-web-guidance`, `chrome-extensions`, `hallmark` e 3 soberanas), com suporte Dual-Runtime (`Node.js >= 20` OU `Python >= 3.10`) e `--upgrade`.
+2. **Arquitetura `61 Agent Skills em 12 Hubs Idempotentes` (incluindo `Hallmark v2.0`, `skill-inspector` e `safe-anything`):**
+   - Consolida as 61 skills em 12 hubs limpos (`using-agent-skills`, `web-quality-audit`, `mantis-meta-agent` + `mantis-advise`, `archify`, `modern-web-guidance`, `chrome-extensions`, `hallmark`, `safe-anything` e 4 soberanas), com suporte Dual-Runtime (`Node.js >= 20` OU `Python >= 3.10`) e `--upgrade`.
 
 ---
 

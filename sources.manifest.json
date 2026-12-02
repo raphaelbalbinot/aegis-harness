@@ -123,13 +123,23 @@
       "excludeFileSuffixes": [".test.mjs"]
     },
     {
+      "id": "safe-anything",
+      "repo": "https://github.com/erkamyaman/safe-anything.git",
+      "branch": "main",
+      "remoteSubdir": "skills",
+      "fallbackDir": "skills/fallback-cache/safe-anything",
+      "skills": ["safe-anything"],
+      "pinnedCommit": "3e804d8bd96ef9a61eaa5cb9408e963a4ab9d5f4"
+    },
+    {
       "id": "aegis-sovereign",
       "repo": null,
       "fallbackDir": "skills/sovereign",
       "skills": [
         "clean-code-audit",
         "dag-slice-orchestrator",
-        "egm-goldfish-review"
+        "egm-goldfish-review",
+        "skill-inspector"
       ]
     }
   ]

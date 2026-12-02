@@ -30,7 +30,7 @@ Passive `.cursorrules` and prompt packs feel fast on **Day 1** and collapse by *
 | :--- | :--- | :--- |
 | **Prompt / Rules Pack** (`.md` files) | Suggests best practices via passive text. | Silently truncated (`> 24 KB`), forgotten in long chats, no physical enforcement, *self-review bias*. |
 | **Agent Framework** (LangChain, CrewAI) | Builds AI features/chatbots inside your product. | Does not govern your repository's engineering lifecycle, diffs, AST, or commits. |
-| **Aegis Engineering Harness** | **Constitution (`< 22 KB`) + 59 Skills + `PreToolUse` Hooks + Dual Cold Auditor + SHA-256 Sandbox + 12 Deterministic Gates.** | Physically blocks unapproved plans, out-of-scope edits, unverified security surfaces, and unstamped commits across **8+ AI agents**. |
+| **Aegis Engineering Harness** | **Constitution (`< 22 KB`) + 61 Skills + `PreToolUse` Hooks + Dual Cold Auditor + SHA-256 Sandbox + 12 Deterministic Gates.** | Physically blocks unapproved plans, out-of-scope edits, unverified security surfaces, and unstamped commits across **8+ AI agents**. |
 
 ---
 
@@ -150,7 +150,7 @@ Powered by **Section 0 (Universal Multi-Agent Routing)** in `AGENTS.md` and Dual
 ## 📚 Deep-Dive Reference
 
 <details>
-<summary><strong>1. Catalog of 59 Agent Skills in 10 Idempotent Hubs (Upstream + Offline Fallback)</strong></summary>
+<summary><strong>1. Catalog of 61 Agent Skills in 12 Idempotent Hubs (Upstream + Offline Fallback)</strong></summary>
 
 - **Engineering (26 skills — `addyosmani/agent-skills` → Hub `using-agent-skills`):** `interview-me`, `idea-refine`, `doubt-driven-development`, `spec-driven-development`, `test-driven-development`, `code-review-and-quality`, `accessibility-engineering`, `security-and-hardening`, etc.
 - **Web Quality (6 skills — `addyosmani/web-quality-skills` → Hub `web-quality-audit`):** `accessibility`, `core-web-vitals`, `performance`, `seo`, `best-practices`.
@@ -158,7 +158,8 @@ Powered by **Section 0 (Universal Multi-Agent Routing)** in `AGENTS.md` and Dual
 - **Living Architecture (2 skills — `tt-a1i/archify` v3.3 → Hub `archify`):** `archify`, `archify-pr`.
 - **Defensive Security (19 skills — `google/mantis` → Hubs `mantis-meta-agent` + `mantis-advise`):** 15-stage pipeline + Shift-Left advisory.
 - **Design Engineering (1 skill — `nutlope/hallmark` v2.0):** `hallmark`.
-- **Aegis Sovereign Core (3 skills — `skills/sovereign/`):** `egm-goldfish-review`, `dag-slice-orchestrator`, `clean-code-audit` (22 rules + `CRAP < 10`).
+- **Aegis Sovereign Core (4 skills — `skills/sovereign/`):** `egm-goldfish-review`, `dag-slice-orchestrator`, `clean-code-audit` (22 rules + `CRAP < 10`), `skill-inspector` (NVIDIA SkillSpector + semantic audit).
+- **Supply Chain & Agent Security (1 skill — upstream + offline fallback):** `safe-anything` (secrets, Dockerfiles, OSV.dev CVEs, and `.mcp.json`/`hooks.json` audit).
 
 All upstream skills are pinned by SHA-40 commit in `sources.manifest.json` with an embedded offline cache (`skills/fallback-cache/`) for corporate/air-gapped networks.
 

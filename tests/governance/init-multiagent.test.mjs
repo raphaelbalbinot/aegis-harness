@@ -68,11 +68,13 @@ describe('Aegis Harness v2.0 — Multi-Agent & Multi-OS Bootstrapper (Fatia 4)',
     }
   });
   
-  it('Deve consolidar Mantis e Hubs (10 Hubs + limpeza RETIRED_SKILLS)', () => {
+  it('Deve consolidar Mantis e Hubs (12 Hubs + limpeza RETIRED_SKILLS)', () => {
     const skillsDir = path.join(sharedDir, '.agents', 'skills');
     assert.ok(fs.existsSync(path.join(skillsDir, 'mantis-meta-agent')), 'Mantis Hub existe');
     assert.ok(fs.existsSync(path.join(skillsDir, 'mantis-meta-agent', 'references', 'mantis-plan.md')), 'Sub-skill movida para references');
     assert.ok(fs.existsSync(path.join(skillsDir, 'using-agent-skills', 'references', 'accessibility-engineering.md')), 'Hub using-agent-skills consolidado');
+    assert.ok(fs.existsSync(path.join(skillsDir, 'skill-inspector', 'SKILL.md')), 'Hub soberano skill-inspector instalado');
+    assert.ok(fs.existsSync(path.join(skillsDir, 'safe-anything', 'SKILL.md')), 'Hub safe-anything instalado (fallback offline)');
     assert.equal(fs.existsSync(path.join(skillsDir, 'mcp-ecosystem-guide')), false, 'Skill aposentada removida');
   });
 

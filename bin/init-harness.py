@@ -56,6 +56,8 @@ HUB_MAP: dict[str, list[str]] = {
     "clean-code-audit": [],
     "dag-slice-orchestrator": [],
     "egm-goldfish-review": [],
+    "safe-anything": [],
+    "skill-inspector": [],
 }
 RETIRED_SKILLS = ("mcp-ecosystem-guide",)
 MANTIS_ISOLATED_TOP = {"mantis-meta-agent", "mantis-advise"}

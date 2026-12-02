@@ -4,7 +4,7 @@
  * bin/init-harness.mjs — Aegis Harness Polyglot & Dual-Runtime Bootstrapper
  *
  * Detecta stacks políglotas (TS/JS, Python, PHP, Go, Rust, Java, C#), sincroniza
- * 59 Agent Skills consolidadas em 10 Hubs idempotentes e instala bridges Multi-IDE.
+ * 61 Agent Skills consolidadas em 12 Hubs idempotentes e instala bridges Multi-IDE.
  */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -65,6 +65,8 @@ const HUB_MAP = {
   'clean-code-audit': [],
   'dag-slice-orchestrator': [],
   'egm-goldfish-review': [],
+  'safe-anything': [],
+  'skill-inspector': [],
 };
 const RETIRED_SKILLS = ['mcp-ecosystem-guide'];
 const MANTIS_ISOLATED_TOP = new Set(['mantis-meta-agent', 'mantis-advise']);
@@ -453,7 +455,7 @@ export function consolidateMantisHubSkill(targetSkillsDir) {
 }
 
 /**
- * Consolida as 59 Agent Skills nos 10 Hubs canônicos com índice idempotente e limpeza de upgrades.
+ * Consolida as 61 Agent Skills nos 12 Hubs canônicos com índice idempotente e limpeza de upgrades.
  * Exemplo: consolidateSkillHubs(path.join(targetDir, '.agents', 'skills'));
  * @param {string} targetSkillsDir
  */
