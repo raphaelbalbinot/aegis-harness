@@ -27,7 +27,7 @@ Carregue sob demanda apenas os módulos aplicáveis ao escopo da tarefa:
 ### 1.2 Alinhamento, Confidence Gate (≥ 95%) & Gherkin
 - **NUNCA** inicie `BUILD` sem autorização expressa do usuário.
 - **Confidence Gate (≥ 95%):** antes de `RequestFeedback: true` (inclusive `XS_EXPRESS`), arquitetura, escopo, contrato e UX devem ter **≥ 95% de certeza**; `< 95%` exige `interview-me`.
-- Todo `implementation_plan.md` (`<appDataDir>/brain/<conversation-id>/`) **DEVE** abrir com **Objetivo Geral em linguagem simples (2–3 frases)**, `## 🎯 Confidence Gate (≥ 95%)` e **BDD Gherkin (`Dado / Quando / Então`)**. Nunca grave em `tasks/todo.md`.
+- Todo `implementation_plan.md` (`<appDataDir>/brain/<conversation-id>/`) **DEVE** abrir com **`## 💡 Objetivo`** (2–3 frases sem jargão), `## 🎯 Confidence Gate (≥ 95%)` e **BDD Gherkin (`Dado / Quando / Então`)**. Nunca grave em `tasks/todo.md`.
 - **`idea-refine` condicional:** só em feature nova (`docs/PRD.md`), pós-`interview-me` em aberto ou pedido exploratório (off em bugfix/refactor/`XS_EXPRESS`).
 - **Tríade Viva (`docs/`):** em toda implementação, mudança ou evolução, sincronize `docs/PRD.md` (produto/aceite), `docs/ARCHITECTURE.md` (stack/topologia/contratos) e `docs/DIRETRIZES_DOMINIO.md` (regras de negócio/DDD/qualidade).
 - **Veto Humano (1º Goldfish):** se marcar `❓ Requer decisão humana`, é **proibido** suprimir ou auto-resolver — consulte o usuário (`ask_question`) antes de `RequestFeedback: true`.

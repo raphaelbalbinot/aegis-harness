@@ -50,7 +50,7 @@ Sempre que `node scripts/blast-radius.mjs <arquivos> --json` retornar `ceremonyT
 ### Passo a Passo de Execução (Fase `PLAN`)
 1. **Preparação pelo 🐘 Elephant:**
    - Executar `node scripts/blast-radius.mjs <arquivos> --json` e `node scripts/plan-collision.mjs register --issue <ID> --files <csv>`.
-   - Elaborar o `implementation_plan.md` abrindo com o cabeçalho (`Status`, `Issue Oficial`, `Próxima Fatia`) e **`## 💡 Objetivo Geral (Linguagem Simples)`** (2–3 frases explicando o propósito e valor da entrega sem jargão técnico), seguido de `## 🎯 Confidence Gate (≥ 95%)`, **Boost Trade-off Matrix (`Opção A vs. Opção B`)** e cenários **BDD Gherkin (`Dado / Quando / Então`)** espelhados 1:1 com a Issue.
+   - Elaborar o `implementation_plan.md` abrindo com o cabeçalho (`Status`, `Issue Oficial`, `Próxima Fatia`) e **`## 💡 Objetivo`** (2–3 frases explicando o propósito e valor da entrega sem jargão técnico), seguido de `## 🎯 Confidence Gate (≥ 95%)`, **Boost Trade-off Matrix (`Opção A vs. Opção B`)** e cenários **BDD Gherkin (`Dado / Quando / Então`)** espelhados 1:1 com a Issue.
 2. **Invocação do 🐠 Goldfish Cold Spec Auditor:**
    - Despachar o subagente conforme a **Matriz Multi-Host (Seção 1.2)** passando exclusivamente:
      - O caminho absoluto do `implementation_plan.md`;
