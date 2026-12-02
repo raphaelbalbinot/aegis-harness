@@ -132,6 +132,15 @@
       "pinnedCommit": "3e804d8bd96ef9a61eaa5cb9408e963a4ab9d5f4"
     },
     {
+      "id": "google-gemini-demolab",
+      "repo": "https://github.com/google-gemini/demolab.git",
+      "branch": "main",
+      "remoteSubdir": "skills",
+      "fallbackDir": "skills/fallback-cache/google-gemini-demolab",
+      "skills": ["deep-research"],
+      "pinnedCommit": "6a5e364114af46a31afd64f833a41e3d83271da6"
+    },
+    {
       "id": "aegis-sovereign",
       "repo": null,
       "fallbackDir": "skills/sovereign",

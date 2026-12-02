@@ -7,7 +7,7 @@
 [![Node >= 20](https://img.shields.io/badge/Node.js-%3E%3D20-339933?logo=nodedotjs&logoColor=white)](#quick-start)
 [![Python >= 3.10](https://img.shields.io/badge/Python-%3E%3D3.10-3776AB?logo=python&logoColor=white)](#quick-start)
 [![Multi-Agent](https://img.shields.io/badge/Agents-8%2B%20IDEs%20%26%20CLIs-orange)](#works-with-your-ai-agent)
-[![Skills](https://img.shields.io/badge/Agent%20Skills-60%20in%2011%20Hubs-blue)](#under-the-hood-7-blocks-in-your-repo)
+[![Skills](https://img.shields.io/badge/Agent%20Skills-62%20in%2013%20Hubs-blue)](#under-the-hood-7-blocks-in-your-repo)
 [![Tests](https://img.shields.io/badge/Governance%20Tests-45%20passing-brightgreen)](#verify-it-yourself-zero-api-cost)
 [![Dogfooding](https://img.shields.io/badge/Dogfooding-Self--governed%20by%20Aegis-success)](#verify-it-yourself-zero-api-cost)
 
@@ -30,7 +30,7 @@ Passive `.cursorrules` and prompt packs feel fast on **Day 1** and collapse by *
 | :--- | :--- | :--- |
 | **Prompt / Rules Pack** (`.md` files) | Suggests best practices via passive text. | Silently truncated (`> 24 KB`), forgotten in long chats, no physical enforcement, *self-review bias*. |
 | **Agent Framework** (LangChain, CrewAI) | Builds AI features/chatbots inside your product. | Does not govern your repository's engineering lifecycle, diffs, AST, or commits. |
-| **Aegis Engineering Harness** | **Constitution (`< 22 KB`) + 61 Skills + `PreToolUse` Hooks + Dual Cold Auditor + SHA-256 Sandbox + 12 Deterministic Gates.** | Physically blocks unapproved plans, out-of-scope edits, unverified security surfaces, and unstamped commits across **8+ AI agents**. |
+| **Aegis Engineering Harness** | **Constitution (`< 22 KB`) + 62 Skills + `PreToolUse` Hooks + Dual Cold Auditor + SHA-256 Sandbox + 12 Deterministic Gates.** | Physically blocks unapproved plans, out-of-scope edits, unverified security surfaces, and unstamped commits across **8+ AI agents**. |
 
 ---
 
@@ -121,7 +121,7 @@ No external server, no SaaS lock-in, no black box — just versioned files and l
 flowchart TD
     B1["1. Constitution<br/>AGENTS.md (< 22 KB) + .agents/rules/"] -->|"reads & updates"| B2["2. Living Docs<br/>PRD, Architecture, Threat Model"]
     B1 -->|"triggers"| B3["3. Aegis Core Skills (4)<br/>Goldfish, DAG, Clean Code, MCP"]
-    B1 -->|"triggers on demand"| B4["4. Ecosystem Skills (56)<br/>Addy Osmani, Mantis, Archify, Hallmark"]
+    B1 -->|"triggers on demand"| B4["4. Ecosystem Skills (58)<br/>Addy Osmani, Mantis, Archify, Hallmark, DemoLab"]
 
     B2 & B3 & B4 -->|"drive & feed"| B5["5. Deterministic Engines<br/>blast-radius, audit-verify, review"]
     B5 -->|"writes proofs & hashes"| B6["6. State & Stamps<br/>.git/active-plans + gate-stamp"]
@@ -150,7 +150,7 @@ Powered by **Section 0 (Universal Multi-Agent Routing)** in `AGENTS.md` and Dual
 ## 📚 Deep-Dive Reference
 
 <details>
-<summary><strong>1. Catalog of 61 Agent Skills in 12 Idempotent Hubs (Upstream + Offline Fallback)</strong></summary>
+<summary><strong>1. Catalog of 62 Agent Skills in 13 Idempotent Hubs (Upstream + Offline Fallback)</strong></summary>
 
 - **Engineering (26 skills — `addyosmani/agent-skills` → Hub `using-agent-skills`):** `interview-me`, `idea-refine`, `doubt-driven-development`, `spec-driven-development`, `test-driven-development`, `code-review-and-quality`, `accessibility-engineering`, `security-and-hardening`, etc.
 - **Web Quality (6 skills — `addyosmani/web-quality-skills` → Hub `web-quality-audit`):** `accessibility`, `core-web-vitals`, `performance`, `seo`, `best-practices`.
@@ -158,6 +158,7 @@ Powered by **Section 0 (Universal Multi-Agent Routing)** in `AGENTS.md` and Dual
 - **Living Architecture (2 skills — `tt-a1i/archify` v3.3 → Hub `archify`):** `archify`, `archify-pr`.
 - **Defensive Security (19 skills — `google/mantis` → Hubs `mantis-meta-agent` + `mantis-advise`):** 15-stage pipeline + Shift-Left advisory.
 - **Design Engineering (1 skill — `nutlope/hallmark` v2.0):** `hallmark`.
+- **Multi-Agent Research (1 skill — `google-gemini/demolab`):** `deep-research` (parallel subagent research with primary-source verification and cited synthesis).
 - **Aegis Sovereign Core (4 skills — `skills/sovereign/`):** `egm-goldfish-review`, `dag-slice-orchestrator`, `clean-code-audit` (22 rules + `CRAP < 10`), `skill-inspector` (NVIDIA SkillSpector + semantic audit).
 - **Supply Chain & Agent Security (1 skill — upstream + offline fallback):** `safe-anything` (secrets, Dockerfiles, OSV.dev CVEs, and `.mcp.json`/`hooks.json` audit).
 

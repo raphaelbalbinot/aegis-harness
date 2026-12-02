@@ -55,6 +55,7 @@ HUB_MAP: dict[str, list[str]] = {
     "hallmark": [],
     "clean-code-audit": [],
     "dag-slice-orchestrator": [],
+    "deep-research": [],
     "egm-goldfish-review": [],
     "safe-anything": [],
     "skill-inspector": [],

@@ -7,7 +7,7 @@
 [![Node >= 20](https://img.shields.io/badge/Node.js-%3E%3D20-339933?logo=nodedotjs&logoColor=white)](#início-rápido-30-segundos)
 [![Python >= 3.10](https://img.shields.io/badge/Python-%3E%3D3.10-3776AB?logo=python&logoColor=white)](#início-rápido-30-segundos)
 [![Multi-Agente](https://img.shields.io/badge/Agentes-8%2B%20IDEs%20e%20CLIs-orange)](#compatibilidade-multi-agente-e-linguagens)
-[![Skills](https://img.shields.io/badge/Agent%20Skills-60%20em%2011%20Hubs-blue)](#por-baixo-do-capô-7-blocos-no-seu-repositório)
+[![Skills](https://img.shields.io/badge/Agent%20Skills-62%20em%2013%20Hubs-blue)](#por-baixo-do-capô-7-blocos-no-seu-repositório)
 [![Testes](https://img.shields.io/badge/Testes%20de%20Governança-45%20verdes-brightgreen)](#comprove-na-prática-custo-zero-de-api)
 [![Dogfooding](https://img.shields.io/badge/Dogfooding-Governado%20pelo%20pr%C3%B3prio%20Aegis-success)](#comprove-na-prática-custo-zero-de-api)
 
@@ -30,7 +30,7 @@ O **Aegis Harness** não é um pacote de prompts nem um SDK de chatbots. É um *
 | :--- | :--- | :--- |
 | **Prompt / Rules Pack** (`.md` soltos) | Sugere boas práticas via texto passivo. | Truncamento silencioso (`> 24 KB`), esquecimento em sessões longas, sem trava física e *self-review bias*. |
 | **Agent Framework** (LangChain, CrewAI) | Cria chatbots e fluxos de IA dentro do seu produto. | Não governa o ciclo de engenharia do repositório, diffs, AST ou commits. |
-| **Aegis Engineering Harness** | **Constituição (`< 22 KB`) + 61 Skills + Hooks `PreToolUse` + Duplo Auditor a Frio + Sandbox SHA-256 + 12 Portões.** | Bloqueia fisicamente planos sem auditoria, edições fora da fatia, portas de segurança sem vacina e commits sem carimbo em **8+ agentes de IA**. |
+| **Aegis Engineering Harness** | **Constituição (`< 22 KB`) + 62 Skills + Hooks `PreToolUse` + Duplo Auditor a Frio + Sandbox SHA-256 + 12 Portões.** | Bloqueia fisicamente planos sem auditoria, edições fora da fatia, portas de segurança sem vacina e commits sem carimbo em **8+ agentes de IA**. |
 
 ---
 
@@ -121,7 +121,7 @@ Sem servidor externo, sem lock-in e sem caixa-preta — apenas arquivos versiona
 flowchart TD
     B1["1. Constituição<br/>AGENTS.md (< 22 KB) + .agents/rules/"] -->|"lê e atualiza"| B2["2. Docs Vivos<br/>PRD, Arquitetura, Threat Model"]
     B1 -->|"aciona"| B3["3. Skills Aegis (4)<br/>Goldfish, DAG, Clean Code, MCP"]
-    B1 -->|"aciona sob demanda"| B4["4. Ecossistema (56)<br/>Addy Osmani, Mantis, Archify, Hallmark"]
+    B1 -->|"aciona sob demanda"| B4["4. Ecossistema (58)<br/>Addy Osmani, Mantis, Archify, Hallmark, DemoLab"]
 
     B2 & B3 & B4 -->|"disparam e alimentam"| B5["5. Motores Determinísticos<br/>blast-radius, audit-verify, review"]
     B5 -->|"grava provas e hashes"| B6["6. Estado e Carimbos<br/>.git/active-plans + gate-stamp"]
@@ -150,7 +150,7 @@ Graças à **Seção 0 (Roteamento Modular Universal)** em `AGENTS.md` e aos mot
 ## 📚 Referência Técnica (Expandir)
 
 <details>
-<summary><strong>1. Catálogo de 61 Agent Skills em 12 Hubs Idempotentes (Upstream + Fallback Offline)</strong></summary>
+<summary><strong>1. Catálogo de 62 Agent Skills em 13 Hubs Idempotentes (Upstream + Fallback Offline)</strong></summary>
 
 - **Engenharia (26 skills — `addyosmani/agent-skills` → Hub `using-agent-skills`):** `interview-me`, `idea-refine`, `doubt-driven-development`, `spec-driven-development`, `test-driven-development`, `code-review-and-quality`, `accessibility-engineering`, `security-and-hardening`, etc.
 - **Qualidade Web (6 skills — `addyosmani/web-quality-skills` → Hub `web-quality-audit`):** `accessibility`, `core-web-vitals`, `performance`, `seo`, `best-practices`.
@@ -158,6 +158,7 @@ Graças à **Seção 0 (Roteamento Modular Universal)** em `AGENTS.md` e aos mot
 - **Arquitetura Viva (2 skills — `tt-a1i/archify` v3.3 → Hub `archify`):** `archify`, `archify-pr`.
 - **Segurança Defensiva (19 skills — `google/mantis` → Hubs `mantis-meta-agent` + `mantis-advise`):** pipeline de 15 estágios + consultoria Shift-Left.
 - **Design Engineering (1 skill — `nutlope/hallmark` v2.0):** `hallmark`.
+- **Pesquisa Multi-Agente (1 skill — `google-gemini/demolab`):** `deep-research` (pesquisa paralela por subagentes com verificação em fontes primárias e síntese citada).
 - **Núcleo Soberano Aegis (4 skills — `skills/sovereign/`):** `egm-goldfish-review`, `dag-slice-orchestrator`, `clean-code-audit` (22 regras + `CRAP < 10`), `skill-inspector` (NVIDIA SkillSpector + auditoria semântica).
 - **Segurança de Supply Chain & Agentes (1 skill — upstream + fallback offline):** `safe-anything` (segredos, Dockerfiles, CVEs OSV.dev e auditoria de `.mcp.json`/`hooks.json`).
 
