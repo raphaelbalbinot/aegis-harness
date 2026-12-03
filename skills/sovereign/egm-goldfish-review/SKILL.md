@@ -35,10 +35,12 @@ Esta skill codifica o protocolo operacional completo da separação cognitiva en
 
 | Portão / Papel | **Google Antigravity** | **Anthropic Claude Code** | **OpenAI Codex CLI** |
 | :--- | :--- | :--- | :--- |
-| **1º Portão — Cold Spec Auditor (`PLAN`)** | `invoke_subagent(TypeName: "research", Model: "pro", Role: "Goldfish Cold Spec Auditor")` | Subagente nativo `.claude/agents/goldfish-auditor.md` via tool `Task` / `Agent` (`subagent_type: "goldfish-auditor"`) | `codex exec --sandbox read-only "Audite implementation_plan.md conforme egm-goldfish-review (Portão 1)"` |
-| **2º Portão — Goldfish de Implementação (`REVIEW`)** | `invoke_subagent(TypeName: "research", Model: "pro", Role: "Revisor Tecnico Senior - EGM Goldfish")` lendo `scratch/review_prompt.md` | Subagente `.claude/agents/goldfish-auditor.md` via tool `Task` / `Agent` lendo `scratch/review_prompt.md` | `codex exec --sandbox read-only "Leia scratch/review_prompt.md e emita veredito APROVADO ou REPROVADO nos 4 Eixos"` |
+| **1º Portão — Cold Spec Auditor (`PLAN`)** | `invoke_subagent(TypeName: "research", Model: "pro" \| "inherit", Role: "Goldfish Cold Spec Auditor")` *(ver Guarda Antigravity abaixo)* | Subagente nativo `.claude/agents/goldfish-auditor.md` via tool `Task` / `Agent` (`subagent_type: "goldfish-auditor"`) | `codex exec --sandbox read-only "Audite implementation_plan.md conforme egm-goldfish-review (Portão 1)"` |
+| **2º Portão — Goldfish de Implementação (`REVIEW`)** | `invoke_subagent(TypeName: "research", Model: "pro" \| "inherit", Role: "Revisor Tecnico Senior - EGM Goldfish")` lendo `scratch/review_prompt.md` *(ver Guarda Antigravity abaixo)* | Subagente `.claude/agents/goldfish-auditor.md` via tool `Task` / `Agent` lendo `scratch/review_prompt.md` | `codex exec --sandbox read-only "Leia scratch/review_prompt.md e emita veredito APROVADO ou REPROVADO nos 4 Eixos"` |
 
-> **Blindagem contra Roteamento Dinâmico / Modo Orchestrator:** O auditor 🐠 Goldfish **NUNCA** deve herdar um modelo executor rápido (como `Hydrogen` / `flash_lite`) em IDEs com modo *Orchestrator* ou roteamento automático de modelos. Fixar `Model: "pro"` (ou equivalente de raciocínio/frontier no host) garante que a revisão adversarial em contexto frio nunca seja rebaixada silenciosamente.
+> **Guarda Antigravity (`pro` → Carbon) & Blindagem contra Downgrade:**
+> - **No Antigravity:** antes de usar `Model: "pro"` nos Portões 1 e 2, verifique no `transcript.jsonl` (ou sonda de 1 turno `"ok"`) se o alias `"pro"` resolve para **Carbon** (`gemini-4-carbon*`). Se resolver para Carbon, use `Model: "pro"`; se resolver para geração anterior (ex.: `gemini-3.1-pro-*`), use **`Model: "inherit"`** (evitando downgrade silencioso e mantendo o contexto 100% frio).
+> - **Em todas as IDEs:** o auditor 🐠 Goldfish **NUNCA** deve rodar em modelo rápido (`flash_lite` / `flash` / `haiku` / `codex-mini`). No **1º Portão**, audite também se a tabela DAG atribuiu `flash` / `flash_lite` (Tier 1) às fatias `XS`/`S` de `Blast Radius: LOW` (`docs/`, templates, schemas lineares, testes de contrato).
 
 ---
 

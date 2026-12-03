@@ -33,10 +33,10 @@ Carregue sob demanda apenas os módulos aplicáveis ao escopo da tarefa:
 - **Veto Humano (1º Goldfish):** se marcar `❓ Requer decisão humana`, é **proibido** suprimir ou auto-resolver — consulte o usuário (`ask_question`) antes de `RequestFeedback: true`.
 
 ### 1.3 Duplo Portão 🐠 Goldfish Universal & Proporcionalidade (`blast-radius`)
-- Execute `node scripts/blast-radius.mjs <arquivos> --json` (ou `blast-radius.py`) **1x na Fase `PLAN`**. Todo plano exige **1º e 2º 🐠 Goldfish (`planGoldfishRequired: true`, `codeGoldfishRequired: true`, `Model: "pro"`)**:
-  - **Passo 1 (`PLAN`):** grave rascunho de `implementation_plan.md` (`RequestFeedback: false`), rode **1º Goldfish**, consolide `## 🐠 Relatório Cold Spec Review` (`GF-01..N`) e só então `RequestFeedback: true` (bloqueado sem Confidence Gate, Gherkin e `GF-01`).
-  - **Execução (`BUILD`):** **`XS_EXPRESS`** (1 folha `LOW` sem consumidores) roda na sessão principal; **`FULL_EGM_DAG`** despacha `slice-executor` por onda com whitelists disjuntas.
-  - **Passo 2 (`REVIEW`):** **obrigatório** antes do `git commit`. Rode `audit-verify` + `review` e invoque **2º Goldfish (`pro`)** com **apenas o caminho** `scratch/review_prompt.md` até `APROVADO`.
+- Rode `blast-radius` **1x no `PLAN`**. Todo plano exige **1º e 2º 🐠 Goldfish**:
+  - **Passo 1 (`PLAN`):** rascunho (`RequestFeedback: false`) → **1º Goldfish** → `GF-01..N` → `RequestFeedback: true`.
+  - **Execução (`BUILD`) & Modelos:** `XS_EXPRESS` roda na sessão principal; `FULL_EGM_DAG` despacha `slice-executor` por onda (`flash_lite` triviais, `flash` fatias `XS`/`S` bem mapeadas/`docs/`, `inherit` `M`, `pro` `HIGH`/Retry). **Guarda Antigravity:** antes de `Model: "pro"`, cheque se resolve para `Carbon` (`gemini-4-carbon*`); senão use `"inherit"`.
+  - **Passo 2 (`REVIEW`):** antes do `git commit`, rode `audit-verify` + `review` e **2º Goldfish** (Guarda Antigravity) lendo `scratch/review_prompt.md` até `APROVADO`.
 
 ### 1.4 TDD, Refactor de Qualidade & Escopo Cirúrgico
 - Siga **🔴 RED → 🟢 GREEN → 🔵 REFACTOR**: escreva o teste falhando primeiro (`using-agent-skills/references/test-driven-development.md`), implemente o mínimo e refatore com `code-review-and-quality` + `code-simplification` (`using-agent-skills/references/`) + `clean-code-audit` (`scan-clean-code.mjs`, 22 regras, `CRAP < 10`).
