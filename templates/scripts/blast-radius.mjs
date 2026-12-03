@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -67,6 +68,8 @@ const DEFAULT_SECURITY_SURFACE_REGEX =
 
 const WEB_FILE_REGEX = /\.(?:tsx|jsx|css|scss|html|vue|svelte)$/i;
 
+const BLAST_CONFIG_CACHE = new Map();
+
 /**
  * Carrega padrões customizados de `harness.config.json` (se existir) para manter o script 100% agnóstico de projeto.
  * @param {string} [repoRoot]
@@ -74,7 +77,9 @@ const WEB_FILE_REGEX = /\.(?:tsx|jsx|css|scss|html|vue|svelte)$/i;
 function loadHarnessBlastConfig(repoRoot = process.cwd()) {
   try {
     const cfgPath = path.join(repoRoot, 'harness.config.json');
-    if (!fs.existsSync(cfgPath)) return { securityRegexes: [] };
+    const { mtimeMs } = fs.statSync(cfgPath);
+    const cached = BLAST_CONFIG_CACHE.get(cfgPath);
+    if (cached && cached.mtimeMs === mtimeMs) return cached.value;
     const parsed = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
     const rawPatterns = Array.isArray(parsed?.blastRadius?.securityPatterns) ? parsed.blastRadius.securityPatterns : [];
     const securityRegexes = rawPatterns
@@ -82,7 +87,9 @@ function loadHarnessBlastConfig(repoRoot = process.cwd()) {
         try { return new RegExp(p, 'i'); } catch { return null; }
       })
       .filter(Boolean);
-    return { securityRegexes };
+    const value = { securityRegexes };
+    BLAST_CONFIG_CACHE.set(cfgPath, { mtimeMs, value });
+    return value;
   } catch {
     return { securityRegexes: [] };
   }
@@ -240,8 +247,38 @@ function detectGovernanceAxis(filePath) {
   return { id: 'D_UI_AND_EDITOR', label: 'Eixo D — Interface & Experiência do Usuário' };
 }
 
+const GIT_LIST_MAX_BUFFER = 64 * 1024 * 1024;
+
+function listSourceFilesViaGit(dir) {
+  try {
+    const out = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
+      cwd: dir,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+      maxBuffer: GIT_LIST_MAX_BUFFER,
+    });
+    if (!out) return [];
+    const results = [];
+    for (const rel of out.split('\0')) {
+      if (!rel) continue;
+      const norm = rel.replace(/\\/g, '/');
+      if (norm.split('/').some((seg) => IGNORED_DIRS.has(seg))) continue;
+      if (!SCAN_EXTENSIONS.includes(path.extname(norm))) continue;
+      const fullPath = path.join(dir, norm);
+      if (fs.existsSync(fullPath)) results.push(fullPath);
+    }
+    return results;
+  } catch {
+    return null;
+  }
+}
+
 /** @param {string} dir @returns {string[]} */
-function getAllSourceFiles(dir) {
+function getAllSourceFiles(dir, isRoot = true) {
+  if (isRoot) {
+    const gitFiles = listSourceFilesViaGit(dir);
+    if (gitFiles !== null) return gitFiles;
+  }
   /** @type {string[]} */
   const results = [];
   if (!fs.existsSync(dir)) return results;
@@ -251,7 +288,7 @@ function getAllSourceFiles(dir) {
     if (IGNORED_DIRS.has(entry.name)) continue;
     const fullPath = path.join(dir, entry.name);
     if (entry.isDirectory()) {
-      results.push(...getAllSourceFiles(fullPath));
+      results.push(...getAllSourceFiles(fullPath, false));
     } else if (entry.isFile() && SCAN_EXTENSIONS.includes(path.extname(entry.name))) {
       results.push(fullPath);
     }

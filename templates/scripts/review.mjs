@@ -11,7 +11,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { computeIssueFinOpsMarkdown } from './aegis-finops-telemetry.mjs';
 import { recordGateStamp } from './aegis-hook-guard.mjs';
 
@@ -64,20 +64,11 @@ function fetchIssueBodySafe(issueId, root) {
   }
 }
 
-/**
- * Carrega requisitos da GitHub Issue (`gh issue view`), do plano local (`--plan`) ou de alteração pontual (`--context`).
- * @param {{ issueId?: string | number; planPath?: string; context?: string; root: string }} params
- */
-function readIssueOrPlanRequirements({ issueId, planPath, context, root }) {
-  let issueContent = '';
+function resolvePlanAndBdd({ issueId, issueContent, planPath, context, root }) {
   let planContent = '';
-  let bddChecklistContent = '';
-  if (issueId) {
-    issueContent = fetchIssueBodySafe(issueId, root);
-    if (issueContent) {
-      bddChecklistContent = extractBddClauses(issueContent, 'Nenhuma cláusula BDD formal detectada automaticamente; valide os Critérios de Aceite da Issue.');
-    }
-  }
+  let bddChecklistContent = issueContent
+    ? extractBddClauses(issueContent, 'Nenhuma cláusula BDD formal detectada automaticamente; valide os Critérios de Aceite da Issue.')
+    : '';
   if (planPath) {
     const fullPlanPath = path.resolve(root, planPath);
     if (fs.existsSync(fullPlanPath)) {
@@ -92,6 +83,15 @@ function readIssueOrPlanRequirements({ issueId, planPath, context, root }) {
     bddChecklistContent = 'Alteração pontual (sem Issue/Plano formal): validar comportamento esperado, testes automatizados e ausência de regressões diretamente sobre o diff.';
   }
   return { issueContent, planContent, bddChecklistContent };
+}
+
+/**
+ * Carrega requisitos da GitHub Issue (`gh issue view`), do plano local (`--plan`) ou de alteração pontual (`--context`).
+ * @param {{ issueId?: string | number; planPath?: string; context?: string; root: string }} params
+ */
+function readIssueOrPlanRequirements({ issueId, planPath, context, root }) {
+  const issueContent = issueId ? fetchIssueBodySafe(issueId, root) : '';
+  return resolvePlanAndBdd({ issueId, issueContent, planPath, context, root });
 }
 
 /**
@@ -322,28 +322,7 @@ function writeReviewScratchFiles({ root, prompt, issueId, planPath }) {
   }
 }
 
-/**
- * Gera o dossiê cirúrgico para o 2º Portão EGM Goldfish (GF-02, GF-06).
- * Exemplo: generateReviewDossier({ planPath: 'implementation_plan.md', files: 'src/a.mjs' });
- *
- * @param {{ issueId?: string | number; planPath?: string; context?: string; files?: string; rootDir?: string }} options
- * @returns {string} Conteúdo Markdown do dossiê gerado
- */
-export function generateReviewDossier({ issueId, planPath, context, files, rootDir }) {
-  const root = rootDir ?? process.cwd();
-  const fileArray = files
-    ? files.split(',').map((f) => f.trim()).filter(Boolean)
-    : [];
-  const { issueContent, planContent, bddChecklistContent } = readIssueOrPlanRequirements({
-    issueId,
-    planPath,
-    context,
-    root,
-  });
-  const openIssuesContent = fetchOpenIssuesList(root);
-  const { statusContent, diffContent } = collectGitStatusAndDiff(root, fileArray);
-  const telemetryContent = runPreInjectedCleanCodeScan(root, fileArray);
-
+function finalizeReviewDossier({ root, issueId, planPath, issueContent, planContent, bddChecklistContent, openIssuesContent, statusContent, diffContent, telemetryContent }) {
   const issueOrPlanHeader = issueId
     ? `- Requisitos Exclusivos da Issue #${issueId}:`
     : planPath
@@ -364,6 +343,23 @@ export function generateReviewDossier({ issueId, planPath, context, files, rootD
   writeReviewScratchFiles({ root, prompt, issueId, planPath });
   recordReviewGateStamp(root);
   return prompt;
+}
+
+/**
+ * Gera o dossiê cirúrgico para o 2º Portão EGM Goldfish (GF-02, GF-06).
+ * Exemplo: generateReviewDossier({ planPath: 'implementation_plan.md', files: 'src/a.mjs' });
+ *
+ * @param {{ issueId?: string | number; planPath?: string; context?: string; files?: string; rootDir?: string }} options
+ * @returns {string} Conteúdo Markdown do dossiê gerado
+ */
+export function generateReviewDossier({ issueId, planPath, context, files, rootDir }) {
+  const root = rootDir ?? process.cwd();
+  const fileArray = files ? files.split(',').map((f) => f.trim()).filter(Boolean) : [];
+  const { issueContent, planContent, bddChecklistContent } = readIssueOrPlanRequirements({ issueId, planPath, context, root });
+  const openIssuesContent = fetchOpenIssuesList(root);
+  const { statusContent, diffContent } = collectGitStatusAndDiff(root, fileArray);
+  const telemetryContent = runPreInjectedCleanCodeScan(root, fileArray);
+  return finalizeReviewDossier({ root, issueId, planPath, issueContent, planContent, bddChecklistContent, openIssuesContent, statusContent, diffContent, telemetryContent });
 }
 
 /**
@@ -421,9 +417,63 @@ function parseCliArgs(argv) {
   return { issueId, planPath, context, files, rootDir };
 }
 
+function execFileAsync(bin, args, options) {
+  return new Promise((resolve, reject) => {
+    execFile(bin, args, options, (err, stdout) => {
+      if (err) reject(err);
+      else resolve(stdout);
+    });
+  });
+}
+
+async function fetchIssueBodySafeAsync(issueId, root) {
+  try {
+    return await execFileAsync('gh', ['issue', 'view', String(issueId)], {
+      cwd: root,
+      encoding: 'utf8',
+      timeout: GH_CLI_TIMEOUT_MS,
+      env: NON_INTERACTIVE_CLI_ENV,
+    });
+  } catch (err) {
+    process.stderr.write(`[WARN] Falha ao consultar issue #${issueId}: ${err instanceof Error ? err.message : String(err)}\n`);
+    return '';
+  }
+}
+
+async function fetchOpenIssuesListAsync(root) {
+  try {
+    const issuesRaw = await execFileAsync('gh', ['issue', 'list', '--state', 'open', '--limit', '30'], {
+      cwd: root,
+      encoding: 'utf8',
+      timeout: GH_CLI_TIMEOUT_MS,
+      env: NON_INTERACTIVE_CLI_ENV,
+    });
+    return issuesRaw.trim() !== '' ? issuesRaw.trim() : 'Nenhuma outra issue aberta listada.';
+  } catch {
+    return 'Nenhuma outra issue aberta listada.';
+  }
+}
+
+/**
+ * Versão assíncrona paralela de `generateReviewDossier` (executa chamadas de rede `gh` em paralelo com `git` e telemetria local).
+ * @param {{ issueId?: string | number; planPath?: string; context?: string; files?: string; rootDir?: string }} options
+ * @returns {Promise<string>}
+ */
+export async function generateReviewDossierAsync({ issueId, planPath, context, files, rootDir }) {
+  const root = rootDir ?? process.cwd();
+  const fileArray = files ? files.split(',').map((f) => f.trim()).filter(Boolean) : [];
+  const issuePromise = issueId ? fetchIssueBodySafeAsync(issueId, root) : Promise.resolve('');
+  const openIssuesPromise = fetchOpenIssuesListAsync(root);
+  const { statusContent, diffContent } = collectGitStatusAndDiff(root, fileArray);
+  const telemetryContent = runPreInjectedCleanCodeScan(root, fileArray);
+  const [issueContent, openIssuesContent] = await Promise.all([issuePromise, openIssuesPromise]);
+  const { planContent, bddChecklistContent } = resolvePlanAndBdd({ issueId, issueContent, planPath, context, root });
+  return finalizeReviewDossier({ root, issueId, planPath, issueContent, planContent, bddChecklistContent, openIssuesContent, statusContent, diffContent, telemetryContent });
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   try {
-    generateReviewDossier(parseCliArgs(process.argv.slice(2)));
+    await generateReviewDossierAsync(parseCliArgs(process.argv.slice(2)));
     process.stdout.write('[OK] Dossiê de revisão gerado com sucesso.\n');
   } catch (err) {
     process.stderr.write(`${err instanceof Error ? err.message : String(err)}\n`);

@@ -7,7 +7,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 
 const CMD_TIMEOUT_MS = 15000;
@@ -180,7 +180,77 @@ function parseAuditCliArgs(argv) {
   return parsed;
 }
 
+function runSafeCommandAsync({ cmd, args, cwd, fallbackMessage }) {
+  const { bin, finalArgs } = resolveWinNodeCli(cmd, args);
+  return new Promise((resolve) => {
+    execFile(bin, finalArgs, { cwd, encoding: 'utf8', timeout: CMD_TIMEOUT_MS, env: SAFE_CLI_ENV, shell: false }, (err, stdout, stderr) => {
+      if (!err) {
+        resolve(String(stdout ?? '').trim() || fallbackMessage);
+        return;
+      }
+      const stdOut = String(stdout ?? '').trim();
+      const stdErr = String(stderr ?? '').trim();
+      if (stdOut || stdErr) {
+        const code = /** @type {{ code?: number | string }} */ (err).code ?? 'err';
+        resolve(`[Falha exit=${code}]\n${[stdOut, stdErr].filter(Boolean).join('\n')}`);
+        return;
+      }
+      resolve(fallbackMessage);
+    });
+  });
+}
+
+function runOptionalPackageScriptAsync(root, subDir, scriptName) {
+  const dir = subDir ? path.join(root, subDir) : root;
+  const pkgPath = path.join(dir, 'package.json');
+  if (!fs.existsSync(pkgPath)) return Promise.resolve('Não aplicável');
+  const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
+  if (!pkg.scripts?.[scriptName]) return Promise.resolve(`Script "${scriptName}" ausente em ${subDir || '.'}/package.json`);
+  const args = subDir ? ['run', scriptName, '--prefix', subDir] : ['run', scriptName];
+  return runSafeCommandAsync({ cmd: 'npm', args, cwd: root, fallbackMessage: 'OK (sem saída)' });
+}
+
+/**
+ * Versão assíncrona paralela de `generateRepoAuditDossier`.
+ * @param {{ root?: string }} [options]
+ */
+export async function generateRepoAuditDossierAsync(options = {}) {
+  const root = options.root ?? process.cwd();
+  const depTarget = fs.existsSync(path.join(root, 'src')) ? 'src' : '.';
+  const depCfg = ['.dependency-cruiser.cjs', '.dependency-cruiser.js'].find((f) => fs.existsSync(path.join(root, f)));
+  const [openIssuesContent, rawTree, depCruiserContent, tscRoot, tscFront, tscBack, astOut, knipOut] = await Promise.all([
+    runSafeCommandAsync({ cmd: 'gh', args: ['issue', 'list', '--state', 'open', '--limit', '30'], cwd: root, fallbackMessage: 'Nenhuma issue aberta listada no momento.' }),
+    runSafeCommandAsync({ cmd: 'git', args: ['ls-files'], cwd: root, fallbackMessage: '' }),
+    depCfg
+      ? runSafeCommandAsync({ cmd: 'npx', args: ['depcruise', '--config', depCfg, depTarget], cwd: root, fallbackMessage: 'Sem violações reportadas.' })
+      : Promise.resolve('Não configurado (.dependency-cruiser.cjs ausente)'),
+    runOptionalPackageScriptAsync(root, '', 'typecheck'),
+    runOptionalPackageScriptAsync(root, 'frontend', 'typecheck'),
+    runOptionalPackageScriptAsync(root, 'backend', 'typecheck'),
+    runOptionalPackageScriptAsync(root, '', 'ast:scan'),
+    runOptionalPackageScriptAsync(root, '', 'audit:dead-code'),
+  ]);
+  const treeContent = !rawTree || rawTree.startsWith('[Falha')
+    ? 'Git não inicializado ou falha ao listar arquivos.'
+    : rawTree.split(/\r?\n/).filter((f) => f && !EXCLUDED_TREE_RE.test(f)).join('\n');
+  const prompt = buildRepoAuditPromptText({
+    openIssuesContent,
+    archOutlineContent: readArchitectureHeadings(root),
+    treeContent,
+    manifestsContent: readWorkspacePackageManifestsCompat(root),
+    depCruiserContent,
+    tscContent: [`Root: ${tscRoot}`, `Frontend: ${tscFront}`, `Backend: ${tscBack}`].join('\n'),
+    guardrailsContent: `// ast-grep:\n${astOut}\n\n// knip:\n${knipOut}`,
+  });
+
+  const scratchDir = path.join(root, 'scratch');
+  fs.mkdirSync(scratchDir, { recursive: true });
+  fs.writeFileSync(path.join(scratchDir, 'repo_audit_prompt.md'), prompt, 'utf8');
+  fs.writeFileSync(path.join(scratchDir, 'audit_prompt.md'), prompt, 'utf8');
+  return prompt;
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
-  generateRepoAuditDossier(parseAuditCliArgs(process.argv.slice(2)));
+  await generateRepoAuditDossierAsync(parseAuditCliArgs(process.argv.slice(2)));
   process.stdout.write(`${JSON.stringify({ event: 'repo_audit_generated', output: 'scratch/repo_audit_prompt.md' })}\n`);
 }
