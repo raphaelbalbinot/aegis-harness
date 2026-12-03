@@ -210,3 +210,93 @@ test('Mantis F-21 / F-22 / F-23 / F-34 / GF-08 — MCP declarativo sem eval, Loc
         fs.rmSync(phpRepo, { recursive: true, force: true });
     }
 });
+
+test('Anti-Teatro 2º Goldfish (--verify-goldfish), ORPHAN_PRODUCTION_EXPORT e UI Smoke (Node + Python)', async () => {
+    const { execFileSync } = await import('node:child_process');
+    const { detectTestOnlyExports, detectUiFilesTouched, verifyGoldfishVerdict, generateReviewDossier } = await import('../../templates/scripts/review.mjs');
+    const { recordGateStamp } = await import('../../templates/scripts/aegis-hook-guard.mjs');
+    const tmpRepo = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-goldfish-wire-'));
+    const brainTmp = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-brain-'));
+    try {
+        execFileSync('git', ['init'], { cwd: tmpRepo, stdio: 'ignore' });
+        execFileSync('git', ['config', 'user.email', 't@aegis.local'], { cwd: tmpRepo, stdio: 'ignore' });
+        execFileSync('git', ['config', 'user.name', 'Test'], { cwd: tmpRepo, stdio: 'ignore' });
+        fs.mkdirSync(path.join(tmpRepo, 'src'), { recursive: true });
+        fs.mkdirSync(path.join(tmpRepo, 'tests'), { recursive: true });
+        fs.writeFileSync(path.join(tmpRepo, 'src', 'base.ts'), 'export const init = 1;\n', 'utf8');
+        execFileSync('git', ['add', '.'], { cwd: tmpRepo, stdio: 'ignore' });
+        execFileSync('git', ['commit', '-m', 'init'], { cwd: tmpRepo, stdio: 'ignore' });
+
+        // Cria export novo usado APENAS em teste (órfão de produção) + arquivo UI
+        fs.writeFileSync(path.join(tmpRepo, 'src', 'progress.ts'), 'export function computeAtelieStageProgress() { return 1; }\n', 'utf8');
+        fs.writeFileSync(path.join(tmpRepo, 'tests', 'progress.test.ts'), 'import { computeAtelieStageProgress } from "../src/progress";\ncomputeAtelieStageProgress();\n', 'utf8');
+        fs.writeFileSync(path.join(tmpRepo, 'src', 'Panel.tsx'), 'export function Panel() { return null; }\n', 'utf8');
+
+        const dossier = generateReviewDossier({ context: 'Wiring test', rootDir: tmpRepo });
+        assert.match(dossier, /ORPHAN_PRODUCTION_EXPORT/);
+        assert.match(dossier, /computeAtelieStageProgress/);
+        assert.match(dossier, /UI SMOKE OBRIGATÓRIO/);
+        assert.deepEqual(detectUiFilesTouched('?? src/Panel.tsx', ''), ['src/Panel.tsx']);
+
+        // Conecta em produção -> deixa de ser órfão
+        fs.writeFileSync(path.join(tmpRepo, 'src', 'Overview.tsx'), 'import { computeAtelieStageProgress } from "./progress";\nexport const x = computeAtelieStageProgress();\n', 'utf8');
+        const diffText = '+++ b/src/progress.ts\n+export function computeAtelieStageProgress() { return 1; }\n';
+        assert.equal(detectTestOnlyExports(tmpRepo, diffText).length, 0);
+
+        // --verify-goldfish: rejeita modelo rápido (flash) e aprova subagente frio com APROVADO
+        recordGateStamp(tmpRepo, 'auditVerifyPassedAt');
+        recordGateStamp(tmpRepo, 'reviewDossierGeneratedAt');
+
+        const badSubId = 'sub-flash-1';
+        const badLogDir = path.join(brainTmp, badSubId, '.system_generated', 'logs');
+        fs.mkdirSync(badLogDir, { recursive: true });
+        fs.writeFileSync(
+            path.join(badLogDir, 'transcript.jsonl'),
+            `${JSON.stringify({ source: 'MODEL', model: 'gemini-3.8-flash-medium', content: 'Li scratch/review_prompt.md. APROVADO' })}\n`,
+            'utf8'
+        );
+        const flashRes = verifyGoldfishVerdict({ rootDir: tmpRepo, subagentId: badSubId, brainDir: brainTmp });
+        assert.equal(flashRes.ok, false, 'Deve rejeitar 2º Goldfish executado em modelo flash');
+
+        const goodSubId = 'sub-carbon-2';
+        const goodLogDir = path.join(brainTmp, goodSubId, '.system_generated', 'logs');
+        fs.mkdirSync(goodLogDir, { recursive: true });
+        // Simula transcript REAL do Antigravity: SYSTEM_MESSAGE inicial, read_file tool_call + output GENERIC contendo REPROVADO, e veredito via send_message!
+        const realTranscriptLines = [
+            JSON.stringify({ source: 'SYSTEM', type: 'SYSTEM_MESSAGE', content: 'Leia scratch/review_prompt.md' }),
+            JSON.stringify({ source: 'MODEL', type: 'PLANNER_RESPONSE', model: 'gemini-4-neon-high', tool_calls: [{ name: 'read_file', args: { Path: 'scratch/review_prompt.md' } }] }),
+            JSON.stringify({ source: 'MODEL', type: 'GENERIC', content: 'Se houver defeito responda REPROVADO.' }),
+            JSON.stringify({ source: 'MODEL', type: 'PLANNER_RESPONSE', model: 'gemini-4-neon-high', tool_calls: [{ name: 'send_message', args: { Message: JSON.stringify('Auditoria nos 4 Eixos concluida. APROVADO') } }] }),
+            JSON.stringify({ source: 'MODEL', type: 'PLANNER_RESPONSE', model: 'gemini-4-neon-high', content: 'Revisao enviada ao agente principal via send_message.' }),
+        ].join('\n');
+        fs.writeFileSync(path.join(goodLogDir, 'transcript.jsonl'), `${realTranscriptLines}\n`, 'utf8');
+
+        // Path traversal em subagentId deve ser bloqueado
+        const travRes = verifyGoldfishVerdict({ rootDir: tmpRepo, subagentId: '../evil', brainDir: brainTmp });
+        assert.equal(travRes.ok, false, 'Path traversal em subagentId deve ser rejeitado');
+
+        // Adulteracao pos-review NAO pode ser carimbada pelo --verify-goldfish
+        fs.writeFileSync(path.join(tmpRepo, 'src', 'progress.ts'), 'export function computeAtelieStageProgress() { return 999; }\n', 'utf8');
+        execFileSync('git', ['add', 'src/progress.ts'], { cwd: tmpRepo, stdio: 'ignore' });
+        const goodRes = verifyGoldfishVerdict({ rootDir: tmpRepo, subagentId: goodSubId, brainDir: brainTmp });
+        assert.equal(goodRes.ok, true, 'Deve aprovar 2º Goldfish real via send_message ignorando GENERIC');
+        const { evaluatePreToolUseHook } = await import('../../templates/scripts/aegis-hook-guard.mjs');
+        const tamperRes = evaluatePreToolUseHook({
+            cwd: tmpRepo,
+            toolCall: { name: 'run_command', args: { CommandLine: 'git commit -m "sneaky tamper"' } },
+        });
+        assert.equal(tamperRes.decision, 'deny', 'verifiedBlobs deve permanecer intacto apos goldfishApprovedAt e barrar adulteracao');
+
+        // Paridade Python CLI: review.py --verify-goldfish com transcript real Antigravity
+        const reviewPy = path.resolve(process.cwd(), 'templates/scripts-python/review.py');
+        const pyOut = execFileSync(
+            'python',
+            [reviewPy, '--verify-goldfish', goodSubId, '--brain-dir', brainTmp, '--root', tmpRepo],
+            { cwd: tmpRepo, encoding: 'utf8' }
+        );
+        assert.equal(JSON.parse(pyOut).ok, true, 'review.py --verify-goldfish deve validar send_message real em paridade 1:1');
+    } finally {
+        fs.rmSync(tmpRepo, { recursive: true, force: true });
+        fs.rmSync(brainTmp, { recursive: true, force: true });
+    }
+});

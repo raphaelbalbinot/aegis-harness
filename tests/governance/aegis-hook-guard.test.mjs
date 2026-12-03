@@ -162,8 +162,20 @@ describe('aegis-hook-guard.mjs — Guardrail Determinístico Nativo (GF-01, GF-0
       });
       assert.equal(halfStampRes.decision, 'deny');
 
-      // 3. Merge JSON com reviewDossierGeneratedAt -> allow!
+      // 3. Apenas reviewDossierGeneratedAt sem goldfishApprovedAt -> deny (Anti-Teatro 2º Goldfish)
       recordGateStamp(tmpDir, 'reviewDossierGeneratedAt');
+      const noGoldfishRes = evaluatePreToolUseHook({
+        cwd: tmpDir,
+        toolCall: {
+          name: 'run_command',
+          args: { CommandLine: 'git commit -m "feat(core): test (#1)"' },
+        },
+      });
+      assert.equal(noGoldfishRes.decision, 'deny');
+      assert.match(noGoldfishRes.reason ?? '', /goldfishApprovedAt/i);
+
+      // 4. Merge JSON com goldfishApprovedAt -> allow!
+      recordGateStamp(tmpDir, 'goldfishApprovedAt');
       const fullStampRes = evaluatePreToolUseHook({
         cwd: tmpDir,
         toolCall: {
@@ -476,6 +488,7 @@ describe('aegis-hook-guard.mjs — Guardrail Determinístico Nativo (GF-01, GF-0
       execFileSync('git', ['add', 'added.txt'], { cwd: gitTmp, stdio: 'ignore' });
       recordGateStamp(gitTmp, 'auditVerifyPassedAt');
       recordGateStamp(gitTmp, 'reviewDossierGeneratedAt');
+      recordGateStamp(gitTmp, 'goldfishApprovedAt');
 
       const allowDeletedCommit = evaluatePreToolUseHook({
         cwd: gitTmp,
@@ -565,5 +578,65 @@ describe('aegis-hook-guard.mjs — Guardrail Determinístico Nativo (GF-01, GF-0
     if (fs.existsSync(hookPath)) {
       assert.match(fs.readFileSync(hookPath, 'utf8'), /aegis-hook-guard\.mjs --pre-commit/);
     }
+  });
+
+  it('Cenário 13: Cobertura BDD 1:1 por fatia bloqueia DAG com >= 3 fatias e poucos cenários Gherkin (Node + Python)', () => {
+    const weakDagPlan = [
+      '# Plano 4 Fatias com 2 Cenários',
+      '## 🎯 Confidence Gate (≥ 95%)',
+      '- Escopo: 98%',
+      '## Cenários BDD',
+      'Cenário: Fluxo genérico 1',
+      'Dado X Quando Y Então Z',
+      'Cenário: Fluxo genérico 2',
+      'Dado A Quando B Então C',
+      '## 🕸️ Grafo de Dependências entre Fatias (DAG Execution Plan)',
+      '| Fatia | Onda |',
+      '| **Fatia 1** | Onda 1 |',
+      '| **Fatia 2** | Onda 2 |',
+      '| **Fatia 3** | Onda 2 |',
+      '| **Fatia 4** | Onda 3 |',
+      '## 🐠 Relatório Cold Spec Review',
+      '| **GF-01** | OK |',
+    ].join('\n');
+
+    const denyNode = evaluatePreToolUseHook({
+      cwd: REPO_ROOT,
+      toolCall: {
+        name: 'write_file',
+        args: {
+          Path: 'C:/tmp/brain/999/implementation_plan.md',
+          Content: weakDagPlan,
+          ArtifactMetadata: { RequestFeedback: true, Summary: 'Weak BDD', UserFacing: true },
+        },
+      },
+    });
+    assert.equal(denyNode.decision, 'deny');
+    assert.match(denyNode.reason ?? '', /Cobertura BDD insuficiente/i);
+
+    const pyGuard = path.join(REPO_ROOT, 'templates', 'scripts-python', 'aegis-hook-guard.py');
+    const pyDeny = execFileSync('python', [pyGuard], {
+      cwd: REPO_ROOT,
+      input: JSON.stringify({
+        cwd: REPO_ROOT,
+        toolCall: { name: 'write_file', args: { Path: 'C:/tmp/brain/999/implementation_plan.md', Content: weakDagPlan, ArtifactMetadata: { RequestFeedback: true } } },
+      }),
+      encoding: 'utf8',
+    });
+    assert.equal(JSON.parse(pyDeny).decision, 'deny');
+
+    const strongDagPlan = `${weakDagPlan}\nBDD-01, BDD-02, BDD-03, BDD-04`;
+    const allowNode = evaluatePreToolUseHook({
+      cwd: REPO_ROOT,
+      toolCall: {
+        name: 'write_file',
+        args: {
+          Path: 'C:/tmp/brain/999/implementation_plan.md',
+          Content: strongDagPlan,
+          ArtifactMetadata: { RequestFeedback: true, Summary: 'Full BDD', UserFacing: true },
+        },
+      },
+    });
+    assert.equal(allowNode.decision, 'allow');
   });
 });

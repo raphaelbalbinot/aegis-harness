@@ -1,4 +1,9 @@
-﻿<!-- aegis:managed — NÃO edite diretamente; grave customizações do projeto e /learn em .agents/rules/project-*.md -->
+---
+trigger: model_decision
+description: Regras de infraestrutura, runtime serverless, workers, subprocessos, bancos de dados, storage e containers (Cloud Run / Kubernetes).
+---
+
+<!-- aegis:managed — NÃO edite diretamente; grave customizações do projeto e /learn em .agents/rules/project-*.md -->
 # âš™ï¸ Regras Modulares â€” Infraestrutura, Runtime & PersistÃªncia
 
 Carregue este mÃ³dulo sempre que tocar em APIs, workers, subprocessos, bancos de dados, storage ou containers (Cloud Run / Kubernetes).

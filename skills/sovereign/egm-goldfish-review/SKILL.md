@@ -40,7 +40,7 @@ Esta skill codifica o protocolo operacional completo da separação cognitiva en
 
 > **Guarda Antigravity (`pro` → Carbon) & Blindagem contra Downgrade:**
 > - **No Antigravity:** antes de usar `Model: "pro"` nos Portões 1 e 2, verifique no `transcript.jsonl` (ou sonda de 1 turno `"ok"`) se o alias `"pro"` resolve para **Carbon** (`gemini-4-carbon*`). Se resolver para Carbon, use `Model: "pro"`; se resolver para geração anterior (ex.: `gemini-3.1-pro-*`), use **`Model: "inherit"`** (evitando downgrade silencioso e mantendo o contexto 100% frio).
-> - **Em todas as IDEs:** o auditor 🐠 Goldfish **NUNCA** deve rodar em modelo rápido (`flash_lite` / `flash` / `haiku` / `codex-mini`). No **1º Portão**, audite também se a tabela DAG atribuiu `flash` / `flash_lite` (Tier 1) às fatias `XS`/`S` de `Blast Radius: LOW` (`docs/`, templates, schemas lineares, testes de contrato).
+> - **Em todas as IDEs:** o auditor 🐠 Goldfish **NUNCA** deve rodar em modelo rápido (`flash_lite` / `flash` / `haiku` / `codex-mini`). No **1º Portão**, audite também se: (1) a tabela DAG atribuiu `flash` / `flash_lite` (Tier 1) às fatias `XS`/`S` de `Blast Radius: LOW`, e (2) **100% das fatias funcionais** possuem `BDD-IDs` vinculados (`≥ 1` happy path + `≥ 1` borda/erro + costura real).
 
 ---
 
@@ -105,12 +105,23 @@ O motor `review.mjs` extrai de forma 100% blindada contra Command Injection (`CW
 - A **telemetria determinística AST/CRAP pré-injetada** do `scan-clean-code.mjs` sobre os arquivos alterados (eliminando o ponto cego semântico de mesma família de modelo);
 - O `git diff HEAD --function-context` restrito aos arquivos da entrega, gravando `scratch/review_prompt.md` e adicionalmente `scratch/review_prompt_issue_<ID>.md` (modo `--issue`) ou `scratch/review_prompt_plan.md` (modo `--plan`).
 
-### Invocação do Subagente Revisor e Os 4 Eixos Inegociáveis
+### Invocação do Subagente Revisor, Os 4 Eixos Inegociáveis & Verificação Criptográfica (`--verify-goldfish`)
 Despachar o auditor **🐠 Goldfish** conforme a **Matriz Multi-Host (Seção 1.2)** instruindo avaliação estrita nos 4 Eixos:
-1. **Eixo 1 — Rastreabilidade BDD 1:1 & Anti-Mock Oco:** Cada cláusula `Então` possui asserção real nos testes do Diff? (Rejeitar testes tautológicos que só testam o próprio mock).
-2. **Eixo 2 — Zero Spec Drift & Regra 1.12:** Fidelidade 100% aos contratos especificados e zero compatibilidade zumbi/dual-schema (`novo ?? antigo`).
+1. **Eixo 1 — Rastreabilidade BDD 1:1, Costura Real & Anti-Stub:** Cada cláusula `Então` possui asserção real nos testes do Diff? Rejeitar testes apenas em funções puras sem costura real (componente/container ↔ serviço/API), stubs locais, callbacks no-op (`() => {}`), props opcionais omitidas ou dados descartados.
+2. **Eixo 2 — Zero Spec Drift, Wiring de Produção (`0 ORPHAN_PRODUCTION_EXPORT`) & UI Smoke:** Todo novo símbolo exportado no diff está conectado em produção (zero alertas `ORPHAN_PRODUCTION_EXPORT` no dossiê)? Se o diff tocou arquivos de UI (`*.tsx`, `*.jsx`, `*.html`, `*.css`), exigir evidência de validação em navegador real (`chrome-devtools-mcp` clicando nos fluxos principais com `0` erros de console ou teste E2E real).
 3. **Eixo 3 — Segurança Serverless, Subprocessos (`CWE-78`) & Tipagem:** Zero promessas sem `await` pós-resposta HTTP, zero estado mutável em memória global, limpeza `finally` de `/tmp`, uso de `execFileSync` sem shell interpolation e uso estrito de `??` sobre `||`.
-4. **Eixo 4 — Simulação de Execução Mental & Telemetria AST/CRAP:** Simulação linha a linha das funções completas do Diff cruzada com o relatório pré-injetado do `scan-clean-code.mjs` ($\text{CRAP}(m) < 10$), buscando bugs lógicos, *race conditions* ou crashes em casos de borda.
+4. **Eixo 4 — Simulação de Execução Mental & Telemetria AST/CRAP:** Simulação linha a linha das funções completas do Diff cruzada com o relatório pré-injetado do `scan-clean-code.mjs` ($\text{CRAP}(m) < 10$), buscando bugs lógicos, *race conditions*, ciclo de vida DOM / React Strict Mode ou crashes em casos de borda.
+
+#### Carimbo Obrigatório Pós-Aprovação (`goldfishApprovedAt` — Anti-Teatro)
+Gerar `scratch/review_prompt.md` **NÃO** libera mais o `git commit`. Após o subagente frio responder `APROVADO`, valide o veredito para gravar `goldfishApprovedAt`:
+```bash
+# Google Antigravity (verifica o transcript real do subagente frio):
+node scripts/review.mjs --verify-goldfish <subagent-conversation-id>
+# Python (projetos Python-only):
+python scripts/review.py --verify-goldfish <subagent-conversation-id>
+# Claude Code / Codex CLI (arquivo de veredito gerado após review_prompt.md):
+node scripts/review.mjs --verify-goldfish --verdict-file scratch/goldfish_verdict.md
+```
 
 ### Loop Autônomo de Resolução (Compatível com `/goal`)
 Caso o Goldfish aponte problemas antes de emitir `APROVADO`, o **🐘 Elephant** classifica e age imediatamente:

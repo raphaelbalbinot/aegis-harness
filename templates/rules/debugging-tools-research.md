@@ -1,4 +1,9 @@
-﻿<!-- aegis:managed — NÃO edite diretamente; grave customizações do projeto e /learn em .agents/rules/project-*.md -->
+---
+trigger: model_decision
+description: Regras de Anti-Guessing (5 fases de debugging), ferramentas AST/dead-code (ast-grep, knip, Repomix) e pesquisa técnica externa.
+---
+
+<!-- aegis:managed — NÃO edite diretamente; grave customizações do projeto e /learn em .agents/rules/project-*.md -->
 # ðŸ” Regras Modulares â€” Anti-Guessing, Ferramentas & Pesquisa Externa
 
 Carregue este mÃ³dulo ao investigar bugs, fazer refatoraÃ§Ãµes estruturais/cross-module ou consultar documentaÃ§Ã£o externa.

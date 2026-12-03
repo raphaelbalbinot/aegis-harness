@@ -125,6 +125,10 @@ def _read_threat_model(root_dir: Path) -> str:
     return tm_path.read_text(encoding="utf-8", errors="ignore")[:THREAT_MODEL_PREVIEW_CHARS]
 
 
+def _load_verifier_module() -> dict[str, Any]:
+    return runpy.run_path(str(Path(__file__).with_name("goldfish_verifier.py")))
+
+
 def _render_dossier_markdown(sections: dict[str, str]) -> str:
     blocks = [
         f"# Dossiê Cirúrgico — 2º Portão 🐠 Goldfish (EGM Review)\n\n{sections['header']}\n{sections['body']}",
@@ -132,9 +136,10 @@ def _render_dossier_markdown(sections: dict[str, str]) -> str:
         f"## Resumo Threat Model\n{sections['threat_model']}",
         f"## Outras Issues Abertas\n{sections['open_issues']}",
         f"## Git Status\n{sections['status']}",
+        f"## 🔌 Auditoria Determinística de Costura (Exports Test-Only & UI Smoke)\n{sections.get('wiring_audit', '- Não avaliado.')}",
         f"## Telemetria Clean Code (22 Regras)\n{sections['telemetry']}",
         f"## Git Diff (--function-context)\n````diff\n{sections['diff']}\n````",
-        "Avalie nos 4 Eixos EGM (BDD 1:1, Zero Spec Drift, Segurança/CWE-78/Tipagem, Simulação Mental & CRAP < 10) e emita APROVADO ou REPROVADO.",
+        "Avalie nos 4 Eixos EGM (BDD 1:1 + Anti-Stub/Wiring, Zero Spec Drift + 0 ORPHAN_PRODUCTION_EXPORT + UI Smoke real, Segurança/CWE-78/Tipagem, Simulação Mental & CRAP < 10) e emita APROVADO ou REPROVADO.",
     ]
     return "\n\n".join(blocks)
 
@@ -145,11 +150,13 @@ def generate_review_dossier(opts: dict[str, Any]) -> str:
     file_list = [item.strip() for item in files_raw.split(",") if item.strip()]
     reqs = _read_requirements(opts, root_dir)
     status_text, diff_text = _collect_git_diff(root_dir, file_list)
+    wiring_section = _load_verifier_module()["build_wiring_audit_section"](root_dir, status_text, diff_text)
     dossier = _render_dossier_markdown({
         **reqs,
         "threat_model": _read_threat_model(root_dir),
         "open_issues": _fetch_open_issues(root_dir),
         "status": status_text,
+        "wiring_audit": wiring_section,
         "telemetry": _collect_clean_code_telemetry(root_dir),
         "diff": diff_text,
     })
@@ -165,22 +172,35 @@ def generate_review_dossier(opts: dict[str, Any]) -> str:
     return dossier
 
 
-def main() -> int:
+def _parse_cli_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Gera dossiê cirúrgico para o 2º Portão Goldfish (Python Stdlib).")
     parser.add_argument("--issue", "-IssueNumber", default="")
     parser.add_argument("--plan", "-PlanPath", default="")
     parser.add_argument("--context", "-Context", "--summary", default="")
     parser.add_argument("--files", "-Files", default="")
     parser.add_argument("--root", default="")
-    args = parser.parse_args()
+    parser.add_argument("--verify-goldfish", nargs="?", const="__FLAG__", default="")
+    parser.add_argument("--verdict-file", default="")
+    parser.add_argument("--brain-dir", default="")
+    return parser.parse_args()
+
+
+def _handle_verify_mode(args: argparse.Namespace, root_dir: Path) -> int:
+    sub_id = "" if args.verify_goldfish == "__FLAG__" else args.verify_goldfish
+    verifier_fn = _load_verifier_module()["verify_goldfish_verdict"]
+    res = verifier_fn({"root_dir": root_dir, "subagent_id": sub_id, "verdict_file": args.verdict_file, "brain_dir": args.brain_dir})
+    stream = sys.stdout if res.get("ok") else sys.stderr
+    stream.write(json.dumps({"event": "goldfish_verified" if res.get("ok") else "goldfish_verify_failed", **res}) + "\n")
+    return 0 if res.get("ok") else 1
+
+
+def main() -> int:
+    args = _parse_cli_args()
     try:
-        generate_review_dossier({
-            "issue_id": args.issue,
-            "plan_path": args.plan,
-            "context_text": args.context,
-            "files": args.files,
-            "root_dir": Path(args.root).resolve() if args.root else Path.cwd(),
-        })
+        root_dir = Path(args.root).resolve() if args.root else Path.cwd()
+        if args.verify_goldfish:
+            return _handle_verify_mode(args, root_dir)
+        generate_review_dossier({"issue_id": args.issue, "plan_path": args.plan, "context_text": args.context, "files": args.files, "root_dir": root_dir})
         sys.stdout.write(json.dumps({"event": "review_dossier_generated", "output": "scratch/review_prompt.md"}) + "\n")
         return 0
     except Exception as err:

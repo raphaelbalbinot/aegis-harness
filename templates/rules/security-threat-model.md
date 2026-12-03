@@ -1,4 +1,9 @@
-﻿<!-- aegis:managed — NÃO edite diretamente; grave customizações do projeto e /learn em .agents/rules/project-*.md -->
+---
+trigger: model_decision
+description: Regras de segurança Shift-Left, Threat Model (THREAT_MODEL.md), auditoria de skills (skill-inspector), safe-anything e proteção contra CWEs.
+---
+
+<!-- aegis:managed — NÃO edite diretamente; grave customizações do projeto e /learn em .agents/rules/project-*.md -->
 # ðŸ›¡ï¸ Regras Modulares â€” SeguranÃ§a Shift-Left & Threat Model
 
 Carregue este mÃ³dulo sempre que `blast-radius` indicar `securitySurfaceTouched: true` (auth, OIDC, APIs/webhooks, permissÃµes, persistÃªncia multi-tenant, subprocessos ou pipelines de IA).

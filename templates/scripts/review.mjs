@@ -14,6 +14,14 @@ import { pathToFileURL } from 'node:url';
 import { execFile, execFileSync } from 'node:child_process';
 import { computeIssueFinOpsMarkdown } from './aegis-finops-telemetry.mjs';
 import { recordGateStamp } from './aegis-hook-guard.mjs';
+import {
+  buildWiringAndUiAuditSection,
+  detectTestOnlyExports,
+  detectUiFilesTouched,
+  verifyGoldfishVerdict,
+} from './goldfish-verifier.mjs';
+
+export { detectTestOnlyExports, detectUiFilesTouched, verifyGoldfishVerdict };
 
 const BDD_LINE_REGEX =
   /^\s*(?:#{1,6}\s+|\d+\.\s+|[-*]\s+)?(?:\*\*|__)?(?:Cen[aá]rio|Dado|Quando|Ent[aã]o|E\s)(?:\*\*|__|:|\b)/i;
@@ -293,13 +301,15 @@ function buildReviewPromptText(sections) {
     `${sections.statusContent}\n\`\`\``,
     '- Diff da Implementação Atual com Contexto Completo de Função:\n```diff',
     `${sections.diffContent}\n\`\`\``,
+    '## 🔌 AUDITORIA DETERMINÍSTICA DE COSTURA (EXPORTS TEST-ONLY & UI SMOKE)',
+    sections.wiringAuditContent ?? '- Não avaliado.',
     '## 🔬 TELEMETRIA DETERMINÍSTICA PRÉ-INJETADA (AST / CRAP / 22 Regras)\n```json',
     `${sections.telemetryContent}\n\`\`\``,
     'Objetivo e Matriz de Avaliação nos 4 Eixos Inegociáveis:',
-    '1. [Eixo 1 - Rastreabilidade BDD 1:1 e Anti-Mock Oco]: Cada cláusula "Então" possui asserção real nos testes?',
-    '2. [Eixo 2 - Zero Spec Drift e Regra 1.12]: A implementação segue 100% os contratos sem código zumbi?',
+    '1. [Eixo 1 - Rastreabilidade BDD 1:1, Costura Real e Anti-Stub]: Cada cláusula "Então" possui asserção real? Há stubs locais, callbacks no-op (`() => {}`), props opcionais omitidas, dados descartados ou testes apenas em função pura sem costura real?',
+    '2. [Eixo 2 - Zero Spec Drift, Wiring de Produção e UI Smoke]: Todo novo símbolo exportado está conectado em produção (0 `ORPHAN_PRODUCTION_EXPORT`)? Se tocou UI, há evidência de clique/execução real no navegador (zero erros de console)?',
     '3. [Eixo 3 - Segurança Serverless, Subprocessos e Tipagem]: Zero CWE-78, zero fire-and-forget e uso de "??" sobre "||".',
-    '4. [Eixo 4 - Simulação de Execução Mental]: Existem bugs lógicos, race conditions ou quebras de borda?',
+    '4. [Eixo 4 - Simulação de Execução Mental]: Existem bugs lógicos, race conditions, Strict Mode / DOM lifecycle bugs ou quebras de borda?',
     'Diretriz: Seja conciso. Categorize apontamentos reais com arquivo/linha. Se íntegro, responda apenas "APROVADO".',
   ].join('\n');
 }
@@ -329,6 +339,7 @@ function finalizeReviewDossier({ root, issueId, planPath, issueContent, planCont
       ? '- Requisitos Extraídos do Plano de Implementação:'
       : '- Contexto da Alteração Pontual (Sem Issue/Plano):';
 
+  const wiringAuditContent = buildWiringAndUiAuditSection(root, statusContent, diffContent);
   const prompt = `${buildReviewPromptText({
     issueOrPlanHeader,
     issueOrPlanContent: issueId ? issueContent : planContent,
@@ -337,6 +348,7 @@ function finalizeReviewDossier({ root, issueId, planPath, issueContent, planCont
     openIssuesContent,
     statusContent,
     diffContent,
+    wiringAuditContent,
     telemetryContent,
   })}\n\n${computeIssueFinOpsMarkdown()}`;
 
@@ -383,17 +395,23 @@ function resolveGitDir(root) {
 function recordReviewGateStamp(root) {
   const gitDir = resolveGitDir(root);
   if (!gitDir) return;
-  const stampPath = path.join(gitDir, 'aegis-gate-stamp.json');
-  let current = {};
-  if (fs.existsSync(stampPath)) {
-    try {
-      current = JSON.parse(fs.readFileSync(stampPath, 'utf8'));
-    } catch {
-      current = {};
+  try {
+    recordGateStamp(root, 'reviewDossierGeneratedAt');
+  } catch {
+    const stampPath = path.join(gitDir, 'aegis-gate-stamp.json');
+    let current = {};
+    if (fs.existsSync(stampPath)) {
+      try {
+        current = JSON.parse(fs.readFileSync(stampPath, 'utf8'));
+      } catch {
+        current = {};
+      }
     }
+    const updated = { ...current, reviewDossierGeneratedAt: new Date().toISOString() };
+    delete updated.goldfishApprovedAt;
+    delete updated.goldfishVerifier;
+    fs.writeFileSync(stampPath, JSON.stringify(updated, null, 2), 'utf8');
   }
-  const updated = { ...current, reviewDossierGeneratedAt: Date.now() };
-  fs.writeFileSync(stampPath, JSON.stringify(updated, null, 2), 'utf8');
 }
 
 /**
@@ -406,6 +424,10 @@ function parseCliArgs(argv) {
   let context;
   let files;
   let rootDir;
+  let verifyGoldfish = false;
+  let subagentId;
+  let verdictFile;
+  let brainDir;
   for (let i = 0; i < argv.length; i++) {
     const flag = argv[i];
     if (flag === '--issue' || flag === '-IssueNumber') issueId = argv[++i];
@@ -413,8 +435,15 @@ function parseCliArgs(argv) {
     else if (flag === '--context' || flag === '-Context' || flag === '--summary') context = argv[++i];
     else if (flag === '--files' || flag === '-Files') files = argv[++i];
     else if (flag === '--root') rootDir = argv[++i];
+    else if (flag === '--verdict-file') verdictFile = argv[++i];
+    else if (flag === '--brain-dir') brainDir = argv[++i];
+    else if (flag === '--verify-goldfish') {
+      verifyGoldfish = true;
+      const next = argv[i + 1];
+      if (next && !next.startsWith('-')) subagentId = argv[++i];
+    }
   }
-  return { issueId, planPath, context, files, rootDir };
+  return { issueId, planPath, context, files, rootDir, verifyGoldfish, subagentId, verdictFile, brainDir };
 }
 
 function execFileAsync(bin, args, options) {
@@ -473,7 +502,14 @@ export async function generateReviewDossierAsync({ issueId, planPath, context, f
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   try {
-    await generateReviewDossierAsync(parseCliArgs(process.argv.slice(2)));
+    const parsed = parseCliArgs(process.argv.slice(2));
+    if (parsed.verifyGoldfish) {
+      const res = verifyGoldfishVerdict(parsed);
+      const out = JSON.stringify({ event: res.ok ? 'goldfish_verified' : 'goldfish_verify_failed', ...res });
+      (res.ok ? process.stdout : process.stderr).write(`${out}\n`);
+      process.exit(res.ok ? 0 : 1);
+    }
+    await generateReviewDossierAsync(parsed);
     process.stdout.write('[OK] Dossiê de revisão gerado com sucesso.\n');
   } catch (err) {
     process.stderr.write(`${err instanceof Error ? err.message : String(err)}\n`);

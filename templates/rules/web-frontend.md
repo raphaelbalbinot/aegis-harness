@@ -1,4 +1,9 @@
-﻿<!-- aegis:managed — NÃO edite diretamente; grave customizações do projeto e /learn em .agents/rules/project-*.md -->
+---
+trigger: glob
+globs: "**/*.tsx, **/*.jsx, **/*.css, **/*.scss, **/*.html, **/*.vue, **/*.svelte"
+---
+
+<!-- aegis:managed — NÃO edite diretamente; grave customizações do projeto e /learn em .agents/rules/project-*.md -->
 # ðŸŒ Regras Modulares â€” Frontend & Qualidade Web
 
 Carregue este mÃ³dulo sempre que tocar em HTML, CSS, DOM, React/Next/Vue ou JS client-side.

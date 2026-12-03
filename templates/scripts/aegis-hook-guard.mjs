@@ -16,6 +16,7 @@ const RULE_BUDGET_KB = 22;
 const SKILLS_WARN_TOKEN_THRESHOLD = 16000;
 const DRAFT_HEADER_LINES = 5;
 const MIN_CONFIDENCE_PCT = 95;
+const MIN_DAG_SLICES_FOR_BDD_CHECK = 3;
 const BLOB_SHA_HEX_LEN = 40;
 
 export const MAX_RULE_FILE_BYTES = RULE_BUDGET_KB * BYTES_PER_KB;
@@ -32,6 +33,8 @@ const PROTECTED_GUARDRAIL_SUFFIXES = [
   'scripts/aegis-hook-guard.',
   'scripts/audit-verify.',
   'scripts/review.',
+  'scripts/goldfish-verifier.',
+  'scripts/goldfish_verifier.',
 ];
 const WRITE_TOOL_NAMES = new Set([
   'write_file',
@@ -198,9 +201,15 @@ export function recordGateStamp(repoRoot, stampField) {
 
   baseStamp.headSha = headSha;
   baseStamp[stampField] = new Date().toISOString();
-  baseStamp.verifiedBlobs = verifiedBlobs;
+  if (stampField !== 'goldfishApprovedAt') {
+    baseStamp.verifiedBlobs = verifiedBlobs;
+  }
   if (stampField === 'auditVerifyPassedAt') baseStamp.auditVerifyBlobs = verifiedBlobs;
-  if (stampField === 'reviewDossierGeneratedAt') baseStamp.reviewVerifiedBlobs = verifiedBlobs;
+  if (stampField === 'reviewDossierGeneratedAt') {
+    baseStamp.reviewVerifiedBlobs = verifiedBlobs;
+    delete baseStamp.goldfishApprovedAt;
+    delete baseStamp.goldfishVerifier;
+  }
   fs.writeFileSync(stampPath, JSON.stringify(baseStamp, null, 2), 'utf8');
 }
 
@@ -447,6 +456,23 @@ function hasBddGherkinClauses(planText) {
   return hasPt || hasEn;
 }
 
+function validateDagBddCoverage(planText) {
+  const dagMatch = planText.match(/## 🕸️ Grafo de Depend[eê]ncias[\s\S]*?(?=\r?\n##\s|$)/);
+  if (!dagMatch) return { ok: true, reason: '' };
+  const sliceRows = dagMatch[0].match(/^\|\s*(?:\*\*|__)?(?:Fatia\s+\d+|Slice\s+\d+|S\d+[A-Z]?)\b/gim) ?? [];
+  if (sliceRows.length < MIN_DAG_SLICES_FOR_BDD_CHECK) return { ok: true, reason: '' };
+  const bddIds = new Set((planText.match(/\bBDD-\d+\b/gi) ?? []).map((id) => id.toUpperCase()));
+  const scenarioHeaders = planText.match(/^\s*(?:#{1,6}\s+|[-*]\s+)?(?:\*\*|__)?(?:Cen[aá]rio|Scenario)\b/gim) ?? [];
+  const effectiveScenarios = Math.max(bddIds.size, scenarioHeaders.length);
+  if (effectiveScenarios < sliceRows.length) {
+    return {
+      ok: false,
+      reason: `Cobertura BDD insuficiente: plano possui ${sliceRows.length} fatias no DAG mas apenas ${effectiveScenarios} cenários Gherkin/BDD-IDs (exigido >= 1 por fatia funcional).`,
+    };
+  }
+  return { ok: true, reason: '' };
+}
+
 function validateFinalPlanContent(planText) {
   const gateMatch = planText.match(/## 🎯 Confidence Gate[\s\S]*?(?=\r?\n##\s|$)/);
   if (!gateMatch) {
@@ -463,6 +489,8 @@ function validateFinalPlanContent(planText) {
   if (!hasBddGherkinClauses(planText)) {
     return { ok: false, reason: 'Plano requer cenários BDD Gherkin completos (Dado / Quando / Então).' };
   }
+  const dagBddCheck = validateDagBddCoverage(planText);
+  if (!dagBddCheck.ok) return dagBddCheck;
   const coldSpecMatch = planText.match(/## 🐠 Relatório Cold Spec Review[\s\S]*?(?=\r?\n##\s|$)/);
   if (!coldSpecMatch || !coldSpecMatch[0].includes('GF-01')) {
     return { ok: false, reason: '1º Portão Goldfish universal (I-01): plano requer 🐠 Relatório Cold Spec Review (GF-01).' };
@@ -544,6 +572,9 @@ function evaluateGitCommitGuard(rawCommand, cwd) {
   const stamp = readJsonOrNull(path.join(resolveGitDir(repoRoot), 'aegis-gate-stamp.json'));
   if (!stamp || !stamp.auditVerifyPassedAt || !stamp.reviewDossierGeneratedAt) {
     return buildDenyDecision('Commit bloqueado: execute audit-verify e review antes do git commit (carimbos ausentes).');
+  }
+  if (!stamp.goldfishApprovedAt) {
+    return buildDenyDecision('Commit bloqueado: 2º Portão Goldfish não verificado (goldfishApprovedAt ausente). Execute o subagente frio e rode review --verify-goldfish.');
   }
   if (stamp.headSha !== readHeadShaOrUnborn(repoRoot)) {
     return buildDenyDecision('Commit bloqueado: HEAD mudou desde o último carimbo de verificação.');

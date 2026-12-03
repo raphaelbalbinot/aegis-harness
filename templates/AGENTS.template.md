@@ -34,14 +34,14 @@ Carregue sob demanda apenas os módulos aplicáveis ao escopo da tarefa. **Arqui
 - **Veto Humano (1º Goldfish):** se marcar `❓ Requer decisão humana`, é **proibido** suprimir ou auto-resolver — consulte o usuário (`ask_question`) antes de `RequestFeedback: true`.
 
 ### 1.3 Duplo Portão 🐠 Goldfish Universal & Proporcionalidade (`blast-radius`)
-- Rode `blast-radius` **1x no `PLAN`**. Todo plano exige **1º e 2º 🐠 Goldfish**:
-  - **Passo 1 (`PLAN`):** rascunho (`RequestFeedback: false`) → **1º Goldfish** → `GF-01..N` → `RequestFeedback: true`.
-  - **Execução (`BUILD`) & Modelos:** `XS_EXPRESS` roda na sessão principal; `FULL_EGM_DAG` despacha `slice-executor` por onda (`flash_lite` triviais, `flash` fatias `XS`/`S` bem mapeadas/`docs/`, `inherit` `M`, `pro` `HIGH`/Retry). **Guarda Antigravity:** se `Model: "pro"` resolver para `gemini-3.1-pro*`, use `"inherit"`.
-  - **Passo 2 (`REVIEW`):** antes do `git commit`, rode `audit-verify` + `review` e **2º Goldfish** (Guarda Antigravity) lendo `scratch/review_prompt.md` até `APROVADO`.
+- **1 Issue = 1 Ciclo** (nunca empilhe issues num commit). Rode `blast-radius` 1x no `PLAN`. Todo plano exige **1º e 2º 🐠 Goldfish**:
+  - **Passo 1 (`PLAN`):** rascunho (`RequestFeedback: false`) + **BDD 1:1/fatia** (`BDD-01..N`) → **1º Goldfish** → `GF-01..N` → `RequestFeedback: true`.
+  - **Execução (`BUILD`):** `XS_EXPRESS` local; `FULL_EGM_DAG` via `slice-executor` (`flash_lite`/`flash` `XS`/`S`, `inherit` `M`, `pro` `HIGH`/Retry; Antigravity: `"pro"` != `Carbon` → `"inherit"`).
+  - **Passo 2 (`REVIEW`):** `audit-verify` + `review` + UI Smoke (se UI) + **2º Goldfish** (`APROVADO`) + **`review --verify-goldfish`** (obrigatório no `pre-commit`).
 
 ### 1.4 TDD, Refactor de Qualidade & Escopo Cirúrgico
-- Siga **🔴 RED → 🟢 GREEN → 🔵 REFACTOR**: escreva o teste falhando primeiro (`using-agent-skills/references/test-driven-development.md`), implemente o mínimo e refatore com `code-review-and-quality` + `code-simplification` (`using-agent-skills/references/`) + `clean-code-audit` (`scan-clean-code.mjs`, 22 regras, `CRAP < 10`).
-- **Outer Loop Único:** no modo `/swarm` ou ondas DAG, workers rodam **apenas o micro-gate unitário** da própria fatia (e `scan-clean-code.mjs` nos próprios arquivos), nunca `audit-verify` global nem `git commit`. O Coordenador roda o portão final global 1x.
+- **🔴 RED → 🟢 GREEN → 🔵 REFACTOR:** teste falhando primeiro (`test-driven-development`), implemente o mínimo e refatore (`code-review-and-quality` + `code-simplification` + `clean-code-audit`, 22 regras, `CRAP < 10`).
+- **Outer Loop Único:** workers rodam apenas o micro-gate unitário e `scan-clean-code.mjs` da fatia; Coordenador roda `audit-verify` global 1x.
 
 ### 1.5 Segurança Básica Universal
 - Em JS/TS, use `??` em vez de `||` para defaults.

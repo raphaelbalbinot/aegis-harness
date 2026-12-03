@@ -110,6 +110,7 @@ function scenarioScopeAndBlobTamperGuard() {
     });
     recordGateStamp(sandboxRepo, 'auditVerifyPassedAt');
     recordGateStamp(sandboxRepo, 'reviewDossierGeneratedAt');
+    recordGateStamp(sandboxRepo, 'goldfishApprovedAt');
     fs.writeFileSync(path.join(sandboxRepo, 'src/auth/login.ts'), 'export const login = () => false;\n', 'utf8');
     execFileSync('git', ['add', 'src/auth/login.ts'], { cwd: sandboxRepo, stdio: 'ignore', shell: false });
     const res = evaluatePreToolUseHook({

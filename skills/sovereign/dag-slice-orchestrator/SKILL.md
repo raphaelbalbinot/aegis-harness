@@ -54,12 +54,16 @@ flowchart LR
     F3 --> GF
 ```
 
-| Fatia | Onda | `depends_on` | `GF-IDs Vinculados` | `Model` | `Allowed Files Whitelist` (Escopo Fechado) | Comando de Teste Unitário (`Micro-Gate`) |
-| :--- | :---: | :---: | :---: | :---: | :--- | :--- |
-| **Fatia 1** | `Onda 1` | `[]` | `—` | `"flash"` | `docs/PRD.md`, `docs/ARCHITECTURE.md`, `docs/DIRETRIZES_DOMINIO.md` | Validação rápida de links |
-| **Fatia 2** | `Onda 2` | `[Fatia 1]` | `GF-01, GF-02, GF-03, GF-04` | `"flash"` | `app/prompts/*.md`, `app/schemas.py`, `tests/ai/test_contracts.py` | `pytest tests/ai/test_contracts.py` |
-| **Fatia 3** | `Onda 2` | `[Fatia 1]` | `GF-05, GF-06, GF-07` | `"pro"` | `services/worker/processor.py`, `tests/core/test_worker.py` | `pytest tests/core/test_worker.py` |
+| Fatia | Onda | `depends_on` | `BDD-IDs Vinculados` | `GF-IDs Vinculados` | `Model` | `Allowed Files Whitelist` (Escopo Fechado) | Comando de Teste (`Micro-Gate`) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :--- | :--- |
+| **Fatia 1** | `Onda 1` | `[]` | `— (docs)` | `—` | `"flash"` | `docs/PRD.md`, `docs/ARCHITECTURE.md`, `docs/DIRETRIZES_DOMINIO.md` | Validação rápida de links |
+| **Fatia 2** | `Onda 2` | `[Fatia 1]` | `BDD-01, BDD-02` | `GF-01, GF-02` | `"flash"` | `app/prompts/*.md`, `app/schemas.py`, `tests/ai/test_contracts.py` | `pytest tests/ai/test_contracts.py` |
+| **Fatia 3** | `Onda 2` | `[Fatia 1]` | `BDD-03, BDD-04` | `GF-05, GF-06` | `"pro"` | `services/worker/processor.py`, `tests/core/test_worker.py` | `pytest tests/core/test_worker.py` |
 ```
+
+> **Invariantes de Cobertura BDD 1:1 & Anti-Batching (Fiscalizadas por `aegis-hook-guard`):**
+> - **1 Issue = 1 Ciclo Completo:** nunca empilhe múltiplas issues de um épico em um único ciclo/commit; cada issue fecha seu próprio `PLAN → 1º Goldfish → BUILD → UI Smoke (se UI) → 2º Goldfish Verificado (--verify-goldfish) → Commit`.
+> - **Cobertura BDD 1:1 por Fatia Funcional:** toda fatia funcional do DAG (`S1..SN`, exceto fatias puramente de `docs/`) DEVE vincular `BDD-01..N` (`≥ 1` caminho feliz + `≥ 1` erro/borda/negação) e cobrir **costura real** (integração componente/tela ↔ serviço/API), não apenas testes de funções puras isoladas. Planos com `≥ 3` fatias no DAG e menos cenários BDD que fatias são bloqueados fisicamente pelo hook.
 
 ---
 

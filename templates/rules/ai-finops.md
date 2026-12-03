@@ -1,4 +1,9 @@
-﻿<!-- aegis:managed — NÃO edite diretamente; grave customizações do projeto e /learn em .agents/rules/project-*.md -->
+---
+trigger: model_decision
+description: Regras de pipelines de IA, LLMs, prompts, context caching seguro e telemetria FinOps.
+---
+
+<!-- aegis:managed — NÃO edite diretamente; grave customizações do projeto e /learn em .agents/rules/project-*.md -->
 # ðŸ¤– Regras Modulares â€” IA, LLMs & FinOps
 
 Carregue este mÃ³dulo sempre que tocar em pipelines de IA, prompts, context caching ou telemetria de custo.

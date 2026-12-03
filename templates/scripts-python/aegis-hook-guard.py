@@ -16,6 +16,7 @@ MAX_RULE_FILE_BYTES = RULE_BUDGET_KB * BYTES_PER_KB
 SKILLS_WARN_TOKEN_THRESHOLD = 16000
 DRAFT_HEADER_LINES = 5
 MIN_CONFIDENCE_PCT = 95
+MIN_DAG_SLICES_FOR_BDD_CHECK = 3
 BLOB_SHA_HEX_LEN = 40
 DELETED_BLOB_SHA = "0" * BLOB_SHA_HEX_LEN
 
@@ -30,6 +31,8 @@ PROTECTED_GUARDRAIL_SUFFIXES = (
     "scripts/aegis-hook-guard.",
     "scripts/audit-verify.",
     "scripts/review.",
+    "scripts/goldfish-verifier.",
+    "scripts/goldfish_verifier.",
 )
 WRITE_TOOL_NAMES = {"write_file", "edit_file", "multi_edit_file", "Write", "Edit", "MultiEdit"}
 
@@ -149,11 +152,14 @@ def record_gate_stamp(repo_root: Path, stamp_field: str) -> None:
     stamp = dict(previous) if previous and previous.get("headSha") == head_sha else {}
     stamp["headSha"] = head_sha
     stamp[stamp_field] = datetime.now(timezone.utc).isoformat()
-    stamp["verifiedBlobs"] = verified_blobs
+    if stamp_field != "goldfishApprovedAt":
+        stamp["verifiedBlobs"] = verified_blobs
     if stamp_field == "auditVerifyPassedAt":
         stamp["auditVerifyBlobs"] = verified_blobs
     if stamp_field == "reviewDossierGeneratedAt":
         stamp["reviewVerifiedBlobs"] = verified_blobs
+        stamp.pop("goldfishApprovedAt", None)
+        stamp.pop("goldfishVerifier", None)
     stamp_path.write_text(json.dumps(stamp, indent=2), encoding="utf-8")
 
 
@@ -285,6 +291,21 @@ def _has_bdd_gherkin_clauses(plan_text: str) -> bool:
     return has_pt or has_en
 
 
+def _validate_dag_bdd_coverage(plan_text: str) -> tuple[bool, str]:
+    dag_match = re.search(r"## 🕸️ Grafo de Depend[eê]ncias[\s\S]*?(?=\r?\n##\s|$)", plan_text)
+    if not dag_match:
+        return True, ""
+    slice_rows = re.findall(r"^\|\s*(?:\*\*|__)?(?:Fatia\s+\d+|Slice\s+\d+|S\d+[A-Z]?)\b", dag_match.group(0), re.IGNORECASE | re.MULTILINE)
+    if len(slice_rows) < MIN_DAG_SLICES_FOR_BDD_CHECK:
+        return True, ""
+    bdd_ids = {m.upper() for m in re.findall(r"\bBDD-\d+\b", plan_text, re.IGNORECASE)}
+    scenario_headers = re.findall(r"^\s*(?:#{1,6}\s+|[-*]\s+)?(?:\*\*|__)?(?:Cen[aá]rio|Scenario)\b", plan_text, re.IGNORECASE | re.MULTILINE)
+    effective = max(len(bdd_ids), len(scenario_headers))
+    if effective < len(slice_rows):
+        return False, f"Cobertura BDD insuficiente: plano possui {len(slice_rows)} fatias no DAG mas apenas {effective} cenários Gherkin/BDD-IDs (exigido >= 1 por fatia funcional)."
+    return True, ""
+
+
 def _validate_final_plan(plan_text: str) -> tuple[bool, str]:
     gate_match = re.search(r"## 🎯 Confidence Gate[\s\S]*?(?=\r?\n##\s|$)", plan_text)
     if not gate_match:
@@ -297,6 +318,9 @@ def _validate_final_plan(plan_text: str) -> tuple[bool, str]:
             return False, f"Confidence Gate bloqueado: item abaixo de 95% ({pct}%)."
     if not _has_bdd_gherkin_clauses(plan_text):
         return False, "Plano requer cenários BDD Gherkin completos (Dado / Quando / Então)."
+    dag_ok, dag_reason = _validate_dag_bdd_coverage(plan_text)
+    if not dag_ok:
+        return False, dag_reason
     cold_spec = re.search(r"## 🐠 Relatório Cold Spec Review[\s\S]*?(?=\r?\n##\s|$)", plan_text)
     if not cold_spec or "GF-01" not in cold_spec.group(0):
         return False, "1º Portão Goldfish universal (I-01): plano requer 🐠 Relatório Cold Spec Review (GF-01)."
@@ -362,6 +386,8 @@ def evaluate_git_commit_guard(raw_cmd: str, cwd: Path) -> dict[str, Any]:
     stamp = read_json_or_none(resolve_git_dir(repo_root) / "aegis-gate-stamp.json")
     if not stamp or not stamp.get("auditVerifyPassedAt") or not stamp.get("reviewDossierGeneratedAt"):
         return _build_deny("Commit bloqueado: execute audit-verify e review antes do git commit.")
+    if not stamp.get("goldfishApprovedAt"):
+        return _build_deny("Commit bloqueado: 2º Portão Goldfish não verificado (goldfishApprovedAt ausente). Execute o subagente frio e rode review --verify-goldfish.")
     if stamp.get("headSha") != read_head_sha(repo_root):
         return _build_deny("Commit bloqueado: HEAD mudou desde o último carimbo.")
     ok, reason = _verify_staged_blobs(repo_root, stamp)
