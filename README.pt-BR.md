@@ -185,7 +185,8 @@ Todas as skills upstream são fixadas por commit SHA-40 em `sources.manifest.jso
 | Modo | O Que Atualiza | O Que Preserva Intacto |
 | :--- | :--- | :--- |
 | **Sem flag (padrão)** | Instala apenas arquivos ausentes. | Tudo que já existe no projeto. |
-| **`--upgrade` *(recomendado)*** | Atualiza o **motor** (`scripts/`, `.agents/rules/`, `.agents/skills/`, hooks, pontes de IDE e `AGENTS.md`). | `docs/PRD.md`, `docs/ARCHITECTURE.md`, `docs/DIRETRIZES_DOMINIO.md`, `workspace/kb/THREAT_MODEL.md` e `harness.config.json`. |
+| **`--upgrade` *(recomendado)*** | Atualiza o **motor** (`scripts/`, `.agents/skills/`, hooks e pontes de IDE); preserva `AGENTS.md` e `.agents/rules/*.md` customizados gerando relatório de seções faltantes/removidas em `scratch/upgrade-diff-report.md`. | `docs/PRD.md`, `docs/ARCHITECTURE.md`, `docs/DIRETRIZES_DOMINIO.md`, `workspace/kb/THREAT_MODEL.md`, `harness.config.json`, `AGENTS.md` e `.agents/rules/*.md` customizados. |
+| **`--upgrade --interactive`** | Mesmo que `--upgrade`, perguntando interativamente por arquivo customizado (`[A]dicionar seções faltantes`, `[S]obrescrever`, `[M]anter local`). | Qualquer arquivo em que você optar por manter as customizações locais. |
 | **`--force`** | Sobrescreve 100% dos arquivos do harness. | Nada (use apenas com `git status` limpo). |
 
 </details>

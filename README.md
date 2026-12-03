@@ -185,7 +185,8 @@ All upstream skills are pinned by SHA-40 commit in `sources.manifest.json` with 
 | Mode | Updates | Preserves Untouched |
 | :--- | :--- | :--- |
 | **Default (no flag)** | Only missing files. | Everything already in your repo. |
-| **`--upgrade` *(recommended)*** | Engine (`scripts/`, `.agents/rules/`, `.agents/skills/`, hooks, IDE bridges, `AGENTS.md`). | `docs/PRD.md`, `docs/ARCHITECTURE.md`, `docs/DIRETRIZES_DOMINIO.md`, `workspace/kb/THREAT_MODEL.md`, `harness.config.json`. |
+| **`--upgrade` *(recommended)*** | Engine (`scripts/`, `.agents/skills/`, hooks, IDE bridges); preserves customized `AGENTS.md` and `.agents/rules/*.md` and writes a section diff to `scratch/upgrade-diff-report.md`. | `docs/PRD.md`, `docs/ARCHITECTURE.md`, `docs/DIRETRIZES_DOMINIO.md`, `workspace/kb/THREAT_MODEL.md`, `harness.config.json`, customized `AGENTS.md` / `.agents/rules/*.md`. |
+| **`--upgrade --interactive`** | Same as `--upgrade`, prompting interactively per customized Markdown file (`[A]dd missing sections`, `[S]overwrite`, `[M]keep local`). | Any file where you choose to keep local customizations. |
 | **`--force`** | Overwrites 100% of harness files. | Nothing (use on clean `git status`). |
 
 </details>

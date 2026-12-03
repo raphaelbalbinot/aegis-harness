@@ -12,6 +12,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { setupRecommendedMcps } from './mcp-setup.mjs';
+import { diffMarkdownSections, resolveUpgradeDiffInteractive, writeUpgradeDiffReport } from './lib/upgrade-diff.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -82,6 +83,8 @@ const CLI_BOOL_FLAGS = {
   '--offline': 'offline',
   '--force': 'force',
   '--upgrade': 'upgrade',
+  '--interactive': 'interactive',
+  '-i': 'interactive',
   '--update-cache': 'updateCache',
   '--skip-global-duplicates': 'skipGlobalDuplicates',
   '--all-skills': 'allSkills',
@@ -96,6 +99,7 @@ function parseCliOptions(argv) {
     offline: false,
     force: false,
     upgrade: false,
+    interactive: false,
     updateCache: false,
     skipGlobalDuplicates: false,
     allSkills: false,
@@ -630,15 +634,50 @@ export function installGitPreCommitHook(targetDir, { force = false } = {}) {
   fs.writeFileSync(hookPath, script, { encoding: 'utf8', mode: 0o755 });
 }
 
+async function reconcileMarkdownOnUpgrade({ targetPath, relPath, templateContent, force, upgrade, interactive, diffs }) {
+  if (!fs.existsSync(targetPath) || force) {
+    fs.mkdirSync(path.dirname(targetPath), { recursive: true });
+    fs.writeFileSync(targetPath, templateContent, 'utf8');
+    return;
+  }
+  if (!upgrade) return;
+  const localContent = fs.readFileSync(targetPath, 'utf8');
+  const diff = diffMarkdownSections(localContent, templateContent);
+  if (!diff.hasDiff) return;
+  if (interactive) {
+    await resolveUpgradeDiffInteractive({ targetPath, relPath, localContent, templateContent, diff });
+    return;
+  }
+  diffs.push({ relPath, diff });
+}
+
 /**
- * Instala módulos `.agents/rules/*.md` respeitando `--force` (F-30).
+ * Instala módulos `.agents/rules/*.md` respeitando `--force` (F-30) e preservando customizações no `--upgrade`.
  * Exemplo: installModularRules(targetDir, { force: false });
  * @param {string} targetDir
- * @param {{ force?: boolean }} [options]
+ * @param {{ force?: boolean; upgrade?: boolean; interactive?: boolean; diffs?: Array<any> }} [options]
  */
-export function installModularRules(targetDir, { force = false } = {}) {
-  const agentDir = fs.existsSync(path.join(targetDir, '.agent')) ? path.join(targetDir, '.agent') : path.join(targetDir, '.agents');
-  copyFlatFiles(path.join(HARNESS_ROOT, 'templates', 'rules'), path.join(agentDir, 'rules'), { force, extFilter: '.md' });
+export async function installModularRules(targetDir, { force = false, upgrade = false, interactive = false, diffs = [] } = {}) {
+  const agentDirName = fs.existsSync(path.join(targetDir, '.agent')) ? '.agent' : '.agents';
+  const rulesDest = path.join(targetDir, agentDirName, 'rules');
+  const rulesSrc = path.join(HARNESS_ROOT, 'templates', 'rules');
+  if (!upgrade || force) {
+    copyFlatFiles(rulesSrc, rulesDest, { force, extFilter: '.md' });
+    return;
+  }
+  if (!fs.existsSync(rulesSrc)) return;
+  for (const name of fs.readdirSync(rulesSrc).filter((f) => f.endsWith('.md'))) {
+    const templateContent = fs.readFileSync(path.join(rulesSrc, name), 'utf8');
+    await reconcileMarkdownOnUpgrade({
+      targetPath: path.join(rulesDest, name),
+      relPath: `${agentDirName}/rules/${name}`,
+      templateContent,
+      force,
+      upgrade,
+      interactive,
+      diffs,
+    });
+  }
 }
 
 function backfillMissingGatesOnUpgrade(cfgPath, stack) {
@@ -652,7 +691,7 @@ function backfillMissingGatesOnUpgrade(cfgPath, stack) {
   }
 }
 
-function writeHarnessAndConstitution(targetDir, stack, { force = false, upgrade = false, agentHost = 'all' } = {}) {
+async function writeHarnessAndConstitution(targetDir, stack, { force = false, upgrade = false, interactive = false, agentHost = 'all', diffs = [] } = {}) {
   const cfgPath = path.join(targetDir, 'harness.config.json');
   if (!fs.existsSync(cfgPath) || force) {
     const configObj = {
@@ -669,11 +708,16 @@ function writeHarnessAndConstitution(targetDir, stack, { force = false, upgrade 
   } else if (upgrade) {
     backfillMissingGatesOnUpgrade(cfgPath, stack);
   }
-  const agentsPath = path.join(targetDir, 'AGENTS.md');
-  if (!fs.existsSync(agentsPath) || force || upgrade) {
-    const tpl = fs.readFileSync(path.join(HARNESS_ROOT, 'templates', 'AGENTS.template.md'), 'utf8');
-    fs.writeFileSync(agentsPath, renderTemplate(tpl, stack), 'utf8');
-  }
+  const tpl = fs.readFileSync(path.join(HARNESS_ROOT, 'templates', 'AGENTS.template.md'), 'utf8');
+  await reconcileMarkdownOnUpgrade({
+    targetPath: path.join(targetDir, 'AGENTS.md'),
+    relPath: 'AGENTS.md',
+    templateContent: renderTemplate(tpl, stack),
+    force,
+    upgrade,
+    interactive,
+    diffs,
+  });
 }
 
 function installHostBridges({ opts, stack, agentHost, forceMotor }) {
@@ -683,7 +727,13 @@ function installHostBridges({ opts, stack, agentHost, forceMotor }) {
   if (agentHost === 'cursor' || agentHost === 'all') installCursorBridge(opts.target, { force: forceMotor, runtime: opts.runtime });
 }
 
-function runBootstrapCli() {
+function reportUpgradeDiffs(targetDir, upgradeDiffs) {
+  if (upgradeDiffs.length === 0) return;
+  const reportPath = writeUpgradeDiffReport(targetDir, upgradeDiffs);
+  cliPrint(`📝 [Smart Upgrade] ${upgradeDiffs.length} arquivo(s) customizado(s) preservado(s). Relatório salvo em ${path.relative(targetDir, reportPath)} (use --upgrade --interactive para revisar no terminal).`);
+}
+
+async function runBootstrapCli() {
   const opts = parseCliOptions(process.argv);
   const forceMotor = opts.force || opts.upgrade;
   const agentHost = detectAgentHost(opts.target, opts.agent);
@@ -703,16 +753,18 @@ function runBootstrapCli() {
     cliPrint(`ℹ️  [Context Budget] Skills presentes também em ~/.gemini/config: ${colliding.join(', ')} (use --skip-global-duplicates em dev local se desejar).`);
   }
 
+  const upgradeDiffs = [];
   copyTemplateScripts(opts.target, { force: forceMotor });
   installDocsAndConfigs(opts.target, stack, { force: opts.force, runtime: opts.runtime });
-  installModularRules(opts.target, { force: forceMotor });
-  writeHarnessAndConstitution(opts.target, stack, { force: opts.force, upgrade: opts.upgrade, agentHost });
+  await installModularRules(opts.target, { force: opts.force, upgrade: opts.upgrade, interactive: opts.interactive, diffs: upgradeDiffs });
+  await writeHarnessAndConstitution(opts.target, stack, { force: opts.force, upgrade: opts.upgrade, interactive: opts.interactive, agentHost, diffs: upgradeDiffs });
   installHostBridges({ opts, stack, agentHost, forceMotor });
   installGitPreCommitHook(opts.target, { force: forceMotor });
   setupRecommendedMcps({ harnessRoot: HARNESS_ROOT, targetDir: opts.target, agentHost, setupMcp: opts.setupMcp, mcpGlobalPath: opts.mcpGlobalPath, print: cliPrint });
+  reportUpgradeDiffs(opts.target, upgradeDiffs);
   cliPrint(`🎉 [Aegis Harness v2.1 | host=${agentHost} | stack=${stack.language}] ${opts.upgrade ? 'Upgrade do motor concluído' : 'Instalação concluída'} em ${opts.target}!`);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(__filename)) {
-  runBootstrapCli();
+  await runBootstrapCli();
 }
