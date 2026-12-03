@@ -88,6 +88,26 @@ export function writeUpgradeDiffReport(targetDir, diffs) {
   return reportPath;
 }
 
+function printCompactLineDiff(localContent, templateContent) {
+  const localLines = new Set(localContent.split(/\r?\n/).map((l) => l.trim()).filter(Boolean));
+  const templateLines = new Set(templateContent.split(/\r?\n/).map((l) => l.trim()).filter(Boolean));
+  const onlyInLocal = [...localLines].filter((l) => !templateLines.has(l)).slice(0, 20);
+  const onlyInTemplate = [...templateLines].filter((l) => !localLines.has(l)).slice(0, 20);
+  process.stdout.write('\n   --- Linhas presentes APENAS no seu projeto (perdidas se escolher S) ---\n');
+  for (const line of onlyInLocal) process.stdout.write(`   - ${line.slice(0, 120)}\n`);
+  process.stdout.write('   +++ Linhas presentes APENAS no template novo (ganhas se escolher S) +++\n');
+  for (const line of onlyInTemplate) process.stdout.write(`   + ${line.slice(0, 120)}\n`);
+  process.stdout.write('\n');
+}
+
+function printInteractiveSummary(relPath, diff) {
+  process.stdout.write(`\n📄 Divergência detectada em ${relPath}:\n`);
+  process.stdout.write(`   • Faltantes: ${diff.missing.length} | Extras/Customizadas: ${diff.extra.length} | Alteradas: ${diff.changed.length}\n`);
+  for (const sec of diff.missing) process.stdout.write(`     + [Faltante — entra em A ou S] ${sec.title}\n`);
+  for (const sec of diff.extra) process.stdout.write(`     ~ [Extra/Customizada — MANTIDA em A/M, removida em S] ${sec.title}\n`);
+  for (const sec of diff.changed) process.stdout.write(`     ± [Alterada — MANTIDA em A/M, substituída em S] ${sec.title}\n`);
+}
+
 /**
  * Permite ao usuário escolher interativamente o que fazer em cada arquivo customizado divergente.
  * @param {{ targetPath: string; relPath: string; localContent: string; templateContent: string; diff: ReturnType<typeof diffMarkdownSections> }} params
@@ -95,24 +115,27 @@ export function writeUpgradeDiffReport(targetDir, diffs) {
 export async function resolveUpgradeDiffInteractive({ targetPath, relPath, localContent, templateContent, diff }) {
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
   try {
-    process.stdout.write(`\n📄 Divergência detectada em ${relPath}:\n`);
-    process.stdout.write(`   • Faltantes no projeto: ${diff.missing.length} | Extras/Customizadas: ${diff.extra.length} | Alteradas: ${diff.changed.length}\n`);
-    for (const sec of diff.missing) process.stdout.write(`     + [Faltante] ${sec.title}\n`);
-    for (const sec of diff.extra) process.stdout.write(`     ~ [Extra/Removida] ${sec.title}\n`);
+    printInteractiveSummary(relPath, diff);
     const prompt = diff.missing.length > 0
-      ? '   Escolha: [A]dicionar seções faltantes | [S]obrescrever arquivo | [M]anter local (padrão M): '
-      : '   Escolha: [S]obrescrever arquivo | [M]anter local (padrão M): ';
-    const answer = (await rl.question(prompt)).trim().toLowerCase();
-    if (answer === 's') {
-      fs.writeFileSync(targetPath, templateContent, 'utf8');
-      return 'overwritten';
+      ? '   Escolha: [D] Ver diff | [A]dicionar faltantes | [S]obrescrever tudo | [M]anter local (padrão M): '
+      : '   Escolha: [D] Ver diff | [S]obrescrever tudo | [M]anter local (padrão M): ';
+    while (true) {
+      const answer = (await rl.question(prompt)).trim().toLowerCase();
+      if (answer === 'd') {
+        printCompactLineDiff(localContent, templateContent);
+        continue;
+      }
+      if (answer === 's') {
+        fs.writeFileSync(targetPath, templateContent, 'utf8');
+        return 'overwritten';
+      }
+      if (answer === 'a' && diff.missing.length > 0) {
+        const appended = `${localContent.trimEnd()}\n\n${diff.missing.map((s) => s.block).join('\n\n')}\n`;
+        fs.writeFileSync(targetPath, appended, 'utf8');
+        return 'appended_missing';
+      }
+      return 'kept_local';
     }
-    if (answer === 'a' && diff.missing.length > 0) {
-      const appended = `${localContent.trimEnd()}\n\n${diff.missing.map((s) => s.block).join('\n\n')}\n`;
-      fs.writeFileSync(targetPath, appended, 'utf8');
-      return 'appended_missing';
-    }
-    return 'kept_local';
   } finally {
     rl.close();
   }
