@@ -79,10 +79,10 @@ flowchart TD
 ```
 
 - **01. Ideação (`DEFINE`):** Zero código prematuro enquanto a ideia está em debate. Executa `interview-me` até atingir `≥ 95%` de clareza, aciona `idea-refine` apenas em features novas de produto/UX ou pedidos exploratórios (desligado em bugfix/refactor/`XS_EXPRESS`) e atualiza a documentação viva.
-- **02. Planejamento (`PLAN`):** Roda `blast-radius` (`XS_EXPRESS` vs. `FULL_EGM_DAG` + `mantis-advise` se tocar em superfície sensível), reserva arquivos (`plan-collision`), exige `Confidence Gate ≥ 95%` + BDD Gherkin e envia o rascunho ao **1º Auditor Goldfish (`pro`, memória zero)**. Qualquer item marcado como `❓ Requer decisão humana` bloqueia fisicamente o avanço até `interview-me`.
+- **02. Planejamento (`PLAN`):** Impõe **1 Issue = 1 Ciclo** (nunca empilha múltiplas issues de um épico em um único commit). Roda `blast-radius` (`XS_EXPRESS` vs. `FULL_EGM_DAG` + `mantis-advise` se tocar em superfície sensível), reserva arquivos (`plan-collision`), exige `Confidence Gate ≥ 95%` + **BDD Gherkin 1:1 por fatia** (`BDD-01..N`, fiscalizado fisicamente em planos `≥ 3` fatias) e envia o rascunho ao **1º Auditor Goldfish (memória zero)**. Qualquer item marcado como `❓ Requer decisão humana` bloqueia fisicamente o avanço até `interview-me`.
 - **03. Construção em Fatias (`BUILD`):** Quebra o plano em ondas DAG disjuntas protegidas por **Hard Sandbox SHA-256** (`snapshot-slice` / `verify-slice --revert-unauthorized`). Segue TDD (`Red → Green → Refactor`) com **Retry Escalation** automático para um modelo mais forte após 2 falhas.
 - **04. Validação na Esteira (`VERIFY`):** `audit-verify.{mjs,py}` (sem shell, imune a `CWE-78`) executa **12 portões em paralelo por padrão** (use `"parallelGates": false` no `harness.config.json` ou `--serial` se algum portão disputar a mesma porta/banco local) — cobrindo lockfile, AST, fronteiras, código morto, tipos/testes, **22 regras de Clean Code** com `CRAP < 10` — e **Auto-Imunização Mantis Diária** (*Alarme de Porta Nova* via `aegis-surface-hash` + *Vacina Permanente* exigindo regra `ast-grep` ou teste real para cada nova ameaça `TM-*`). Qualquer falha bloqueia e volta para a Etapa 03.
-- **05. Auditoria a Frio (`REVIEW`):** Quem escreve o código não aprova o próprio diff. `review.mjs` monta um dossiê limpo (BDD Gherkin, diff, ameaças `TM-*` e vacinas, telemetria AST/CRAP) para o **2º Auditor Goldfish (`pro`)**, gravando o carimbo em `.git/aegis-gate-stamp.json`.
+- **05. Auditoria a Frio (`REVIEW`):** Quem escreve o código não aprova o próprio diff. `review.{mjs,py}` monta um dossiê limpo (BDD Gherkin, diff, ameaças `TM-*` e vacinas, telemetria AST/CRAP, detector determinístico **`ORPHAN_PRODUCTION_EXPORT`** de exports test-only e cobrança automática de **UI Smoke** em navegador real) para o **2º Auditor Goldfish**. Gerar o dossiê sozinho não libera o commit: `review --verify-goldfish <subagent-id>` verifica o transcript real (`transcript_full.jsonl` / `--verdict-file`), rejeita modelos rápidos, preserva `verifiedBlobs` e grava **`goldfishApprovedAt`** em `.git/aegis-gate-stamp.json`.
 - **06. Ciclo do Commit (`SHIP`):** Zero commit proativo. Com sua autorização expressa, `aegis-hook-guard` confere os hashes dos arquivos contra `.git/aegis-gate-stamp.json`, exige staging cirúrgico (bloqueia `git add .`, `git commit -a` e `--no-verify`) e libera a reserva do time.
 
 ---
@@ -108,7 +108,7 @@ node scripts/simulate-efficacy.mjs
 ```
 
 Também incluído:
-- **Suíte de Testes de Governança (45 testes):** `npm test`
+- **Suíte de Testes de Governança (50 testes):** `npm test`
 - **Benchmark A/B com LLM Real (`Sem Aegis` vs. `Com Aegis v2`):** `GEMINI_API_KEY="sua-chave" node scripts/benchmark-ab.mjs`
 
 ---
@@ -119,8 +119,8 @@ Sem servidor externo, sem lock-in e sem caixa-preta — apenas arquivos versiona
 
 ```mermaid
 flowchart TD
-    B1["1. Constituição<br/>AGENTS.md (< 22 KB) + .agents/rules/"] -->|"lê e atualiza"| B2["2. Docs Vivos<br/>PRD, Arquitetura, Threat Model"]
-    B1 -->|"aciona"| B3["3. Skills Aegis (4)<br/>Goldfish, DAG, Clean Code, MCP"]
+    B1["1. Constituição<br/>AGENTS.md (< 22 KB) + .agents/rules/ (glob/model_decision)"] -->|"lê e atualiza"| B2["2. Docs Vivos<br/>PRD, Arquitetura, Threat Model"]
+    B1 -->|"aciona"| B3["3. Skills Aegis (4)<br/>Goldfish, DAG, Clean Code, Skill Inspector"]
     B1 -->|"aciona sob demanda"| B4["4. Ecossistema (58)<br/>Addy Osmani, Mantis, Archify, Hallmark, DemoLab"]
 
     B2 & B3 & B4 -->|"disparam e alimentam"| B5["5. Motores Determinísticos<br/>blast-radius, audit-verify, review"]
@@ -171,8 +171,8 @@ Todas as skills upstream são fixadas por commit SHA-40 em `sources.manifest.jso
 
 | Fase do Ciclo | Perfil de Modelo Recomendado | Exemplos |
 | :--- | :--- | :--- |
-| **`DEFINE` / `PLAN` e 1º/2º Goldfish** | **Reasoning / Frontier** (fixado em `Model: "pro"` contra downgrade silencioso) | Gemini 4 Carbon/Argon/Neon, Claude Sonnet/Opus, GPT-5/o3, DeepSeek-R1 |
-| **`BUILD` (Sessão Principal ou Fatias DAG)** | **Fast / Mid-tier** (baixa latência para ciclos curtos de TDD) | Gemini 4 Hydrogen/Flash/Neon, Claude Sonnet/Haiku, GPT-4.1/Codex-mini |
+| **`DEFINE` / `PLAN` e 1º/2º Goldfish** | **Reasoning / Frontier** (`Model: "pro"` — no Antigravity, usar `"pro"` apenas se verificado como `Carbon`, senão `"inherit"`) | Gemini 4 Carbon/Neon, Claude Opus/Sonnet, GPT-5/o3, DeepSeek-R1 |
+| **`BUILD` (Sessão Principal ou Fatias DAG)** | **Roteamento por Tier** (`flash_lite`/`flash` em fatias `XS`/`S` bem mapeadas, `inherit` em `M`, Retry Escalation para Tier 3) | Gemini 3.8 Flash / 4 Neon, Claude Haiku/Sonnet, Codex-mini/default |
 | **`AUDIT` (`blast-radius`, `audit-verify`, `scan-clean-code`)** | **0 tokens (100% determinístico local)** | Scripts Node.js / Python em `scripts/` |
 
 **Roteadores multi-modelo / free-tier (OpenRouter, LiteLLM, Ollama):** toda a camada determinística (`aegis-hook-guard`, `.git/hooks/pre-commit`, `audit-verify`, `ast-grep`, `CRAP < 10`, sandbox SHA-256) continua 100% blindada. Rotacione modelos rápidos livremente no `BUILD`, mas mantenha um modelo forte fixado no `PLAN` e no `goldfish-auditor`.

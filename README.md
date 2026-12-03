@@ -79,10 +79,10 @@ flowchart TD
 ```
 
 - **01. Ideation (`DEFINE`):** Zero premature code while debating requirements. Runs `interview-me` until `≥ 95%` clarity, triggers `idea-refine` conditionally (new product/UX features or explicit exploration — off for bugfixes/refactors), and updates living docs.
-- **02. Implementation Planning (`PLAN`):** Runs `blast-radius` (`XS_EXPRESS` vs. `FULL_EGM_DAG` + `mantis-advise` if security surface is touched), locks files (`plan-collision`), requires `Confidence Gate ≥ 95%` + BDD Gherkin, and passes the draft to the **1st Cold Goldfish (`pro`, zero chat history)**. Any open ambiguity marked `❓ Requer decisão humana` physically blocks submission until clarified via `interview-me`.
+- **02. Implementation Planning (`PLAN`):** Enforces **1 Issue = 1 Cycle** (never batch multiple epic issues into one commit). Runs `blast-radius` (`XS_EXPRESS` vs. `FULL_EGM_DAG` + `mantis-advise` if security surface is touched), locks files (`plan-collision`), requires `Confidence Gate ≥ 95%` + **1:1 BDD Gherkin per slice** (`BDD-01..N`, physically enforced on `≥ 3` slices), and passes the draft to the **1st Cold Goldfish (zero chat history)**. Any open ambiguity marked `❓ Requer decisão humana` physically blocks submission until clarified via `interview-me`.
 - **03. Isolated Sliced Build (`BUILD`):** Breaks approved plans into disjoint DAG waves guarded by a **SHA-256 whitelist sandbox** (`snapshot-slice` / `verify-slice --revert-unauthorized`). Follows `Red → Green → Refactor` TDD with automatic **Retry Escalation** to a stronger model after 2 failures.
 - **04. Deterministic Validation (`VERIFY`):** `audit-verify.{mjs,py}` (shell-free, `CWE-78` safe) runs **12 gates in parallel by default** (use `"parallelGates": false` in `harness.config.json` or `--serial` if gates share a local port/DB) — covering lockfile, AST, architecture boundaries, dead code, typecheck/tests, **22 Clean Code rules** with `CRAP < 10` — plus **Mantis Daily Auto-Immunization** (*New Door Alarm* via `aegis-surface-hash` + *Permanent Vaccine* requiring a real `ast-grep` rule or test for every new `TM-*` threat). Any failure loops back to Stage 03.
-- **05. Cold Audit (`REVIEW`):** The author never approves their own diff. `review.mjs` builds a clean dossier (Gherkin clauses, diff, `TM-*` threats & vaccines, AST/CRAP telemetry) for the **2nd Cold Goldfish (`pro`)**, stamping `.git/aegis-gate-stamp.json` only on clean approval.
+- **05. Cold Audit (`REVIEW`):** The author never approves their own diff. `review.{mjs,py}` builds a clean dossier (Gherkin clauses, diff, `TM-*` threats & vaccines, AST/CRAP telemetry, deterministic **`ORPHAN_PRODUCTION_EXPORT`** test-only detector, and mandatory **UI Smoke** check when UI files change) for the **2nd Cold Goldfish**. Generating the dossier alone no longer unlocks commits: `review --verify-goldfish <subagent-id>` verifies the cold transcript (`transcript_full.jsonl` / `--verdict-file`), blocks fast-tier reviewers, preserves `verifiedBlobs`, and mints **`goldfishApprovedAt`** in `.git/aegis-gate-stamp.json`.
 - **06. Commit Cycle (`SHIP`):** Zero proactive commits. When you explicitly authorize a commit, `aegis-hook-guard` verifies the cryptographic file blobs against `.git/aegis-gate-stamp.json`, enforces surgical staging (no `git add .` / `git commit -a` / `--no-verify`), and releases the collision lock.
 
 ---
@@ -108,7 +108,7 @@ node scripts/simulate-efficacy.mjs
 ```
 
 Also included:
-- **Governance Test Suite (45 tests):** `npm test`
+- **Governance Test Suite (50 tests):** `npm test`
 - **Live LLM A/B Benchmark (Without Aegis vs. With Aegis v2):** `GEMINI_API_KEY="your-key" node scripts/benchmark-ab.mjs`
 
 ---
@@ -119,8 +119,8 @@ No external server, no SaaS lock-in, no black box — just versioned files and l
 
 ```mermaid
 flowchart TD
-    B1["1. Constitution<br/>AGENTS.md (< 22 KB) + .agents/rules/"] -->|"reads & updates"| B2["2. Living Docs<br/>PRD, Architecture, Threat Model"]
-    B1 -->|"triggers"| B3["3. Aegis Core Skills (4)<br/>Goldfish, DAG, Clean Code, MCP"]
+    B1["1. Constitution<br/>AGENTS.md (< 22 KB) + .agents/rules/ (glob/model_decision)"] -->|"reads & updates"| B2["2. Living Docs<br/>PRD, Architecture, Threat Model"]
+    B1 -->|"triggers"| B3["3. Aegis Core Skills (4)<br/>Goldfish, DAG, Clean Code, Skill Inspector"]
     B1 -->|"triggers on demand"| B4["4. Ecosystem Skills (58)<br/>Addy Osmani, Mantis, Archify, Hallmark, DemoLab"]
 
     B2 & B3 & B4 -->|"drive & feed"| B5["5. Deterministic Engines<br/>blast-radius, audit-verify, review"]
@@ -171,8 +171,8 @@ All upstream skills are pinned by SHA-40 commit in `sources.manifest.json` with 
 
 | Cycle Phase | Recommended Model Profile | Examples |
 | :--- | :--- | :--- |
-| **`DEFINE` / `PLAN` & 1st/2nd Goldfish** | **Reasoning / Frontier** (pinned to `Model: "pro"` to prevent silent downgrade) | Gemini 4 Carbon/Argon/Neon, Claude Sonnet/Opus, GPT-5/o3, DeepSeek-R1 |
-| **`BUILD` (Main Session or DAG Slices)** | **Fast / Mid-tier** (low latency for short TDD loops) | Gemini 4 Hydrogen/Flash/Neon, Claude Sonnet/Haiku, GPT-4.1/Codex-mini |
+| **`DEFINE` / `PLAN` & 1st/2nd Goldfish** | **Reasoning / Frontier** (`Model: "pro"` — on Antigravity, use `"pro"` only if verified as `Carbon`, otherwise `"inherit"`) | Gemini 4 Carbon/Neon, Claude Opus/Sonnet, GPT-5/o3, DeepSeek-R1 |
+| **`BUILD` (Main Session or DAG Slices)** | **Tiered Fast / Mid-tier** (`flash_lite`/`flash` for well-mapped `XS`/`S` slices, `inherit` for `M`, Retry Escalation to Tier 3) | Gemini 3.8 Flash / 4 Neon, Claude Haiku/Sonnet, Codex-mini/default |
 | **`AUDIT` (`blast-radius`, `audit-verify`, `scan-clean-code`)** | **0 tokens (100% local deterministic)** | Node.js / Python scripts in `scripts/` |
 
 **Free-tier / multi-model routers (OpenRouter, LiteLLM, Ollama):** deterministic guardrails (`aegis-hook-guard`, `.git/hooks/pre-commit`, `audit-verify`, `ast-grep`, `CRAP < 10`, SHA-256 sandbox) stay 100% enforced regardless of model. Rotate fast/free models freely in `BUILD`, but keep a strong reasoning model pinned for `PLAN` and `goldfish-auditor`.
