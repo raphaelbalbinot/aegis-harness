@@ -642,6 +642,10 @@ async function reconcileMarkdownOnUpgrade({ targetPath, relPath, templateContent
   }
   if (!upgrade) return;
   const localContent = fs.readFileSync(targetPath, 'utf8');
+  if (/<!--\s*aegis:managed\b/i.test(localContent)) {
+    fs.writeFileSync(targetPath, templateContent, 'utf8');
+    return;
+  }
   const diff = diffMarkdownSections(localContent, templateContent);
   if (!diff.hasDiff) return;
   if (interactive) {

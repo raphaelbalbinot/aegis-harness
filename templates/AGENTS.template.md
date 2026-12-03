@@ -1,3 +1,4 @@
+<!-- aegis:managed — NÃO edite diretamente; grave customizações do projeto e /learn em .agents/rules/project-*.md -->
 # 📜 Constituição de Governança & Skills — {{PROJECT_NAME}} (Aegis Harness v2)
 
 Antes de planejar, refatorar ou codificar neste repositório, obedeça a este hub (`AGENTS.md`), aos módulos aplicáveis em `.agents/rules/` e à documentação viva em `docs/` (`PRD.md`, `ARCHITECTURE.md`, `DIRETRIZES_DOMINIO.md`).
@@ -6,7 +7,7 @@ Antes de planejar, refatorar ou codificar neste repositório, obedeça a este hu
 
 ## 🧭 0. Roteamento Modular (`.agents/rules/` — `< 6 KB` / Arquivo)
 
-Carregue sob demanda apenas os módulos aplicáveis ao escopo da tarefa:
+Carregue sob demanda apenas os módulos aplicáveis ao escopo da tarefa. **Arquivos marcados com `<!-- aegis:managed -->` são imutáveis** (atualizados automaticamente via `--upgrade`); **toda regra customizada do projeto (inclusive via `/learn`) DEVE ir em `.agents/rules/project-*.md`**:
 
 | Escopo / Domínio | Módulo | Quando Carregar |
 | :--- | :--- | :--- |
