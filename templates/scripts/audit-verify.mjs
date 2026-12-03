@@ -65,6 +65,70 @@ function resolveWinCommand(executable, args, cwd) {
 }
 
 const MAX_GATE_BUFFER = 64 * 1024 * 1024;
+const HEARTBEAT_INTERVAL_MS = 30000;
+
+function resolveGitCachePath(repoRoot) {
+  const dotGit = path.join(repoRoot, '.git');
+  if (!fs.existsSync(dotGit)) return null;
+  try {
+    if (fs.statSync(dotGit).isDirectory()) return path.join(dotGit, 'aegis-gate-cache.json');
+    const match = fs.readFileSync(dotGit, 'utf8').match(/^gitdir:\s*(.+)$/im);
+    return match ? path.join(path.resolve(repoRoot, match[1].trim()), 'aegis-gate-cache.json') : null;
+  } catch {
+    return null;
+  }
+}
+
+function loadGateCache(repoRoot) {
+  const cachePath = resolveGitCachePath(repoRoot);
+  if (!cachePath || !fs.existsSync(cachePath)) return { cachePath, entries: {} };
+  try {
+    const parsed = JSON.parse(fs.readFileSync(cachePath, 'utf8'));
+    return { cachePath, entries: parsed && typeof parsed === 'object' ? parsed : {} };
+  } catch {
+    return { cachePath, entries: {} };
+  }
+}
+
+function saveGateCache(cachePath, entries) {
+  if (!cachePath) return;
+  try {
+    fs.writeFileSync(cachePath, `${JSON.stringify(entries, null, 2)}\n`, 'utf8');
+  } catch {
+    // Falha silenciosa ao gravar cache
+  }
+}
+
+function inferGateScope(gate) {
+  if (typeof gate.scope === 'string' && gate.scope.trim()) return gate.scope.trim();
+  const cmd = String(gate.command ?? '');
+  const prefixMatch = cmd.match(/--prefix\s+([^\s]+)/);
+  if (prefixMatch?.[1]) return prefixMatch[1];
+  return '.';
+}
+
+function computeGateScopeHash(repoRoot, gate) {
+  const scope = inferGateScope(gate);
+  try {
+    const head = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repoRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    const status = execFileSync('git', ['status', '--porcelain', '--', scope], { cwd: repoRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    const hasher = crypto.createHash('sha256').update(`${gate.command}\0${head}\0${status}\0`, 'utf8');
+    for (const line of status.split(/\r?\n/)) {
+      if (!line.trim()) continue;
+      const rawPath = line.slice(3).trim();
+      const rel = rawPath.includes(' -> ') ? rawPath.split(' -> ').pop().trim() : rawPath;
+      const abs = path.resolve(repoRoot, rel.replace(/^"+|"+$/g, ''));
+      if (fs.existsSync(abs) && fs.statSync(abs).isFile()) {
+        hasher.update(rel).update(fs.readFileSync(abs));
+      } else {
+        hasher.update(`${rel}:DELETED`);
+      }
+    }
+    return hasher.digest('hex');
+  } catch {
+    return null;
+  }
+}
 
 function runGateCommand(command, cwd) {
   const args = parseGateCommand(command);
@@ -74,13 +138,13 @@ function runGateCommand(command, cwd) {
   return execFileSync(bin, finalArgs, { cwd, shell: false, timeout: TIMEOUT_MS, stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', maxBuffer: MAX_GATE_BUFFER });
 }
 
-function runGateCommandAsync(command, cwd) {
+function runGateCommandAsync(command, cwd, signal) {
   const args = parseGateCommand(command);
   if (!validateSafety(args)) return Promise.reject(new Error('Bloqueado', { cause: 'unsafe_command' }));
   const isWin = process.platform === 'win32';
   const { bin, finalArgs } = isWin ? resolveWinCommand(args[0], args, cwd) : { bin: args[0], finalArgs: args.slice(1) };
   return new Promise((resolve, reject) => {
-    execFile(bin, finalArgs, { cwd, shell: false, timeout: TIMEOUT_MS, encoding: 'utf8', maxBuffer: MAX_GATE_BUFFER }, (err, stdout, stderr) => {
+    execFile(bin, finalArgs, { cwd, shell: false, timeout: TIMEOUT_MS, encoding: 'utf8', maxBuffer: MAX_GATE_BUFFER, signal }, (err, stdout, stderr) => {
       if (err) {
         const errObj = /** @type {any} */ (err);
         errObj.stdout = stdout;
@@ -102,30 +166,93 @@ function reportGateFailure(err, currentIssueId) {
   process.exit(1);
 }
 
-async function processGates(gates, currentIssueId, parallel = true) {
+function formatDurationSec(startedAt) {
+  return `${((Date.now() - startedAt) / 1000).toFixed(1)}s`;
+}
+
+async function runGatesParallel(pendingGates, currentIssueId, cacheState) {
+  const controller = new AbortController();
+  const startedAt = Date.now();
+  const activeNames = new Set(pendingGates.map((item) => item.label));
+  process.stdout.write(`[audit-verify] ▶ Iniciando ${pendingGates.length} gate(s): ${Array.from(activeNames).join(', ')}\n`);
+  const timer = setInterval(() => {
+    if (activeNames.size > 0) {
+      process.stdout.write(`[audit-verify] ⏳ Aguardando (${formatDurationSec(startedAt)}): ${Array.from(activeNames).join(', ')}\n`);
+    }
+  }, HEARTBEAT_INTERVAL_MS);
+  timer.unref();
+  try {
+    const outputs = await Promise.all(pendingGates.map(async (item) => {
+      const gateStart = Date.now();
+      try {
+        const out = await runGateCommandAsync(item.gate.command, process.cwd(), controller.signal);
+        activeNames.delete(item.label);
+        process.stdout.write(`[audit-verify] ✔ ${item.label} (${formatDurationSec(gateStart)})\n`);
+        if (item.hash) cacheState.entries[item.cacheKey] = item.hash;
+        return out;
+      } catch (err) {
+        activeNames.delete(item.label);
+        if (!controller.signal.aborted) {
+          process.stderr.write(`[audit-verify] ✖ ${item.label} (${formatDurationSec(gateStart)})\n`);
+          controller.abort();
+        }
+        throw err;
+      }
+    }));
+    for (const out of outputs) {
+      if (out) process.stdout.write(out);
+    }
+  } catch (err) {
+    reportGateFailure(err, currentIssueId);
+  } finally {
+    clearInterval(timer);
+    saveGateCache(cacheState.cachePath, cacheState.entries);
+  }
+}
+
+async function processGates(gates, currentIssueId, options = {}) {
+  const parallel = options.parallel !== false;
+  const useCache = options.useCache !== false;
+  const cwd = process.cwd();
   for (const gate of gates) {
     if (!gate.command) {
       process.stderr.write('Gate sem comando\n');
       process.exit(1);
     }
   }
-  if (!parallel || gates.length <= 1) {
-    for (const gate of gates) {
+  const cacheState = useCache ? loadGateCache(cwd) : { cachePath: null, entries: {} };
+  const pending = [];
+  for (let idx = 0; idx < gates.length; idx++) {
+    const gate = gates[idx];
+    const label = gate.name || `Gate ${idx + 1}`;
+    const cacheKey = `${label}::${gate.command}`;
+    const hash = useCache ? computeGateScopeHash(cwd, gate) : null;
+    if (useCache && hash && cacheState.entries[cacheKey] === hash) {
+      process.stdout.write(`[audit-verify] ✔ ${label} (cached)\n`);
+      continue;
+    }
+    pending.push({ gate, label, cacheKey, hash });
+  }
+  if (pending.length === 0) return;
+  if (!parallel || pending.length === 1) {
+    for (const item of pending) {
+      const gateStart = Date.now();
+      process.stdout.write(`[audit-verify] ▶ ${item.label}\n`);
       try {
-        const out = runGateCommand(gate.command, process.cwd());
+        const out = runGateCommand(item.gate.command, cwd);
+        process.stdout.write(`[audit-verify] ✔ ${item.label} (${formatDurationSec(gateStart)})\n`);
         if (out) process.stdout.write(out);
+        if (item.hash) cacheState.entries[item.cacheKey] = item.hash;
       } catch (err) {
+        process.stderr.write(`[audit-verify] ✖ ${item.label} (${formatDurationSec(gateStart)})\n`);
+        saveGateCache(cacheState.cachePath, cacheState.entries);
         reportGateFailure(err, currentIssueId);
       }
     }
+    saveGateCache(cacheState.cachePath, cacheState.entries);
     return;
   }
-  const results = await Promise.allSettled(gates.map((g) => runGateCommandAsync(g.command, process.cwd())));
-  for (const res of results) {
-    if (res.status === 'fulfilled' && res.value) process.stdout.write(res.value);
-  }
-  const failed = results.find((res) => res.status === 'rejected');
-  if (failed && failed.status === 'rejected') reportGateFailure(failed.reason, currentIssueId);
+  await runGatesParallel(pending, currentIssueId, cacheState);
 }
 
 function isIgnoredSurfacePath(relPosix) {
@@ -339,12 +466,7 @@ export function syncDetectedStacksToConfig(repoRoot, configPath) {
   return added;
 }
 
-async function main() {
-  const syncThreat = process.argv.includes('--sync-threat');
-  const rootIdx = process.argv.indexOf('--root');
-  const repoRoot = rootIdx >= 0 && process.argv[rootIdx + 1] ? path.resolve(process.argv[rootIdx + 1]) : process.cwd();
-  if (syncThreat || process.argv.includes('--check-threat')) return runThreatOnlyCli(repoRoot, syncThreat);
-
+function loadVerifiedConfig(repoRoot) {
   const configPath = path.resolve(repoRoot, 'harness.config.json');
   if (!fs.existsSync(configPath)) process.exit(1);
   const addedGates = syncDetectedStacksToConfig(repoRoot, configPath);
@@ -354,14 +476,10 @@ async function main() {
   const config = JSON.parse(fs.readFileSync(configPath, 'utf-8'));
   const gates = Array.isArray(config.gates) ? config.gates : [];
   if (gates.length === 0) process.exit(1);
+  return { config, gates };
+}
 
-  const issueArgIdx = process.argv.indexOf('--issue');
-  const parallel = !process.argv.includes('--serial') && config.parallelGates !== false;
-  const gatesPromise = processGates(gates, issueArgIdx >= 0 ? String(process.argv[issueArgIdx + 1] ?? '') : '', parallel);
-  const ruleBudget = checkRuleFilesBudget(repoRoot);
-  const threatRes = verifyThreatSurfaceAndVaccines(repoRoot);
-  const skillsBudget = checkSkillsFrontmatterBudget(repoRoot);
-  await gatesPromise;
+function assertPostGateChecks({ repoRoot, ruleBudget, threatRes, skillsBudget }) {
   if (!ruleBudget.ok) process.exit(1);
   if (!threatRes.ok) {
     process.stderr.write(`${JSON.stringify({ event: 'threat_surface_failed', ...threatRes })}\n`);
@@ -369,6 +487,27 @@ async function main() {
   }
   if (skillsBudget.warn === true) process.stderr.write('[WARN] Limite de skills excedido\n');
   recordGateStamp(repoRoot, 'auditVerifyPassedAt');
+}
+
+async function main() {
+  const syncThreat = process.argv.includes('--sync-threat');
+  const rootIdx = process.argv.indexOf('--root');
+  const repoRoot = rootIdx >= 0 && process.argv[rootIdx + 1] ? path.resolve(process.argv[rootIdx + 1]) : process.cwd();
+  if (syncThreat || process.argv.includes('--check-threat')) return runThreatOnlyCli(repoRoot, syncThreat);
+
+  const { config, gates } = loadVerifiedConfig(repoRoot);
+  const issueArgIdx = process.argv.indexOf('--issue');
+  const issueId = issueArgIdx >= 0 ? String(process.argv[issueArgIdx + 1] ?? '') : '';
+  const gateOpts = {
+    parallel: !process.argv.includes('--serial') && config.parallelGates !== false,
+    useCache: !process.argv.includes('--no-cache') && config.gateCache !== false,
+  };
+  const gatesPromise = processGates(gates, issueId, gateOpts);
+  const ruleBudget = checkRuleFilesBudget(repoRoot);
+  const threatRes = verifyThreatSurfaceAndVaccines(repoRoot);
+  const skillsBudget = checkSkillsFrontmatterBudget(repoRoot);
+  await gatesPromise;
+  assertPostGateChecks({ repoRoot, ruleBudget, threatRes, skillsBudget });
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
