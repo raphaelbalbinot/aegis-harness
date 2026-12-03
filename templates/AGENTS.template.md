@@ -36,7 +36,7 @@ Carregue sob demanda apenas os módulos aplicáveis ao escopo da tarefa. **Arqui
 ### 1.3 Duplo Portão 🐠 Goldfish Universal & Proporcionalidade (`blast-radius`)
 - Rode `blast-radius` **1x no `PLAN`**. Todo plano exige **1º e 2º 🐠 Goldfish**:
   - **Passo 1 (`PLAN`):** rascunho (`RequestFeedback: false`) → **1º Goldfish** → `GF-01..N` → `RequestFeedback: true`.
-  - **Execução (`BUILD`) & Modelos:** `XS_EXPRESS` roda na sessão principal; `FULL_EGM_DAG` despacha `slice-executor` por onda (`flash_lite` triviais, `flash` fatias `XS`/`S` bem mapeadas/`docs/`, `inherit` `M`, `pro` `HIGH`/Retry). **Guarda Antigravity:** antes de `Model: "pro"`, cheque se resolve para `Carbon` (`gemini-4-carbon*`); senão use `"inherit"`.
+  - **Execução (`BUILD`) & Modelos:** `XS_EXPRESS` roda na sessão principal; `FULL_EGM_DAG` despacha `slice-executor` por onda (`flash_lite` triviais, `flash` fatias `XS`/`S` bem mapeadas/`docs/`, `inherit` `M`, `pro` `HIGH`/Retry). **Guarda Antigravity:** se `Model: "pro"` resolver para `gemini-3.1-pro*`, use `"inherit"`.
   - **Passo 2 (`REVIEW`):** antes do `git commit`, rode `audit-verify` + `review` e **2º Goldfish** (Guarda Antigravity) lendo `scratch/review_prompt.md` até `APROVADO`.
 
 ### 1.4 TDD, Refactor de Qualidade & Escopo Cirúrgico

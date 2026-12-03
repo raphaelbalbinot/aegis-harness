@@ -67,7 +67,7 @@ python ~/aegis-harness/bin/init-harness.py --target ../meu-projeto --agent all -
 Toda entrega atravessa um ciclo fechado com portões determinísticos e loops de proteção — claro para quem tem base técnica inicial e rigoroso para programadores experientes.
 
 ```mermaid
-flowchart LR
+flowchart TD
     S1["01. Ideação<br/>interview-me (95%+)<br/>idea-refine condicional"] --> S2["02. Planejamento<br/>blast-radius · Gherkin<br/>1º Auditor Goldfish"]
     S2 -->|"Confiança < 95% ou<br/>Requer decisão humana"| S1
     S2 -->|"Aprovação Humana"| S3["03. Construção<br/>Ondas DAG · TDD<br/>Sandbox SHA-256"]

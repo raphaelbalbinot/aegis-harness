@@ -67,7 +67,7 @@ python ~/aegis-harness/bin/init-harness.py --target ../my-project --agent all --
 Every task flows through a closed loop with deterministic gates and feedback loops — clear for non-specialists, rigorous for senior engineers.
 
 ```mermaid
-flowchart LR
+flowchart TD
     S1["01. Ideation<br/>interview-me (95%+)<br/>conditional idea-refine"] --> S2["02. Planning<br/>blast-radius · Gherkin<br/>1st Cold Goldfish"]
     S2 -->|"Confidence < 95% or<br/>Requires human decision"| S1
     S2 -->|"Human Proceed"| S3["03. Sliced Build<br/>DAG Waves · TDD<br/>SHA-256 Sandbox"]
