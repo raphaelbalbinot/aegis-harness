@@ -16,6 +16,7 @@ MAX_RULE_FILE_BYTES = RULE_BUDGET_KB * BYTES_PER_KB
 SKILLS_WARN_TOKEN_THRESHOLD = 16000
 DRAFT_HEADER_LINES = 5
 MIN_CONFIDENCE_PCT = 95
+MIN_MULTI_SLICE_COUNT = 2
 MIN_DAG_SLICES_FOR_BDD_CHECK = 3
 BLOB_SHA_HEX_LEN = 40
 DELETED_BLOB_SHA = "0" * BLOB_SHA_HEX_LEN
@@ -291,10 +292,25 @@ def _has_bdd_gherkin_clauses(plan_text: str) -> bool:
     return has_pt or has_en
 
 
+def _validate_dag_structure(dag_section: str) -> tuple[bool, str]:
+    if not re.search(r"```mermaid\b", dag_section, re.IGNORECASE):
+        return False, 'Seção "## 🕸️ Grafo de Dependências" exige diagrama ```mermaid de Ondas paralelas (dag-slice-orchestrator).'
+    if not re.search(r"\b(?:Onda|Wave)\b", dag_section, re.IGNORECASE) or not re.search(r"\bdepends_on\b", dag_section, re.IGNORECASE):
+        return False, 'Tabela DAG exige colunas "Onda" e "depends_on" para habilitar despacho paralelo por onda.'
+    return True, ""
+
+
 def _validate_dag_bdd_coverage(plan_text: str) -> tuple[bool, str]:
     dag_match = re.search(r"## 🕸️ Grafo de Depend[eê]ncias[\s\S]*?(?=\r?\n##\s|$)", plan_text)
-    if not dag_match:
+    slice_headings = re.findall(r"^#{2,4}\s+(?:(?:Fatia|Slice)\s+\d+|S\d+[A-Z]?)\b", plan_text, re.IGNORECASE | re.MULTILINE)
+    requires_dag = bool(dag_match) or bool(re.search(r"\bFULL_EGM_DAG\b", plan_text)) or len(slice_headings) >= MIN_MULTI_SLICE_COUNT
+    if not requires_dag:
         return True, ""
+    if not dag_match:
+        return False, 'Plano multi-fatia (FULL_EGM_DAG) exige seção "## 🕸️ Grafo de Dependências" com diagrama Mermaid de Ondas e tabela DAG (Onda | depends_on | BDD-IDs | Model).'
+    struct_ok, struct_reason = _validate_dag_structure(dag_match.group(0))
+    if not struct_ok:
+        return False, struct_reason
     slice_rows = re.findall(r"^\|\s*(?:\*\*|__)?(?:Fatia\s+\d+|Slice\s+\d+|S\d+[A-Z]?)\b", dag_match.group(0), re.IGNORECASE | re.MULTILINE)
     if len(slice_rows) < MIN_DAG_SLICES_FOR_BDD_CHECK:
         return True, ""

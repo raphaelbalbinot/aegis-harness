@@ -16,6 +16,7 @@ const RULE_BUDGET_KB = 22;
 const SKILLS_WARN_TOKEN_THRESHOLD = 16000;
 const DRAFT_HEADER_LINES = 5;
 const MIN_CONFIDENCE_PCT = 95;
+const MIN_MULTI_SLICE_COUNT = 2;
 const MIN_DAG_SLICES_FOR_BDD_CHECK = 3;
 const BLOB_SHA_HEX_LEN = 40;
 
@@ -456,9 +457,29 @@ function hasBddGherkinClauses(planText) {
   return hasPt || hasEn;
 }
 
+function validateDagStructure(dagSection) {
+  if (!/```mermaid\b/i.test(dagSection)) {
+    return { ok: false, reason: 'Seção "## 🕸️ Grafo de Dependências" exige diagrama ```mermaid de Ondas paralelas (dag-slice-orchestrator).' };
+  }
+  if (!/\b(?:Onda|Wave)\b/i.test(dagSection) || !/\bdepends_on\b/i.test(dagSection)) {
+    return { ok: false, reason: 'Tabela DAG exige colunas "Onda" e "depends_on" para habilitar despacho paralelo por onda.' };
+  }
+  return { ok: true, reason: '' };
+}
+
 function validateDagBddCoverage(planText) {
   const dagMatch = planText.match(/## 🕸️ Grafo de Depend[eê]ncias[\s\S]*?(?=\r?\n##\s|$)/);
-  if (!dagMatch) return { ok: true, reason: '' };
+  const sliceHeadings = planText.match(/^#{2,4}\s+(?:(?:Fatia|Slice)\s+\d+|S\d+[A-Z]?)\b/gim) ?? [];
+  const requiresDag = Boolean(dagMatch) || /\bFULL_EGM_DAG\b/.test(planText) || sliceHeadings.length >= MIN_MULTI_SLICE_COUNT;
+  if (!requiresDag) return { ok: true, reason: '' };
+  if (!dagMatch) {
+    return {
+      ok: false,
+      reason: 'Plano multi-fatia (FULL_EGM_DAG) exige seção "## 🕸️ Grafo de Dependências" com diagrama Mermaid de Ondas e tabela DAG (Onda | depends_on | BDD-IDs | Model).',
+    };
+  }
+  const structCheck = validateDagStructure(dagMatch[0]);
+  if (!structCheck.ok) return structCheck;
   const sliceRows = dagMatch[0].match(/^\|\s*(?:\*\*|__)?(?:Fatia\s+\d+|Slice\s+\d+|S\d+[A-Z]?)\b/gim) ?? [];
   if (sliceRows.length < MIN_DAG_SLICES_FOR_BDD_CHECK) return { ok: true, reason: '' };
   const bddIds = new Set((planText.match(/\bBDD-\d+\b/gi) ?? []).map((id) => id.toUpperCase()));

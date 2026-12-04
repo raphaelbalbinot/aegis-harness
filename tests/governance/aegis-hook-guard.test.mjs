@@ -591,11 +591,15 @@ describe('aegis-hook-guard.mjs — Guardrail Determinístico Nativo (GF-01, GF-0
       'Cenário: Fluxo genérico 2',
       'Dado A Quando B Então C',
       '## 🕸️ Grafo de Dependências entre Fatias (DAG Execution Plan)',
-      '| Fatia | Onda |',
-      '| **Fatia 1** | Onda 1 |',
-      '| **Fatia 2** | Onda 2 |',
-      '| **Fatia 3** | Onda 2 |',
-      '| **Fatia 4** | Onda 3 |',
+      '```mermaid',
+      'flowchart LR',
+      '  F1 --> F2',
+      '```',
+      '| Fatia | Onda | depends_on |',
+      '| **Fatia 1** | Onda 1 | [] |',
+      '| **Fatia 2** | Onda 2 | [Fatia 1] |',
+      '| **Fatia 3** | Onda 2 | [Fatia 1] |',
+      '| **Fatia 4** | Onda 3 | [Fatia 2, Fatia 3] |',
       '## 🐠 Relatório Cold Spec Review',
       '| **GF-01** | OK |',
     ].join('\n');
@@ -638,5 +642,59 @@ describe('aegis-hook-guard.mjs — Guardrail Determinístico Nativo (GF-01, GF-0
       },
     });
     assert.equal(allowNode.decision, 'allow');
+  });
+
+  it('Cenário 14: Plano multi-fatia sem Grafo de Dependências, Mermaid de Ondas ou depends_on é bloqueado (Node + Python)', () => {
+    const pyGuard = path.join(REPO_ROOT, 'templates', 'scripts-python', 'aegis-hook-guard.py');
+    const checkBoth = (planContent, expectedRegex) => {
+      const payload = {
+        cwd: REPO_ROOT,
+        toolCall: {
+          name: 'write_file',
+          args: {
+            Path: 'C:/tmp/brain/998/implementation_plan.md',
+            Content: planContent,
+            ArtifactMetadata: { RequestFeedback: true, Summary: 'Check DAG', UserFacing: true },
+          },
+        },
+      };
+      const nodeRes = evaluatePreToolUseHook(payload);
+      assert.equal(nodeRes.decision, 'deny');
+      assert.match(nodeRes.reason ?? '', expectedRegex);
+      const pyRes = JSON.parse(execFileSync('python', [pyGuard], { cwd: REPO_ROOT, input: JSON.stringify(payload), encoding: 'utf8' }));
+      assert.equal(pyRes.decision, 'deny');
+      assert.match(pyRes.reason ?? '', expectedRegex);
+    };
+
+    const flatSlicesPlan = [
+      '# Plano Multi-Fatia Sem Ondas',
+      '## 🎯 Confidence Gate (≥ 95%)',
+      '- Escopo: 98%',
+      '## Cenários BDD',
+      'Dado X Quando Y Então Z (BDD-01, BDD-02, BDD-03)',
+      '### Fatia 1 — Contrato',
+      '### Fatia 2 — Serviço',
+      '### Fatia 3 — API',
+      '## 🐠 Relatório Cold Spec Review',
+      '| **GF-01** | OK |',
+    ].join('\n');
+    checkBoth(flatSlicesPlan, /Grafo de Dependências/i);
+
+    const fullEgmNoHeadings = [
+      '# Plano FULL_EGM_DAG sem cabeçalhos de fatia',
+      '## 🎯 Confidence Gate (≥ 95%)',
+      '- Escopo: 98%',
+      '## Cenários BDD',
+      'Dado X Quando Y Então Z',
+      '## 🐠 Relatório Cold Spec Review',
+      '| **GF-01** | OK |',
+    ].join('\n');
+    checkBoth(fullEgmNoHeadings, /Grafo de Dependências/i);
+
+    const noMermaidPlan = `${flatSlicesPlan}\n## 🕸️ Grafo de Dependências\n| Fatia | Onda | depends_on |\n| **Fatia 1** | Onda 1 | [] |`;
+    checkBoth(noMermaidPlan, /mermaid/i);
+
+    const noDependsOnPlan = `${flatSlicesPlan}\n## 🕸️ Grafo de Dependências\n\`\`\`mermaid\nflowchart LR\n  F1 --> F2\n\`\`\`\n| Fatia | Onda |\n| **Fatia 1** | Onda 1 |`;
+    checkBoth(noDependsOnPlan, /depends_on/i);
   });
 });

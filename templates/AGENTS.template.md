@@ -35,8 +35,8 @@ Carregue sob demanda apenas os módulos aplicáveis ao escopo da tarefa. **Arqui
 
 ### 1.3 Duplo Portão 🐠 Goldfish Universal & Proporcionalidade (`blast-radius`)
 - **1 Issue = 1 Ciclo** (nunca empilhe issues num commit). Rode `blast-radius` 1x no `PLAN`. Todo plano exige **1º e 2º 🐠 Goldfish**:
-  - **Passo 1 (`PLAN`):** rascunho (`RequestFeedback: false`) + **BDD 1:1/fatia** (`BDD-01..N`) → **1º Goldfish** → `GF-01..N` → `RequestFeedback: true`.
-  - **Execução (`BUILD`):** `XS_EXPRESS` local; `FULL_EGM_DAG` via `slice-executor` (`flash_lite`/`flash` `XS`/`S`, `inherit` `M`, `pro` `HIGH`/Retry; Antigravity: `"pro"` != `Carbon` → `"inherit"`).
+  - **Passo 1 (`PLAN`):** rascunho (`RequestFeedback: false`) + **BDD 1:1/fatia** + **`## 🕸️ Grafo de Dependências`** (Mermaid + `Onda | depends_on | Model` se `≥ 2` fatias) → **1º Goldfish** → `GF-01..N` → `RequestFeedback: true`.
+  - **Execução (`BUILD`):** `XS_EXPRESS` local; `FULL_EGM_DAG` via `slice-executor` **em paralelo/Onda** (`flash_lite`/`flash` `XS`/`S`, `inherit` `M`, `pro` `HIGH`/Retry; Antigravity: `"pro"` != `Carbon` → `"inherit"`).
   - **Passo 2 (`REVIEW`):** `audit-verify` + `review` + UI Smoke (se UI) + **2º Goldfish** (`APROVADO`) + **`review --verify-goldfish`** (obrigatório no `pre-commit`).
 
 ### 1.4 TDD, Refactor de Qualidade & Escopo Cirúrgico
@@ -45,17 +45,17 @@ Carregue sob demanda apenas os módulos aplicáveis ao escopo da tarefa. **Arqui
 
 ### 1.5 Segurança Básica Universal
 - Em JS/TS, use `??` em vez de `||` para defaults.
-- Execute subprocessos com lista de argumentos (`execFileSync` / `shell=False`), sem shell interpolation (`CWE-78`). Nunca vaze segredos em logs.
+- Subprocessos com lista de args (`execFileSync`/`shell=False`), zero shell interpolation (`CWE-78`). Zero segredos em logs.
 
 ### 1.6 Mapa de Fases & Skills Consolidadas em Hubs (`.agents/skills/`)
 - **`DEFINE`:** `using-agent-skills/references/{interview-me,idea-refine,spec-driven-development,constraint-driven-development}.md`
 - **`PLAN`:** `egm-goldfish-review` + `using-agent-skills/references/planning-and-task-breakdown.md` + `dag-slice-orchestrator` + `mantis-advise` (Shift-Left)
 - **`BUILD` (TDD):** `using-agent-skills/references/{test-driven-development,incremental-implementation,code-simplification}.md` + `clean-code-audit`
-- **`VERIFY / REVIEW`:** `using-agent-skills/references/code-review-and-quality.md` (5 eixos full-stack) + `web-quality-audit` (UI) + `egm-goldfish-review` | Auditoria profunda: `mantis-meta-agent`
-- **`SHIP` & Arquitetura:** `using-agent-skills/references/{git-workflow-and-versioning,shipping-and-launch}.md` | `[archify explainer: on-demand]` e `[archify pr: on-demand]`
+- **`VERIFY / REVIEW`:** `using-agent-skills/references/code-review-and-quality.md` + `web-quality-audit` (UI) + `egm-goldfish-review` | Profunda: `mantis-meta-agent`
+- **`SHIP` & Arquitetura:** `using-agent-skills/references/{git-workflow-and-versioning,shipping-and-launch}.md` | `archify` (on-demand)
 
 ### 1.7 Transparência Enxuta no Chat
-Ao concluir, apresente **resumo executivo compacto (3–5 linhas)** com mudanças e micro-gate verde.
+Ao concluir, entregue **resumo executivo compacto (3–5 linhas)** com mudanças e micro-gate verde.
 
 ---
 

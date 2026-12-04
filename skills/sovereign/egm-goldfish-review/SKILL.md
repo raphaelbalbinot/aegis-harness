@@ -40,7 +40,7 @@ Esta skill codifica o protocolo operacional completo da separação cognitiva en
 
 > **Guarda Antigravity (`pro` → Carbon) & Blindagem contra Downgrade:**
 > - **No Antigravity:** antes de usar `Model: "pro"` nos Portões 1 e 2, verifique no `transcript.jsonl` (ou sonda de 1 turno `"ok"`) se o alias `"pro"` resolve para **Carbon** (`gemini-4-carbon*`). Se resolver para Carbon, use `Model: "pro"`; se resolver para geração anterior (ex.: `gemini-3.1-pro-*`), use **`Model: "inherit"`** (evitando downgrade silencioso e mantendo o contexto 100% frio).
-> - **Em todas as IDEs:** o auditor 🐠 Goldfish **NUNCA** deve rodar em modelo rápido (`flash_lite` / `flash` / `haiku` / `codex-mini`). No **1º Portão**, audite também se: (1) a tabela DAG atribuiu `flash` / `flash_lite` (Tier 1) às fatias `XS`/`S` de `Blast Radius: LOW`, e (2) **100% das fatias funcionais** possuem `BDD-IDs` vinculados (`≥ 1` happy path + `≥ 1` borda/erro + costura real).
+> - **Em todas as IDEs:** o auditor 🐠 Goldfish **NUNCA** deve rodar em modelo rápido (`flash_lite` / `flash` / `haiku` / `codex-mini`). No **1º Portão**, audite também se: (1) a tabela DAG atribuiu `flash` / `flash_lite` (Tier 1) às fatias `XS`/`S` de `Blast Radius: LOW`, (2) **100% das fatias funcionais** possuem `BDD-IDs` vinculados (`≥ 1` happy path + `≥ 1` borda/erro + costura real), e (3) planos `≥ 2` fatias contêm **`## 🕸️ Grafo de Dependências`** (diagrama Mermaid + colunas `Onda` e `depends_on`) **maximizando o paralelismo** (fatias com whitelists disjuntas sem dependência real DEVEM rodar na mesma Onda em paralelo).
 
 ---
 
