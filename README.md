@@ -79,11 +79,11 @@ flowchart TD
 ```
 
 - **01. Ideation (`DEFINE`):** Zero premature code while debating requirements. Runs `interview-me` until `≥ 95%` clarity, triggers `idea-refine` conditionally (new product/UX features or explicit exploration — off for bugfixes/refactors), and updates living docs.
-- **02. Implementation Planning (`PLAN`):** Enforces **1 Issue = 1 Cycle** (never batch multiple epic issues into one commit). Runs `blast-radius` (`XS_EXPRESS` vs. `FULL_EGM_DAG` + `mantis-advise` if security surface is touched), locks files (`plan-collision`), requires `Confidence Gate ≥ 95%` + **1:1 BDD Gherkin per slice** (`BDD-01..N`, physically enforced on `≥ 3` slices), and passes the draft to the **1st Cold Goldfish (zero chat history)**. Any open ambiguity marked `❓ Requer decisão humana` physically blocks submission until clarified via `interview-me`.
-- **03. Isolated Sliced Build (`BUILD`):** Breaks approved plans into disjoint DAG waves guarded by a **SHA-256 whitelist sandbox** (`snapshot-slice` / `verify-slice --revert-unauthorized`). Follows `Red → Green → Refactor` TDD with automatic **Retry Escalation** to a stronger model after 2 failures.
+- **02. Implementation Planning (`PLAN`):** Enforces **1 Issue = 1 Cycle** (never batch multiple epic issues into one commit). Runs `blast-radius` (`XS_EXPRESS` vs. `FULL_EGM_DAG` + `mantis-advise` if security surface is touched), locks files (`plan-collision`), requires `Confidence Gate ≥ 95%`, **1:1 BDD Gherkin per slice** (`BDD-01..N`), and a mandatory **DAG Wave Mermaid diagram + `Onda | depends_on` table** on multi-slice plans (`≥ 2` slices). Passes the draft to the **1st Cold Goldfish (zero chat history)**, mirrors the consolidated plan onto the GitHub/GitLab issue, and blocks submission on any `❓ Requer decisão humana`.
+- **03. Isolated Sliced Build (`BUILD`):** Breaks approved plans into disjoint parallel DAG waves guarded by a **SHA-256 whitelist sandbox** (`snapshot-slice` / `verify-slice --revert-unauthorized`). Follows `Red → Green → Refactor` TDD with automatic **Retry Escalation** to a stronger model after 2 failures.
 - **04. Deterministic Validation (`VERIFY`):** `audit-verify.{mjs,py}` (shell-free, `CWE-78` safe) runs **12 gates in parallel by default** (use `"parallelGates": false` in `harness.config.json` or `--serial` if gates share a local port/DB) — covering lockfile, AST, architecture boundaries, dead code, typecheck/tests, **22 Clean Code rules** with `CRAP < 10` — plus **Mantis Daily Auto-Immunization** (*New Door Alarm* via `aegis-surface-hash` + *Permanent Vaccine* requiring a real `ast-grep` rule or test for every new `TM-*` threat). Any failure loops back to Stage 03.
 - **05. Cold Audit (`REVIEW`):** The author never approves their own diff. `review.{mjs,py}` builds a clean dossier (Gherkin clauses, diff, `TM-*` threats & vaccines, AST/CRAP telemetry, deterministic **`ORPHAN_PRODUCTION_EXPORT`** test-only detector, and mandatory **UI Smoke** check when UI files change) for the **2nd Cold Goldfish**. Generating the dossier alone no longer unlocks commits: `review --verify-goldfish <subagent-id>` verifies the cold transcript (`transcript_full.jsonl` / `--verdict-file`), blocks fast-tier reviewers, preserves `verifiedBlobs`, and mints **`goldfishApprovedAt`** in `.git/aegis-gate-stamp.json`.
-- **06. Commit Cycle (`SHIP`):** Zero proactive commits. When you explicitly authorize a commit, `aegis-hook-guard` verifies the cryptographic file blobs against `.git/aegis-gate-stamp.json`, enforces surgical staging (no `git add .` / `git commit -a` / `--no-verify`), and releases the collision lock.
+- **06. Commit Cycle (`SHIP`):** Zero proactive commits on standalone issues. When authorized (or per-issue inside an authorized epic queue via `.agents/rules/issue-workflow.md`), `aegis-hook-guard` verifies cryptographic blobs and `goldfishApprovedAt`, enforces surgical staging (no `git add .` / `git commit -a` / `--no-verify`), releases the lock, auto-closes the GitHub/GitLab issue (and parent epic when last sub-issue closes), and stops at a mandatory **`/compact` boundary** before the next queued issue.
 
 ---
 
@@ -108,7 +108,7 @@ node scripts/simulate-efficacy.mjs
 ```
 
 Also included:
-- **Governance Test Suite (50 tests):** `npm test`
+- **Governance Test Suite (51 tests):** `npm test`
 - **Live LLM A/B Benchmark (Without Aegis vs. With Aegis v2):** `GEMINI_API_KEY="your-key" node scripts/benchmark-ab.mjs`
 
 ---
@@ -119,7 +119,7 @@ No external server, no SaaS lock-in, no black box — just versioned files and l
 
 ```mermaid
 flowchart TD
-    B1["1. Constitution<br/>AGENTS.md (< 22 KB) + .agents/rules/ (glob/model_decision)"] -->|"reads & updates"| B2["2. Living Docs<br/>PRD, Architecture, Threat Model"]
+    B1["1. Constitution<br/>AGENTS.md (< 22 KB) + .agents/rules/ (always_on/glob/model_decision)"] -->|"reads & updates"| B2["2. Living Docs<br/>PRD, Architecture, Threat Model"]
     B1 -->|"triggers"| B3["3. Aegis Core Skills (4)<br/>Goldfish, DAG, Clean Code, Skill Inspector"]
     B1 -->|"triggers on demand"| B4["4. Ecosystem Skills (58)<br/>Addy Osmani, Mantis, Archify, Hallmark, DemoLab"]
 

@@ -7,10 +7,11 @@ Antes de planejar, refatorar ou codificar neste repositório, obedeça a este hu
 
 ## 🧭 0. Roteamento Modular (`.agents/rules/` — `< 6 KB` / Arquivo)
 
-Carregue sob demanda apenas os módulos aplicáveis ao escopo da tarefa. **Arquivos marcados com `<!-- aegis:managed -->` são imutáveis** (atualizados automaticamente via `--upgrade`); **toda regra customizada do projeto (inclusive via `/learn`) DEVE ir em `.agents/rules/project-*.md`**:
+**Arquivos `<!-- aegis:managed -->` são imutáveis** (`--upgrade`); **customizações e `/learn` vão em `.agents/rules/project-*.md`**:
 
 | Escopo / Domínio | Módulo | Quando Carregar |
 | :--- | :--- | :--- |
+| **Issues, Épicos & GitHub/GitLab** | `.agents/rules/issue-workflow.md` | Sempre ativo (`always_on`): espelhamento, fechamento e fila `/compact`. |
 | **Infra, Runtime & Persistência** | `.agents/rules/runtime-infra.md` | APIs, workers, subprocessos, banco/storage, containers/serverless. |
 | **Segurança & Threat Model** | `.agents/rules/security-threat-model.md` | Sempre que `blast-radius` marcar `securitySurfaceTouched: true`. |
 | **IA, LLMs & FinOps** | `.agents/rules/ai-finops.md` | Pipelines de IA, prompts, context caching ou telemetria de custo. |
