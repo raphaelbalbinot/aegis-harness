@@ -3,6 +3,62 @@ import path from 'node:path';
 import readline from 'node:readline/promises';
 
 const HEADING_RE = /^(#{2,3})\s+(.+)$/;
+const TOPIC_RE = /^(?:(?:#{2,3})\s+(.+)|(?:\s*(?:\d+\.|[-*])\s+\*\*([^*]+)\*\*))/;
+const STOP_WORDS = new Set(['para', 'como', 'pelo', 'pela', 'entre', 'sobre', 'regra', 'regras', 'projeto', 'modulo', 'arquivo', 'arquivos', 'sempre', 'nunca', 'antes', 'depois']);
+
+function extractRuleTopics(content) {
+  const topics = [];
+  for (const line of String(content ?? '').split(/\r?\n/)) {
+    const match = TOPIC_RE.exec(line);
+    const raw = (match?.[1] ?? match?.[2] ?? '').trim();
+    if (!raw) continue;
+    const words = normalizeHeading(raw).split(' ').filter((w) => w.length >= 4 && !STOP_WORDS.has(w));
+    if (words.length >= 2) topics.push({ label: raw.replace(/:$/, ''), words: new Set(words) });
+  }
+  return topics;
+}
+
+function hasTopicOverlap(wordsA, wordsB) {
+  let shared = 0;
+  for (const w of wordsA) {
+    if (wordsB.has(w)) shared++;
+    if (shared >= 2) return true;
+  }
+  return false;
+}
+
+function findManagedTopicMatch(cTopic, managed) {
+  for (const mFile of managed) {
+    const hit = mFile.topics.find((mTopic) => hasTopicOverlap(cTopic.words, mTopic.words));
+    if (hit) return { managedFile: mFile.name, managedTopic: hit.label };
+  }
+  return null;
+}
+
+/**
+ * Detecta possíveis sobreposições entre rules customizadas locais e rules `aegis:managed` (somente leitura).
+ * @param {string} rulesDir
+ * @returns {Array<{ customFile: string; managedFile: string; customTopic: string; managedTopic: string }>}
+ */
+export function detectCustomRuleOverlaps(rulesDir) {
+  if (!fs.existsSync(rulesDir)) return [];
+  const managed = [];
+  const custom = [];
+  for (const name of fs.readdirSync(rulesDir).filter((f) => f.endsWith('.md'))) {
+    const content = fs.readFileSync(path.join(rulesDir, name), 'utf8');
+    const entry = { name, topics: extractRuleTopics(content) };
+    if (/<!--\s*aegis:managed\b/i.test(content)) managed.push(entry);
+    else custom.push(entry);
+  }
+  const overlaps = [];
+  for (const cFile of custom) {
+    for (const cTopic of cFile.topics) {
+      const match = findManagedTopicMatch(cTopic, managed);
+      if (match) overlaps.push({ customFile: cFile.name, customTopic: cTopic.label, ...match });
+    }
+  }
+  return overlaps;
+}
 
 function normalizeHeading(raw) {
   return raw.toLowerCase().replace(/[^a-z0-9\u00c0-\u00ff]+/gi, ' ').trim();

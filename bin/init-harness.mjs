@@ -12,7 +12,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { setupRecommendedMcps } from './mcp-setup.mjs';
-import { diffMarkdownSections, resolveUpgradeDiffInteractive, writeUpgradeDiffReport } from './lib/upgrade-diff.mjs';
+import { detectCustomRuleOverlaps, diffMarkdownSections, resolveUpgradeDiffInteractive, writeUpgradeDiffReport } from './lib/upgrade-diff.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -732,9 +732,18 @@ function installHostBridges({ opts, stack, agentHost, forceMotor }) {
 }
 
 function reportUpgradeDiffs(targetDir, upgradeDiffs) {
-  if (upgradeDiffs.length === 0) return;
-  const reportPath = writeUpgradeDiffReport(targetDir, upgradeDiffs);
-  cliPrint(`📝 [Smart Upgrade] ${upgradeDiffs.length} arquivo(s) customizado(s) preservado(s). Relatório salvo em ${path.relative(targetDir, reportPath)} (use --upgrade --interactive para revisar no terminal).`);
+  if (upgradeDiffs.length > 0) {
+    const reportPath = writeUpgradeDiffReport(targetDir, upgradeDiffs);
+    cliPrint(`📝 [Smart Upgrade] ${upgradeDiffs.length} arquivo(s) customizado(s) preservado(s). Relatório salvo em ${path.relative(targetDir, reportPath)} (use --upgrade --interactive para revisar no terminal).`);
+  }
+  const agentDirName = fs.existsSync(path.join(targetDir, '.agent')) ? '.agent' : '.agents';
+  const overlaps = detectCustomRuleOverlaps(path.join(targetDir, agentDirName, 'rules'));
+  if (overlaps.length > 0) {
+    cliPrint('⚠️  [Rule Overlap] Possível sobreposição entre rules locais e gerenciadas (nenhum arquivo alterado — peça ao agente para revisar semanticamente):');
+    for (const item of overlaps) {
+      cliPrint(`   • ${agentDirName}/rules/${item.customFile} ("${item.customTopic}") ↔ ${item.managedFile} ("${item.managedTopic}")`);
+    }
+  }
 }
 
 async function runBootstrapCli() {
