@@ -37,7 +37,7 @@ Antes de planejar, refatorar ou codificar neste repositório, obedeça a este hu
 ### 1.3 Duplo Portão 🐠 Goldfish Universal & Proporcionalidade (`blast-radius`)
 - **1 Issue = 1 Ciclo** (nunca empilhe issues num commit). Rode `blast-radius` 1x no `PLAN`. Todo plano exige **1º e 2º 🐠 Goldfish**:
   - **Passo 1 (`PLAN`):** rascunho (`RequestFeedback: false`) + **BDD 1:1/fatia** + **`## 🕸️ Grafo de Dependências`** (Mermaid + `Onda | depends_on | Model` se `≥ 2` fatias) → **1º Goldfish** → `GF-01..N` → `RequestFeedback: true`.
-  - **Execução (`BUILD`):** `XS_EXPRESS` local; `FULL_EGM_DAG` via `slice-executor` **em paralelo/Onda** (`flash_lite`/`flash` `XS`/`S`, `inherit` `M`, `pro` `HIGH`/Retry; Antigravity: `"pro"` != `Carbon` → `"inherit"`).
+  - **Execução (`BUILD`):** local se `XS_EXPRESS` ou `< 10` arqs coesos; `slice-executor` se `≥ 10` arqs ou fronteira (`flash` declarativas/`≤ 4` arqs; `inherit` lógica; `pro` `HIGH`/Retry).
   - **Passo 2 (`REVIEW`):** `audit-verify` + `review` + UI Smoke (se UI) + **2º Goldfish** (`APROVADO`) + **`review --verify-goldfish`** (obrigatório no `pre-commit`).
 
 ### 1.4 TDD, Refactor de Qualidade & Escopo Cirúrgico

@@ -32,12 +32,28 @@ node templates/scripts/compare-roi.mjs --baseline <conv-sem-aegis> --aegis <conv
 | Data | Cenário | Escopo Comparado | Sem Aegis (US$) | Com Aegis (US$) | Delta API (%) | Delta Tempo (%) | Desvios Normal (%) | Testes | Spec Drift (%) |
 | :--- | :---: | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
 <!-- FINOPS-AB:ROWS -->
+| 2026-12-06 | `issue` | v4 Calibragem DAG (`V4-C`) — 10 Módulos (DAG Híbrido `2×flash+2×Neon` vs. Sessão Única Neon) | `US$ 0.26` | `US$ 0.60` | **`+135.2%`** | `+276.0%` | `0%` | `73 vs 24` | `0%` |
+| 2026-12-06 | `issue` | v4 Calibragem DAG (`V4-B`) — Remediação 4 Arquivos (`flash` vs. Neon 1:1) | `US$ 0.11` | `US$ 0.06` | **`-41.3%`** | `+166.7%` | `0%` | `2 vs 6` | `0%` |
+| 2026-12-06 | `issue` | v4 Calibragem DAG (`V4-A`) — Fatia Declarativa/Docs 4 Arquivos (`flash` vs. Neon 1:1) | `US$ 0.10` | `US$ 0.06` | **`-36.9%`** | `+149.5%` | `0%` | `8 vs 7` | `0%` |
 | 2026-12-06 | `issue` | v3 DAG Tiering Real (`flash`+Neon) — Feature 6 Módulos (Aegis vs. Normal + Revisão LLM em Neon) | `US$ 0.37` | `US$ 0.80` | **`+115.5%`** | `+237.1%` | `26.9%` | `84 vs 33` | `0%` |
 | 2026-12-06 | `issue` | v3 DAG Tiering Real (`flash`+Neon) — Feature 6 Módulos (Aegis vs. Normal Puro em Neon) | `US$ 0.19` | `US$ 0.80` | **`+320.1%`** | `+478.8%` | `34.6%` | `84 vs 29` | `0%` |
 | 2026-12-06 | `epic` | v2 Sem Viés — Épico 3 Issues (Aegis vs. Normal + Revisão LLM) | `US$ 0.72` | `US$ 1.86` | **`+158.4%`** | `+109.9%` | `7.7%` | `18 vs 14` | `0%` |
 | 2026-12-06 | `epic` | v2 Sem Viés — Épico 3 Issues (Aegis vs. Normal Puro) | `US$ 0.52` | `US$ 1.86` | **`+258.5%`** | `+170.6%` | `14.1%` | `18 vs 13` | `0%` |
 | 2026-12-06 | `issue` | v2 Sem Viés — 3 Issues Independentes (Aegis vs. Normal + Revisão LLM) | `US$ 1.10` | `US$ 1.47` | **`+33.1%`** | `+8.1%` | `9.0%` | `17 vs 16` | `0%` |
 | 2026-12-06 | `issue` | v2 Sem Viés — 3 Issues Independentes (Aegis vs. Normal Puro) | `US$ 0.61` | `US$ 1.47` | **`+138.8%`** | `+88.9%` | `23.1%` | `17 vs 16` | `0%` |
+
+### Detalhamento Auditável do Experimento v4 — Calibragem Empírica do DAG (`flash` vs. `Neon`)
+
+- **`V4-A` (Fatia Declarativa/Docs, 4 arquivos, 1:1 `flash` vs. `Neon`):** `flash` (`US$ 0.0628`, `27` calls, `267s`, `8` testes, `0` desvios) vs. `Neon` (`US$ 0.0996`, `5` calls, `107s`, `7` testes, `0` desvios) → **`-36.9%` custo API**, `+149.5%` tempo.
+- **`V4-B` (Remediação Clean Code de 4 arquivos, 1:1 `flash` vs. `Neon`):** `flash` (`US$ 0.0618`, `31` calls, `272s`, `2` testes, `0` desvios) vs. `Neon` (`US$ 0.1052`, `6` calls, `102s`, `6` testes, `0` desvios) → **`-41.3%` custo API**, `+166.7%` tempo.
+- **`V4-C` (Feature 10 Módulos `invoice-ledger` — Sessão Única Neon vs. DAG Híbrido `2×flash + 2×Neon`):**
+  - **Sessão Única Neon:** `US$ 0.2566`, `9` calls, `250s`, `24` testes, `0` desvios Clean Code.
+  - **DAG Híbrido (`US$ 0.6034`, `91` calls, `940s` paralelo, `73` testes = `+204.2%`, `0` desvios):**
+    - `F1` Declarativo/Contratos (`flash`): **`US$ 0.0302`** (`16` calls, `237s`, `17` testes) — `6,5×` mais barato que uma fatia Neon.
+    - `F2` Parsers CSV/Currency/Formatters (`flash`): `US$ 0.1411` (**`57` calls, `656s`** = gargalo de 11 min na Onda 1, `30` testes).
+    - `F3` Tax/HMAC/Store (`Neon`): `US$ 0.1959` (`7` calls, `166s`, `14` testes).
+    - `F4` Service Integration + Clean Code Gate (`Neon`): `US$ 0.2362` (`11` calls, `284s`, `12` novos testes → `73` total).
+- **Regra Calibrada Aplicada em `dag-slice-orchestrator/SKILL.md`:** manter `< 10` arquivos de produção coesos na mesma stack na **sessão principal** (`0 slice-executors`, mantendo 1º e 2º Goldfish); disparar DAG em `>= 10` arqs / fronteira de runtime / profundidade máxima de testes; restringir `flash` a **fatias declarativas e remediações `<= 4` arqs** (`-37%` a `-85%` em US$); escalar `flash → inherit` na **1ª falha**.
 
 ### Detalhamento Auditável do Experimento A/B v3 — DAG Tiering Real (`flash` + Neon, 6 Módulos `link-vault-core`)
 

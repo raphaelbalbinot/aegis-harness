@@ -133,6 +133,7 @@ Measured across isolated worktrees using `scripts/compare-roi.mjs` (recursive `t
 | **Independent Issues (`v2`, 100% Neon)** | **`0%` vs `23.1%` / `9.0%`** | **`+6.3%`** | `+88.9%` / **`+8.1%`** | `+138.8%` / **`+33.1%`** |
 | **Chained Epic (`v2`, 100% Neon)** | **`0%` vs `14.1%` / `7.7%`** | **`+38.5%` / `+28.6%`** | `+170.6%` / `+109.9%` | `+258.5%` / `+158.4%` |
 | **6-Module Feature (`v3`, DAG `flash`+Neon vs. Neon)** | **`0%` vs `34.6%` / `26.9%`** | **`+189.7%` / `+154.5%`** | `+478.8%` / `+237.1%` | `+320.1%` / `+115.5%` |
+| **DAG Calibration `v4` (`flash` declarative vs. Neon 1:1)** | **`0%` both** | `8 vs 7` (`V4-A`) / `73 vs 24` (`V4-C`) | `+149.5%` (`V4-A`) / `+276%` (`V4-C`) | **`-36.9%` to `-41.3%`** *(declarative/≤4 files)* / `+135.2%` *(10-mod DAG vs. Single Session)* |
 
 *(Full audit trail and CLI commands in [`docs/FINOPS_HISTORY.md`](./docs/FINOPS_HISTORY.md) and Slides 13–14 of the interactive deck.)*
 

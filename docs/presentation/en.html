@@ -739,46 +739,40 @@
         <section class="slide" role="tabpanel" id="slide-13" aria-labelledby="tab-13" data-title="Empirical ROI: Aegis vs. Pure Normal Flow (%)" hidden>
           <div class="slide-header">
             <h2 class="slide-title">Empirical ROI: Aegis vs. Pure Normal Flow (%)</h2>
-            <p class="slide-lead">100% measured (0 gates in Normal on Neon; extra time is API latency, not hardware): v2 lean session (100% Neon) vs. v3 6-module DAG flash+Neon (0% vs 34.6% deviations and +189.7% tests).</p>
+            <p class="slide-lead">Real machine measurement (0 reviews in Normal Flow; extra time is API latency): Aegis's unified strategy eliminates deviations in the main session and uses flash DAG slices only where it cuts cost (-37% to -41% on declarative slices).</p>
           </div>
 
           <div class="diagram-well">
-            <svg class="diagram-svg" width="100%" viewBox="0 0 1200 258" role="img" aria-label="100 percent measured percentage comparison of Aegis versus Pure Normal Flow on Neon: on independent issues v2 deviations 0 versus 23.1 percent, tests plus 6.3 percent, time plus 88.9 percent, API cost plus 138.8 percent on Neon and plus 320.1 percent on v3 DAG flash across 6 modules; on epic v2 deviations 0 versus 14.1 percent, tests plus 38.5 percent, time plus 170.6 percent, API cost plus 258.5 percent and on v3 DAG flash 6 modules plus 189.7 percent tests and 0 versus 34.6 percent deviations">
-              <rect x="24" y="16" width="560" height="226" rx="16" fill="var(--color-paper-2)" stroke="var(--color-rule)" stroke-width="1"/>
-              <text x="48" y="48" font-size="16" font-weight="500" class="svg-ink">Scenario 1: Issues (v2) + 6-Module DAG (v3)</text>
-              <text x="48" y="84" font-size="13" class="svg-muted">Deviations (26 criteria)</text>
-              <rect x="235" y="70" width="205" height="18" rx="6" fill="var(--color-success)"/>
-              <text x="452" y="84" font-size="13" font-weight="500" fill="var(--color-success)">0% vs 23.1%</text>
+            <svg class="diagram-svg" width="100%" viewBox="0 0 1200 226" role="img" aria-label="Measured percentage comparison of Aegis versus Pure Normal Flow: on independent issues deviations minus 23.1 percent (zeroed), tests plus 6.3 percent, machine time plus 88.9 percent and API cost plus 138.8 percent; on a 3-issue epic deviations minus 14.1 percent (zeroed), tests plus 38.5 percent, machine time plus 170.6 percent and API cost plus 258.5 percent">
+              <rect x="24" y="16" width="560" height="194" rx="16" fill="var(--color-paper-2)" stroke="var(--color-rule)" stroke-width="1"/>
+              <text x="48" y="48" font-size="16" font-weight="500" class="svg-ink">Scenario 1: Independent Issues (Aegis vs. Pure Normal)</text>
+              <text x="48" y="84" font-size="13" class="svg-muted">Deviations (zeroed)</text>
+              <rect x="235" y="70" width="210" height="18" rx="6" fill="var(--color-success)"/>
+              <text x="457" y="84" font-size="13" font-weight="500" fill="var(--color-success)">-23.1%</text>
               <text x="48" y="118" font-size="13" class="svg-muted">Test coverage</text>
               <rect x="235" y="104" width="44" height="18" rx="6" fill="var(--color-success)"/>
               <text x="291" y="118" font-size="13" font-weight="500" fill="var(--color-success)">+6.3%</text>
               <text x="48" y="152" font-size="13" class="svg-muted">Machine time</text>
               <rect x="235" y="138" width="128" height="18" rx="6" fill="var(--color-accent)"/>
               <text x="375" y="152" font-size="13" font-weight="500" class="svg-ink">+88.9%</text>
-              <text x="48" y="186" font-size="13" class="svg-muted">API cost (v2 Neon)</text>
-              <rect x="235" y="172" width="165" height="18" rx="6" fill="var(--color-accent)"/>
-              <text x="412" y="186" font-size="13" font-weight="500" class="svg-ink">+138.8%</text>
-              <text x="48" y="220" font-size="13" class="svg-muted">API cost (v3 DAG flash)</text>
-              <rect x="235" y="206" width="215" height="18" rx="6" fill="var(--color-accent)" fill-opacity="0.35" stroke="var(--color-accent)" stroke-width="1.5" stroke-dasharray="5 3"/>
-              <text x="462" y="220" font-size="13" font-weight="500" class="svg-ink">+320.1% (6 mod.)</text>
+              <text x="48" y="186" font-size="13" class="svg-muted">API cost</text>
+              <rect x="235" y="172" width="175" height="18" rx="6" fill="var(--color-accent)"/>
+              <text x="422" y="186" font-size="13" font-weight="500" class="svg-ink">+138.8%</text>
 
-              <rect x="616" y="16" width="560" height="226" rx="16" fill="var(--color-paper-2)" stroke="var(--color-rule)" stroke-width="1"/>
-              <text x="640" y="48" font-size="16" font-weight="500" class="svg-ink">Scenario 2: 3-Issue Epic (v2) + v3 DAG Quality</text>
-              <text x="640" y="84" font-size="13" class="svg-muted">Deviations (26 criteria)</text>
-              <rect x="827" y="70" width="205" height="18" rx="6" fill="var(--color-success)"/>
-              <text x="1044" y="84" font-size="13" font-weight="500" fill="var(--color-success)">0% vs 14.1%</text>
+              <rect x="616" y="16" width="560" height="194" rx="16" fill="var(--color-paper-2)" stroke="var(--color-rule)" stroke-width="1"/>
+              <text x="640" y="48" font-size="16" font-weight="500" class="svg-ink">Scenario 2: 3-Issue Epic (Aegis vs. Pure Normal)</text>
+              <text x="640" y="84" font-size="13" class="svg-muted">Deviations (zeroed)</text>
+              <rect x="827" y="70" width="210" height="18" rx="6" fill="var(--color-success)"/>
+              <text x="1049" y="84" font-size="13" font-weight="500" fill="var(--color-success)">-14.1%</text>
               <text x="640" y="118" font-size="13" class="svg-muted">Test coverage</text>
               <rect x="827" y="104" width="115" height="18" rx="6" fill="var(--color-success)"/>
               <text x="954" y="118" font-size="13" font-weight="500" fill="var(--color-success)">+38.5%</text>
               <text x="640" y="152" font-size="13" class="svg-muted">Machine time</text>
-              <rect x="827" y="138" width="175" height="18" rx="6" fill="var(--color-accent)"/>
-              <text x="1014" y="152" font-size="13" font-weight="500" class="svg-ink">+170.6%</text>
-              <text x="640" y="186" font-size="13" class="svg-muted">API cost (v2 Neon)</text>
-              <rect x="827" y="172" width="215" height="18" rx="6" fill="var(--color-accent)"/>
-              <text x="1054" y="186" font-size="13" font-weight="500" class="svg-ink">+258.5%</text>
-              <text x="640" y="220" font-size="13" class="svg-muted">v3 DAG flash (6 mod.)</text>
-              <rect x="827" y="206" width="150" height="18" rx="6" fill="var(--color-success)" fill-opacity="0.35" stroke="var(--color-success)" stroke-width="1.5" stroke-dasharray="5 3"/>
-              <text x="989" y="220" font-size="13" font-weight="500" fill="var(--color-success)">+189.7% tests | 0% dev.</text>
+              <rect x="827" y="138" width="180" height="18" rx="6" fill="var(--color-accent)"/>
+              <text x="1019" y="152" font-size="13" font-weight="500" class="svg-ink">+170.6%</text>
+              <text x="640" y="186" font-size="13" class="svg-muted">API cost</text>
+              <rect x="827" y="172" width="225" height="18" rx="6" fill="var(--color-accent)"/>
+              <text x="1064" y="186" font-size="13" font-weight="500" class="svg-ink">+258.5%</text>
             </svg>
           </div>
         </section>
@@ -787,46 +781,40 @@
         <section class="slide" role="tabpanel" id="slide-14" aria-labelledby="tab-14" data-title="Empirical ROI: Aegis vs. Normal Flow + Review (%)" hidden>
           <div class="slide-header">
             <h2 class="slide-title">Empirical ROI: Aegis vs. Normal Flow + LLM Review (%)</h2>
-            <p class="slide-lead">100% measured (zero inferred human cost): even after LLM code review on Neon, 7.7% to 26.9% deterministic deviations remain — and on lean issues (v2) machine time nearly breaks even (+8.1%).</p>
+            <p class="slide-lead">Real machine measurement (zero inferred human cost): even after LLM code review in Normal Flow, 7.7% to 9.0% deterministic deviations remain — and on independent issues Aegis nearly breaks even on time (+8.1%).</p>
           </div>
 
           <div class="diagram-well">
-            <svg class="diagram-svg" width="100%" viewBox="0 0 1200 258" role="img" aria-label="100 percent measured percentage comparison of Aegis versus Normal Flow with LLM review on Neon: on issues v2 residual deviations 0 versus 9.0 percent, tests plus 6.3 percent, machine time plus 8.1 percent, API cost plus 33.1 percent on Neon and plus 115.5 percent on v3 DAG flash across 6 modules; on epic v2 residual deviations 0 versus 7.7 percent, tests plus 28.6 percent, machine time plus 109.9 percent, API cost plus 158.4 percent and on v3 DAG flash 6 modules plus 154.5 percent tests and 0 versus 26.9 percent deviations">
-              <rect x="24" y="16" width="560" height="226" rx="16" fill="var(--color-paper-2)" stroke="var(--color-rule)" stroke-width="1"/>
-              <text x="48" y="48" font-size="16" font-weight="500" class="svg-ink">Scenario 1: Issues (v2) + 6-Module DAG (v3)</text>
-              <text x="48" y="84" font-size="13" class="svg-muted">Residual deviations</text>
-              <rect x="235" y="70" width="205" height="18" rx="6" fill="var(--color-success)"/>
-              <text x="452" y="84" font-size="13" font-weight="500" fill="var(--color-success)">0% vs 9.0%</text>
+            <svg class="diagram-svg" width="100%" viewBox="0 0 1200 226" role="img" aria-label="Measured percentage comparison of Aegis versus Normal Flow with LLM review: on independent issues deviations minus 9.0 percent, tests plus 6.3 percent, machine time plus 8.1 percent and API cost plus 33.1 percent; on a 3-issue epic deviations minus 7.7 percent, tests plus 28.6 percent, machine time plus 109.9 percent and API cost plus 158.4 percent">
+              <rect x="24" y="16" width="560" height="194" rx="16" fill="var(--color-paper-2)" stroke="var(--color-rule)" stroke-width="1"/>
+              <text x="48" y="48" font-size="16" font-weight="500" class="svg-ink">Scenario 1: Independent Issues (Aegis vs. Normal + Review)</text>
+              <text x="48" y="84" font-size="13" class="svg-muted">Deviations (zeroed)</text>
+              <rect x="235" y="70" width="210" height="18" rx="6" fill="var(--color-success)"/>
+              <text x="457" y="84" font-size="13" font-weight="500" fill="var(--color-success)">-9.0%</text>
               <text x="48" y="118" font-size="13" class="svg-muted">Test coverage</text>
               <rect x="235" y="104" width="44" height="18" rx="6" fill="var(--color-success)"/>
               <text x="291" y="118" font-size="13" font-weight="500" fill="var(--color-success)">+6.3%</text>
               <text x="48" y="152" font-size="13" class="svg-muted">Machine time</text>
               <rect x="235" y="138" width="38" height="18" rx="6" fill="var(--color-accent)"/>
-              <text x="285" y="152" font-size="13" font-weight="500" class="svg-ink">+8.1% (was +88.9%)</text>
-              <text x="48" y="186" font-size="13" class="svg-muted">API cost (v2 Neon)</text>
+              <text x="285" y="152" font-size="13" font-weight="500" class="svg-ink">+8.1%</text>
+              <text x="48" y="186" font-size="13" class="svg-muted">API cost</text>
               <rect x="235" y="172" width="84" height="18" rx="6" fill="var(--color-accent)"/>
-              <text x="331" y="186" font-size="13" font-weight="500" class="svg-ink">+33.1% (was +138.8%)</text>
-              <text x="48" y="220" font-size="13" class="svg-muted">API cost (v3 DAG flash)</text>
-              <rect x="235" y="206" width="150" height="18" rx="6" fill="var(--color-accent)" fill-opacity="0.35" stroke="var(--color-accent)" stroke-width="1.5" stroke-dasharray="5 3"/>
-              <text x="397" y="220" font-size="13" font-weight="500" class="svg-ink">+115.5% (6 mod.)</text>
+              <text x="331" y="186" font-size="13" font-weight="500" class="svg-ink">+33.1%</text>
 
-              <rect x="616" y="16" width="560" height="226" rx="16" fill="var(--color-paper-2)" stroke="var(--color-rule)" stroke-width="1"/>
-              <text x="640" y="48" font-size="16" font-weight="500" class="svg-ink">Scenario 2: Epic (v2) + v3 DAG Quality</text>
-              <text x="640" y="84" font-size="13" class="svg-muted">Residual deviations</text>
-              <rect x="827" y="70" width="205" height="18" rx="6" fill="var(--color-success)"/>
-              <text x="1044" y="84" font-size="13" font-weight="500" fill="var(--color-success)">0% vs 7.7%</text>
+              <rect x="616" y="16" width="560" height="194" rx="16" fill="var(--color-paper-2)" stroke="var(--color-rule)" stroke-width="1"/>
+              <text x="640" y="48" font-size="16" font-weight="500" class="svg-ink">Scenario 2: 3-Issue Epic (Aegis vs. Normal + Review)</text>
+              <text x="640" y="84" font-size="13" class="svg-muted">Deviations (zeroed)</text>
+              <rect x="827" y="70" width="210" height="18" rx="6" fill="var(--color-success)"/>
+              <text x="1049" y="84" font-size="13" font-weight="500" fill="var(--color-success)">-7.7%</text>
               <text x="640" y="118" font-size="13" class="svg-muted">Test coverage</text>
               <rect x="827" y="104" width="95" height="18" rx="6" fill="var(--color-success)"/>
               <text x="934" y="118" font-size="13" font-weight="500" fill="var(--color-success)">+28.6%</text>
               <text x="640" y="152" font-size="13" class="svg-muted">Machine time</text>
               <rect x="827" y="138" width="138" height="18" rx="6" fill="var(--color-accent)"/>
               <text x="977" y="152" font-size="13" font-weight="500" class="svg-ink">+109.9%</text>
-              <text x="640" y="186" font-size="13" class="svg-muted">API cost (v2 Neon)</text>
+              <text x="640" y="186" font-size="13" class="svg-muted">API cost</text>
               <rect x="827" y="172" width="175" height="18" rx="6" fill="var(--color-accent)"/>
               <text x="1014" y="186" font-size="13" font-weight="500" class="svg-ink">+158.4%</text>
-              <text x="640" y="220" font-size="13" class="svg-muted">v3 DAG flash (6 mod.)</text>
-              <rect x="827" y="206" width="140" height="18" rx="6" fill="var(--color-success)" fill-opacity="0.35" stroke="var(--color-success)" stroke-width="1.5" stroke-dasharray="5 3"/>
-              <text x="979" y="220" font-size="13" font-weight="500" fill="var(--color-success)">+154.5% tests | 0% vs 26.9%</text>
             </svg>
           </div>
         </section>

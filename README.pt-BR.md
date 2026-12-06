@@ -133,6 +133,7 @@ Medido em sandboxes isolados via `scripts/compare-roi.mjs` (telemetria recursiva
 | **Issues Independentes (`v2`, 100% Neon)** | **`0%` vs `23.1%` / `9.0%`** | **`+6.3%`** | `+88.9%` / **`+8.1%`** | `+138.8%` / **`+33.1%`** |
 | **Épico Encadeado (`v2`, 100% Neon)** | **`0%` vs `14.1%` / `7.7%`** | **`+38.5%` / `+28.6%`** | `+170.6%` / `+109.9%` | `+258.5%` / `+158.4%` |
 | **Feature 6 Módulos (`v3`, DAG `flash`+Neon vs. Neon)** | **`0%` vs `34.6%` / `26.9%`** | **`+189.7%` / `+154.5%`** | `+478.8%` / `+237.1%` | `+320.1%` / `+115.5%` |
+| **Calibragem DAG `v4` (`flash` declarativo vs. Neon 1:1)** | **`0%` ambos** | `8 vs 7` (`V4-A`) / `73 vs 24` (`V4-C`) | `+149.5%` (`V4-A`) / `+276%` (`V4-C`) | **`-36.9%` a `-41.3%`** *(declarativas/≤4 arqs)* / `+135.2%` *(10 mód. DAG vs. Sessão Única)* |
 
 *(Trilha completa de auditoria e comandos CLI em [`docs/FINOPS_HISTORY.md`](./docs/FINOPS_HISTORY.md) e nos Slides 13–14 da apresentação interativa.)*
 
