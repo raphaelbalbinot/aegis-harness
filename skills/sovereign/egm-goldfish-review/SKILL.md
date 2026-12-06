@@ -117,8 +117,6 @@ Gerar `scratch/review_prompt.md` **NÃO** libera mais o `git commit`. Após o su
 ```bash
 # Google Antigravity (verifica o transcript real do subagente frio):
 node scripts/review.mjs --verify-goldfish <subagent-conversation-id>
-# Python (projetos Python-only):
-python scripts/review.py --verify-goldfish <subagent-conversation-id>
 # Claude Code / Codex CLI (arquivo de veredito gerado após review_prompt.md):
 node scripts/review.mjs --verify-goldfish --verdict-file scratch/goldfish_verdict.md
 ```

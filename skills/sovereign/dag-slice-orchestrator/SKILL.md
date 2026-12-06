@@ -8,13 +8,19 @@ description: Protocolo soberano de Orquestração Reativa por Grafo de Dependên
 Esta skill soberana codifica o protocolo **Modo 2 Refinado (DAG Wave Execution)** com o **`Single-Execution Gate Protocol`** (eliminando a multiplicação quadrática de portões e tokens por fatia) sem alterar nenhuma skill de repositórios externos (`planning-and-task-breakdown`, `incremental-implementation`, `test-driven-development`).
 
 No pré-voo da fase **`PLAN` (1 única vez antes de montar o plano)**, o Orquestrador (**🐘 Elephant**) calcula o tier de cerimônia executando:
-- **Node.js / TypeScript (`aegis-harness`, `mesa-editorial-heldora`):** `node scripts/blast-radius.mjs <arquivos> --json` (campo `ceremonyTier`)
-- **Python (`awencanto`):** `python scripts/blast-radius.py <arquivo> --json` (campo `ceremony_tier`)
+- **Qualquer stack (motor unificado Node.js):** `node scripts/blast-radius.mjs <arquivos> --json` (campo `ceremonyTier`)
 
 ### 🚦 Limiar de Cerimônia e Limiar de Ativação de Subagentes (`DAG Spawn Threshold`)
 1. **Obrigatoriedade Universal do Duplo Portão 🐠 Goldfish (`goldfishRequired: true`):** Todo `implementation_plan.md` exige o **1º Portão 🐠 Goldfish** na Fase `PLAN` (gravando o rascunho com `RequestFeedback: false` e só habilitando `RequestFeedback: true` após consolidar `GF-01..N` + Grafo DAG) e o **2º Portão 🐠 Goldfish** na Fase `REVIEW`.
 2. **Execução Sequencial na Sessão Principal (`"XS_EXPRESS"` OU `"FULL_EGM_DAG"` com `<= 4` arquivos de produção sem paralelismo real na mesma onda):** Mantém o **1º e o 2º Portão 🐠 Goldfish**, e o próprio **🐘 Elephant** implementa as fatias diretamente na sessão principal (aproveitando 100% do *Prompt Cache* sem custo de cold start de subagentes `slice-executor`).
-3. **`"FULL_EGM_DAG"` com Paralelismo Real na Mesma Onda (`>= 2` fatias independentes na mesma Onda OU `5+` arquivos de código):** O **🐘 Elephant** despacha subagentes `slice-executor` por onda, protegidos pelo **Hard Sandbox criptográfico (`plan-collision.mjs` ou `plan-collision.py` com `snapshot-slice` / `verify-slice --revert-unauthorized`)** e pelo **`Single-Execution Gate Protocol`**.
+3. **`"FULL_EGM_DAG"` com Paralelismo Real na Mesma Onda (`>= 2` fatias independentes na mesma Onda OU `5+` arquivos de código):** O **🐘 Elephant** despacha subagentes `slice-executor` por onda, protegidos pelo **Hard Sandbox criptográfico (`plan-collision.mjs` com `snapshot-slice` / `verify-slice --revert-unauthorized`)** e pelo **`Single-Execution Gate Protocol`**.
+
+### 🧩 Regras de Coesão & Granularidade de Fatias (`Anti-Micro-Fatia` / `Anti-Monolito`)
+Ao particionar uma entrega em fatias do DAG, aplique estas 4 heurísticas para evitar o pedágio de múltiplos boots de subagente sem perder paralelismo:
+1. **Fronteira de Teste (Regra de Ouro):** Se o arquivo `A` não passa nos testes sem a alteração do arquivo `B` (ex.: `service.ts` + `types.ts` + `service.test.ts`), **`A` e `B` pertencem à mesma fatia**, nunca a fatias separadas.
+2. **Piso Mínimo (`Anti-Micro-Fatia`):** Não crie uma fatia dedicada para uma mudança trivial (`< ~25–30` linhas estimadas sem risco de segurança), salvo quando ela define um contrato/interface base que destrava paralelismo real na Onda seguinte. Caso contrário, absorva-a na fatia vizinha do mesmo domínio.
+3. **Teto Máximo (`Anti-Monolito` — quando dividir):** Quebre em uma nova fatia quando: (a) ultrapassar **3–5 arquivos de produção** (testes não entram na conta), **OU** (b) cruzar fronteira de camada/runtime (ex.: Backend Python vs. Frontend React vs. Migração/Infra), **OU** (c) tocar **superfície de segurança** (`securitySurfaceTouched: true`, isolando-a em fatia própria para rodar no tier mais forte sem encarecer as fatias simples).
+4. **Calibragem Alvo por Porte:** `XS_EXPRESS` → **0 subagentes** (local); issue média → **2 a 3 fatias coesas** (1–2 Ondas); issue grande/full-stack → **3 a 5 fatias** (Contratos → Backend ∥ Frontend → Integração).
 
 ---
 
@@ -75,6 +81,8 @@ flowchart LR
 | **🔵 Tier 2 — Eficiente (Interactive Pro)** | `Model: "inherit"` (modelo da sessão pai) | `model: sonnet` (`Task` / `Agent` tool) | `codex exec -m codex-default --full-auto` | Fatias `M` com `Blast Radius: MEDIUM`: lógica de domínio padrão, rotas de API, integrações de banco de dados / Object Storage e suítes de testes com mocks moderados, mantendo o mesmo consumo enxuto da sessão principal. |
 | **🟣 Tier 3 — Frontier Superior & Security** | `Model: "pro"` (**se verificado como `gemini-4-carbon*`**; caso contrário, **`Model: "inherit"`**) | `model: opus` (`Task` / `Agent` tool) | `codex exec -m o3-pro --full-auto` | 1. **Cirurgia de Alta Complexidade e Segurança (`Blast Radius: HIGH`, Algoritmo Pesado ou Security Auditing):** Fatias envolvendo matemática de sinais/DSP, grafos complexos, concorrência assíncrona crítica, remediações de segurança/CWE (`mantis-advise`) ou refatorações estruturais;<br/>2. **Escalonamento Automático em Falha (*Retry Escalation*):** Sempre que um subagente Tier 1 ou Tier 2 falhar **2 vezes seguidas** no teste da fatia, o Orquestrador escala a fatia para Tier 3.<br/>3. **Guarda Antigravity (`pro` → Carbon):** Antes de invocar `Model: "pro"` no Antigravity, verifique no `transcript.jsonl` (ou sonda de 1 turno `"ok"`) se `"pro"` resolve para `gemini-4-carbon*`. Se resolver para geração anterior (ex.: `gemini-3.1-pro-*`), use **`Model: "inherit"`**. |
 
+> **Regra de Coerência & Prompt Cache por Onda:** Nunca rebaixe uma fatia para um modelo abaixo da sua complexidade (evitando retries mais caros). Na mesma Onda paralela, padronize para cima todas as fatias do mesmo Tier no modelo que atende a todas elas (ex.: todas `"flash"`, sem misturar `"flash_lite"` e `"flash"`) para maximizar *Prompt Caching*, mantendo Tiers distintos separados quando a Onda misturar fatias simples (`Tier 1`) e complexas (`Tier 2/3`).
+
 ---
 
 ## 🔒 3. Fase 3 (`BUILD`): As 5 Travas Determinísticas Anti-Drift + Protocolo `Single-Execution Gate`
@@ -103,32 +111,24 @@ A obediência à `Allowed Files Whitelist` é fiscalizada fisicamente via hash `
 
 1. **Antes de despachar cada fatia (Snapshot Pré-Execução):**
    ```bash
-   # Repositórios Node.js / TypeScript (aegis-harness / mesa-editorial-heldora):
    node scripts/plan-collision.mjs snapshot-slice --slice <ID> --files "<arq1>,<arq2>,..."
-   # Repositórios Python (awencanto):
-   python scripts/plan-collision.py snapshot-slice --slice <ID> --files "<arq1>,<arq2>,..."
    ```
 2. **Imediatamente após o retorno do subagente (Verificação Instantânea `~50ms` e Zero Re-execução):**
    ```bash
-   # Repositórios Node.js / TypeScript (aegis-harness / mesa-editorial-heldora):
    node scripts/plan-collision.mjs verify-slice --slice <ID> --revert-unauthorized
-   # Repositórios Python (awencanto):
-   python scripts/plan-collision.py verify-slice --slice <ID> --revert-unauthorized
    ```
 3. **Proibição de Re-Execução no Orquestrador entre Ondas (`Single-Execution Gate`):**
    - Se o `slice-executor` já retornou o output verde do teste unitário da sua fatia e `verify-slice` retornou `ok: true`, o **🐘 Elephant NÃO re-executa o teste unitário nem roda `scan-clean-code` / `audit-verify` entre ondas**: marca `[x]` imediatamente e dispara a próxima onda!
    - O Orquestrador só intervém se o `slice-executor` reportar falha (reenviando mensagem na 1ª falha e aplicando *Retry Escalation* para Tier 3 `"pro"` na 2ª falha).
 
-### Trava 5 — Portão Final Consolidado Único do Orquestrador (`1x` por Entrega — Node.js & Python | `GF-02`)
+### Trava 5 — Portão Final Consolidado Único do Orquestrador (`1x` por Entrega — Políglota | `GF-02`)
 Quando **100% das ondas do grafo DAG estiverem `[x]`**, o **🐘 Elephant** executa **uma única vez** no processo principal:
 1. **Esteira Determinística Global do Ecossistema (`1x`):**
-   - **Node.js (`mesa-editorial-heldora`):** `npm run precommit` (`npm run audit:verify`) + `npm run audit:clean-code -- --changed`
-   - **Node.js (`aegis-harness`):** `node scripts/audit-verify.mjs` (que já inclui o Gate `scan-clean-code.mjs --enforce-zero-rules`)
-   - **Python (`awencanto`):** `python scripts/audit-verify.py` (12/12 Portões determinísticos + Pytest)
+   - **Qualquer stack (Node.js, Python, Go, Rust, Java/Kotlin, PHP, C#, Dart, Swift):** `node scripts/audit-verify.mjs` (ou `npm run precommit` quando configurado em `package.json`, executando todos os portões determinísticos de `harness.config.json`, incluindo Clean Code, testes da stack e analisadores AST Python quando aplicável).
 2. **Extração do Dossiê com Cache de Telemetria (`GF-02`) + 2º Portão 🐠 Goldfish (`1x`):**
    - Executa `node scripts/review.mjs --issue <ID> --files "<todos_arquivos>"` (ou `powershell -File .\scripts\review.ps1 -Issue <ID> -Files "<todos_arquivos>"` / `--plan <caminho_plano>`), que reutiliza `scratch/clean_code_telemetry.json` quando os arquivos não mudaram, e invoca **1 única vez** o subagente **🐠 Goldfish de Implementação** até obter **`APROVADO`**;
 3. **Commit Cirúrgico (Quando Ordenado pelo Usuário) e Release:**
-   - Executa `node scripts/plan-collision.mjs release --issue <ID>` (Node.js) ou `python scripts/plan-collision.py release --issue <ID>` (Python).
+   - Executa `node scripts/plan-collision.mjs release --issue <ID>`.
 
 ---
 

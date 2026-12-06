@@ -1,0 +1,396 @@
+#!/usr/bin/env node
+// @ts-check
+/**
+ * scripts/compare-roi.mjs — Instrumentação de ROI Real (Com Aegis vs. Sem Aegis) & Histórico FinOps
+ *
+ * - Nível 1 (A/B): compara conversas `--baseline` vs `--aegis` (issues independentes ou épicos inteiros),
+ *   varrendo recursivamente `transcript.jsonl` do pai + todos os subagentes filhos.
+ * - Nível 2 (Histórico): registra entregas contínuas em `docs/FINOPS_HISTORY.md` + `scratch/finops_history.jsonl`.
+ */
+
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { aggregateStepsIntoBuckets, formatTokensCompact } from './aegis-finops-telemetry.mjs';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const PARENT_DIR = path.resolve(__dirname, '..');
+const REPO_ROOT = path.basename(PARENT_DIR) === 'templates' ? path.resolve(PARENT_DIR, '..') : PARENT_DIR;
+const PERCENT_SCALE = 100;
+const MS_PER_SECOND = 1000;
+const ENRICHED_AB_MIN_COLS = 10;
+const ENRICHED_PASSIVE_MIN_COLS = 13;
+const UUID_SUBAGENT_REGEX = /\\*"conversationId\\*"\s*:\s*\\*"([0-9a-f-]{8,64})\\*"/gi;
+const HISTORY_MARKER = '<!-- FINOPS-HISTORY:ROWS -->';
+const AB_MARKER = '<!-- FINOPS-AB:ROWS -->';
+
+/**
+ * Sanitiza texto para célula de tabela Markdown (evita injeção de `|`, quebras de linha e HTML).
+ * @param {unknown} rawValue
+ * @returns {string}
+ */
+export function sanitizeMarkdownCell(rawValue) {
+  return String(rawValue ?? '')
+    .replace(/[\r\n]+/g, ' ')
+    .replace(/\|/g, '\\|')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .trim();
+}
+
+/**
+ * Lê e faz parse seguro das linhas JSON de um arquivo `transcript.jsonl`.
+ * @param {string} transcriptPath
+ * @returns {Array<Record<string, any>>}
+ */
+export function parseTranscriptLines(transcriptPath) {
+  if (!fs.existsSync(transcriptPath)) return [];
+  const rawLines = fs.readFileSync(transcriptPath, 'utf8').split(/\r?\n/).filter(Boolean);
+  const parsed = [];
+  for (const line of rawLines) {
+    try {
+      parsed.push(JSON.parse(line));
+    } catch {
+      continue;
+    }
+  }
+  return parsed;
+}
+
+/**
+ * Extrai IDs de conversas de subagentes filhos referenciados nos passos de um `transcript.jsonl`.
+ * @param {Array<Record<string, any>>} steps
+ * @returns {string[]}
+ */
+export function extractChildConversationIds(steps) {
+  const discovered = new Set();
+  for (const step of steps) {
+    const serialized = JSON.stringify(step ?? '');
+    for (const match of serialized.matchAll(UUID_SUBAGENT_REGEX)) {
+      if (match[1]) discovered.add(match[1]);
+    }
+  }
+  return Array.from(discovered);
+}
+
+/**
+ * Calcula a duração aproximada em segundos a partir dos timestamps presentes nos passos.
+ * @param {Array<Record<string, any>>} steps
+ * @returns {number}
+ */
+function computeWallClockSeconds(steps) {
+  const timestamps = steps
+    .map((step) => Date.parse(String(step?.timestamp ?? step?.created_at ?? '')))
+    .filter((ms) => Number.isFinite(ms));
+  if (timestamps.length < 2) return 0;
+  return Math.max(0, Math.round((Math.max(...timestamps) - Math.min(...timestamps)) / MS_PER_SECOND));
+}
+
+/**
+ * Resolve o caminho do `transcript.jsonl` de um `conversationId` no diretório `brainDir`.
+ * @param {string} brainDir
+ * @param {string} conversationId
+ * @returns {string}
+ */
+function resolveTranscriptPath(brainDir, conversationId) {
+  const safeId = path.basename(String(conversationId));
+  if (!/^[0-9a-zA-Z_-]+$/.test(safeId)) {
+    throw new RangeError(`conversationId inválido: recebido ${JSON.stringify(conversationId)}, esperado [0-9a-zA-Z_-]+`);
+  }
+  return path.join(brainDir, safeId, '.system_generated', 'logs', 'transcript.jsonl');
+}
+
+/**
+ * Coleta métricas de uma única conversa e todos os seus subagentes filhos (sem ciclos).
+ * @param {{ rootId: string; brainDir: string; visited: Set<string> }} options
+ */
+function collectSingleRootTree({ rootId, brainDir, visited }) {
+  const queue = [{ id: rootId, depth: 0 }];
+  const allSteps = [];
+  let subagents = 0;
+
+  while (queue.length > 0) {
+    const current = queue.shift();
+    if (!current || visited.has(current.id)) continue;
+    visited.add(current.id);
+    const steps = parseTranscriptLines(resolveTranscriptPath(brainDir, current.id));
+    if (current.depth > 0 && steps.length > 0) subagents += 1;
+    allSteps.push(...steps);
+    for (const childId of extractChildConversationIds(steps)) {
+      if (!visited.has(childId)) queue.push({ id: childId, depth: current.depth + 1 });
+    }
+  }
+
+  const { totalBucket } = aggregateStepsIntoBuckets(allSteps);
+  const totalIn = totalBucket.inputTokens + totalBucket.cacheReadTokens;
+  return {
+    conversationId: rootId,
+    calls: totalBucket.calls,
+    subagents,
+    inputTokens: totalBucket.inputTokens,
+    cacheReadTokens: totalBucket.cacheReadTokens,
+    outputTokens: totalBucket.outputTokens,
+    cacheHitPct: totalIn > 0 ? Number(((totalBucket.cacheReadTokens / totalIn) * PERCENT_SCALE).toFixed(1)) : 0,
+    realUsd: Number(totalBucket.realUsd.toFixed(4)),
+    noCacheUsd: Number(totalBucket.noCacheUsd.toFixed(4)),
+    wallClockSeconds: computeWallClockSeconds(allSteps),
+  };
+}
+
+/**
+ * Agrega métricas de uma lista de conversas (issue única ou épico multi-issue) incluindo subagentes.
+ * @param {{ conversationIds: string[]; brainDir?: string }} options
+ */
+export function collectConversationTreeMetrics({ conversationIds, brainDir }) {
+  const resolvedBrainDir = brainDir ?? path.join(os.homedir(), '.gemini', 'antigravity', 'brain');
+  const visited = new Set();
+  const perConversation = conversationIds.map((rootId) =>
+    collectSingleRootTree({ rootId, brainDir: resolvedBrainDir, visited }),
+  );
+  const totals = perConversation.reduce(
+    (acc, item) => ({
+      calls: acc.calls + item.calls,
+      subagents: acc.subagents + item.subagents,
+      inputTokens: acc.inputTokens + item.inputTokens,
+      cacheReadTokens: acc.cacheReadTokens + item.cacheReadTokens,
+      outputTokens: acc.outputTokens + item.outputTokens,
+      realUsd: Number((acc.realUsd + item.realUsd).toFixed(4)),
+      noCacheUsd: Number((acc.noCacheUsd + item.noCacheUsd).toFixed(4)),
+      wallClockSeconds: acc.wallClockSeconds + item.wallClockSeconds,
+    }),
+    { calls: 0, subagents: 0, inputTokens: 0, cacheReadTokens: 0, outputTokens: 0, realUsd: 0, noCacheUsd: 0, wallClockSeconds: 0 },
+  );
+  const totalIn = totals.inputTokens + totals.cacheReadTokens;
+  const cacheHitPct = totalIn > 0 ? Number(((totals.cacheReadTokens / totalIn) * PERCENT_SCALE).toFixed(1)) : 0;
+  return { ...totals, cacheHitPct, perConversation };
+}
+
+/**
+ * Calcula a variação percentual (`(aegis - baseline) / baseline * 100`).
+ * @param {number} baselineValue
+ * @param {number} aegisValue
+ * @returns {string}
+ */
+function formatDeltaPercent(baselineValue, aegisValue) {
+  if (baselineValue <= 0) return 'N/A';
+  const delta = ((aegisValue - baselineValue) / baselineValue) * PERCENT_SCALE;
+  const sign = delta > 0 ? '+' : '';
+  return `${sign}${delta.toFixed(1)}%`;
+}
+
+/**
+ * Gera a tabela Markdown comparativa A/B (Sem Aegis vs. Com Aegis), incluindo tempo de máquina e curva por issue.
+ * @param {{ label: string; scenario: string; baseline: ReturnType<typeof collectConversationTreeMetrics>; aegis: ReturnType<typeof collectConversationTreeMetrics> }} options
+ * @returns {string}
+ */
+export function formatRoiComparisonMarkdown({ label, scenario, baseline, aegis }) {
+  const safeLabel = sanitizeMarkdownCell(label);
+  const safeScenario = sanitizeMarkdownCell(scenario);
+  const lines = [
+    `## 📊 Comparativo ROI Real — ${safeLabel} (\`${safeScenario}\`)`,
+    '',
+    '| Métrica | Sem Aegis (Baseline) | Com Aegis | Delta (%) |',
+    '| :--- | :---: | :---: | :---: |',
+    `| **Chamadas (Steps)** | \`${baseline.calls}\` | \`${aegis.calls}\` | \`${formatDeltaPercent(baseline.calls, aegis.calls)}\` |`,
+    `| **Subagentes Filhos** | \`${baseline.subagents}\` | \`${aegis.subagents}\` | \`${formatDeltaPercent(baseline.subagents, aegis.subagents)}\` |`,
+    `| **Tempo de Máquina (s)** | \`${baseline.wallClockSeconds}s\` | \`${aegis.wallClockSeconds}s\` | \`${formatDeltaPercent(baseline.wallClockSeconds, aegis.wallClockSeconds)}\` |`,
+    `| **Input Novo** | \`${formatTokensCompact(baseline.inputTokens)}\` | \`${formatTokensCompact(aegis.inputTokens)}\` | \`${formatDeltaPercent(baseline.inputTokens, aegis.inputTokens)}\` |`,
+    `| **Cache Lido (Hit %)** | \`${formatTokensCompact(baseline.cacheReadTokens)} (${baseline.cacheHitPct}%)\` | \`${formatTokensCompact(aegis.cacheReadTokens)} (${aegis.cacheHitPct}%)\` | \`${formatDeltaPercent(baseline.cacheReadTokens, aegis.cacheReadTokens)}\` |`,
+    `| **Output** | \`${formatTokensCompact(baseline.outputTokens)}\` | \`${formatTokensCompact(aegis.outputTokens)}\` | \`${formatDeltaPercent(baseline.outputTokens, aegis.outputTokens)}\` |`,
+    `| **Custo Real (com Cache)** | **\`US$ ${baseline.realUsd.toFixed(2)}\`** | **\`US$ ${aegis.realUsd.toFixed(2)}\`** | **\`${formatDeltaPercent(baseline.realUsd, aegis.realUsd)}\`** |`,
+  ];
+  if (aegis.perConversation.length > 1) {
+    lines.push('', '### Curva por Issue (Com Aegis)', '| # | Conversa | Subagentes | Tempo (s) | Cache Hit % | Custo Real (US$) |', '| :---: | :--- | :---: | :---: | :---: | :---: |');
+    aegis.perConversation.forEach((item, index) => {
+      lines.push(`| ${index + 1} | \`${sanitizeMarkdownCell(item.conversationId.slice(0, 8))}\` | \`${item.subagents}\` | \`${item.wallClockSeconds}s\` | \`${item.cacheHitPct}%\` | \`US$ ${item.realUsd.toFixed(2)}\` |`);
+    });
+  }
+  return lines.join('\n');
+}
+
+/**
+ * Detecta a quantidade de colunas da tabela Markdown imediatamente acima do marcador (GF-03).
+ * @param {string} content
+ * @param {string} marker
+ * @returns {number}
+ */
+function detectTableColumnsAboveMarker(content, marker) {
+  const markerIndex = content.indexOf(marker);
+  if (markerIndex < 0) return 0;
+  const headerLines = content.slice(0, markerIndex).trimEnd().split(/\r?\n/);
+  const separatorLine = headerLines[headerLines.length - 1] ?? '';
+  const cells = separatorLine.split('|').map((cell) => cell.trim()).filter(Boolean);
+  return cells.length;
+}
+
+/**
+ * Formata célula opcional (`-` quando `null`/`undefined`).
+ * @param {number | null | undefined} numericValue
+ * @param {string} [suffix]
+ * @returns {string}
+ */
+function formatOptionalCell(numericValue, suffix = '') {
+  if (numericValue === null || numericValue === undefined) return '-';
+  return `\`${numericValue}${suffix}\``;
+}
+
+/**
+ * Monta linha Markdown para a tabela A/B respeitando cabeçalho legado (7 cols) ou enriquecido (>=10 cols).
+ * @param {{ dateStr: string; record: Record<string, any>; columnsCount: number }} options
+ * @returns {string}
+ */
+function buildAbHistoryRow({ dateStr, record, columnsCount }) {
+  const safeScenario = sanitizeMarkdownCell(record.scenario);
+  const safeLabel = sanitizeMarkdownCell(record.label);
+  const deltaUsd = formatDeltaPercent(record.baseline.realUsd, record.aegis.realUsd);
+  if (columnsCount < ENRICHED_AB_MIN_COLS) {
+    return `| ${dateStr} | \`${safeScenario}\` | ${safeLabel} | \`US$ ${record.baseline.realUsd.toFixed(2)}\` | \`US$ ${record.aegis.realUsd.toFixed(2)}\` | **\`${deltaUsd}\`** | \`${record.defects ?? 0}\` |`;
+  }
+  const deltaTime = formatDeltaPercent(record.baseline.wallClockSeconds, record.aegis.wallClockSeconds);
+  return `| ${dateStr} | \`${safeScenario}\` | ${safeLabel} | \`US$ ${record.baseline.realUsd.toFixed(2)}\` | \`US$ ${record.aegis.realUsd.toFixed(2)}\` | **\`${deltaUsd}\`** | \`${deltaTime}\` | ${formatOptionalCell(record.deviationsPct, '%')} | ${formatOptionalCell(record.testsCount)} | ${formatOptionalCell(record.specDriftPct, '%')} |`;
+}
+
+/**
+ * Monta linha Markdown para a tabela passiva respeitando cabeçalho legado (10 cols) ou enriquecido (>=13 cols).
+ * @param {{ dateStr: string; record: Record<string, any>; columnsCount: number }} options
+ * @returns {string}
+ */
+function buildPassiveHistoryRow({ dateStr, record, columnsCount }) {
+  const metrics = record.aegis;
+  const safeScenario = sanitizeMarkdownCell(record.scenario);
+  const safeLabel = sanitizeMarkdownCell(record.label);
+  const base = `| ${dateStr} | \`${safeScenario}\` | ${safeLabel} | \`${metrics.calls}\` | \`${metrics.subagents}\` | \`${formatTokensCompact(metrics.inputTokens)}\` | \`${metrics.cacheHitPct}%\` | \`${formatTokensCompact(metrics.outputTokens)}\` | **\`US$ ${metrics.realUsd.toFixed(2)}\`** | \`${record.defects ?? 0}\``;
+  if (columnsCount < ENRICHED_PASSIVE_MIN_COLS) return `${base} |`;
+  return `${base} | \`${metrics.wallClockSeconds}s\` | ${formatOptionalCell(record.deviationsPct, '%')} | ${formatOptionalCell(record.testsCount)} |`;
+}
+
+/**
+ * Insere uma linha Markdown logo abaixo do marcador alvo no documento de histórico.
+ * @param {{ filePath: string; marker: string; row: string }} options
+ */
+function insertRowBelowMarker({ filePath, marker, row }) {
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  const existing = fs.existsSync(filePath) ? fs.readFileSync(filePath, 'utf8') : `${marker}\n`;
+  if (!existing.includes(marker)) {
+    fs.writeFileSync(filePath, `${existing.trimEnd()}\n${row}\n`, 'utf8');
+    return;
+  }
+  const updated = existing.replace(marker, () => `${marker}\n${row}`);
+  fs.writeFileSync(filePath, updated, 'utf8');
+}
+
+/**
+ * Persiste o registro de telemetria em `scratch/finops_history.jsonl` e insere a linha em `docs/FINOPS_HISTORY.md`.
+ * @param {{ historyDocPath?: string; jsonlPath?: string; record: Record<string, any> }} options
+ */
+export function recordFinOpsHistory({ historyDocPath, jsonlPath, record }) {
+  const targetDoc = historyDocPath ?? path.join(REPO_ROOT, 'docs', 'FINOPS_HISTORY.md');
+  const targetJsonl = jsonlPath ?? path.join(REPO_ROOT, 'scratch', 'finops_history.jsonl');
+  fs.mkdirSync(path.dirname(targetJsonl), { recursive: true });
+  fs.appendFileSync(targetJsonl, `${JSON.stringify(record)}\n`, 'utf8');
+
+  const dateStr = String(record.date ?? new Date().toISOString().slice(0, 10));
+  const existingDoc = fs.existsSync(targetDoc) ? fs.readFileSync(targetDoc, 'utf8') : '';
+  const isAb = record.mode === 'ab' && Boolean(record.baseline && record.aegis);
+  const marker = isAb ? AB_MARKER : HISTORY_MARKER;
+  const columnsCount = detectTableColumnsAboveMarker(existingDoc, marker);
+  const row = isAb
+    ? buildAbHistoryRow({ dateStr, record, columnsCount })
+    : buildPassiveHistoryRow({ dateStr, record, columnsCount });
+  insertRowBelowMarker({ filePath: targetDoc, marker, row });
+}
+
+/**
+ * Valida e converte uma métrica numérica limitada de CLI (GF-05, GF-06, R10).
+ * @param {{ flagName: string; rawValue: string | undefined; min: number; max: number; integer?: boolean }} options
+ * @returns {number}
+ */
+function parseBoundedMetric({ flagName, rawValue, min, max, integer = false }) {
+  if (rawValue === undefined || rawValue.trim() === '') {
+    throw new RangeError(`Flag ${flagName} requer valor numérico entre ${min} e ${max}; recebido: ${JSON.stringify(rawValue)}.`);
+  }
+  const parsed = Number(rawValue);
+  const invalidType = !Number.isFinite(parsed) || (integer && !Number.isInteger(parsed));
+  if (invalidType || parsed < min || parsed > max) {
+    throw new RangeError(`Valor inválido para ${flagName}: recebido "${rawValue}", esperado ${integer ? 'inteiro' : 'número'} entre ${min} e ${max}.`);
+  }
+  return parsed;
+}
+
+const CLI_VALUE_HANDLERS = new Map([
+  ['--baseline', (args, raw) => { args.baseline = raw.split(',').map((s) => s.trim()).filter(Boolean); }],
+  ['--aegis', (args, raw) => { args.aegis = raw.split(',').map((s) => s.trim()).filter(Boolean); }],
+  ['--scenario', (args, raw) => { args.scenario = raw; }],
+  ['--label', (args, raw) => { args.label = raw; }],
+  ['--defects', (args, raw) => { args.defects = parseBoundedMetric({ flagName: '--defects', rawValue: raw, min: 0, max: Number.MAX_SAFE_INTEGER, integer: true }); }],
+  ['--deviations-pct', (args, raw) => { args.deviationsPct = parseBoundedMetric({ flagName: '--deviations-pct', rawValue: raw, min: 0, max: PERCENT_SCALE }); }],
+  ['--spec-drift-pct', (args, raw) => { args.specDriftPct = parseBoundedMetric({ flagName: '--spec-drift-pct', rawValue: raw, min: 0, max: PERCENT_SCALE }); }],
+  ['--tests-count', (args, raw) => { args.testsCount = parseBoundedMetric({ flagName: '--tests-count', rawValue: raw, min: 0, max: Number.MAX_SAFE_INTEGER, integer: true }); }],
+]);
+
+const CLI_BOOL_FLAGS = new Map([
+  ['--record', 'record'],
+  ['--json', 'json'],
+]);
+
+/**
+ * Faz o parse validado de argumentos CLI (GF-05, GF-06).
+ * @param {string[]} argv
+ */
+export function parseCliArguments(argv) {
+  const args = { baseline: [], aegis: [], scenario: 'issue', label: 'Entrega sem rótulo', record: false, json: false, defects: 0, deviationsPct: null, specDriftPct: null, testsCount: null };
+  for (let idx = 0; idx < argv.length; idx += 1) {
+    const token = argv[idx];
+    const boolKey = CLI_BOOL_FLAGS.get(token);
+    if (boolKey) { args[boolKey] = true; continue; }
+    const handler = CLI_VALUE_HANDLERS.get(token);
+    if (!handler) continue;
+    const nextValue = argv[idx + 1];
+    if (nextValue === undefined || nextValue.startsWith('--')) {
+      throw new RangeError(`Flag ${token} requer um valor subsequente; recebido: ${JSON.stringify(nextValue)}.`);
+    }
+    handler(args, nextValue);
+    idx += 1;
+  }
+  return args;
+}
+
+/**
+ * Ponto de entrada CLI de `scripts/compare-roi.mjs`.
+ */
+function runCli() {
+  let args;
+  try {
+    args = parseCliArguments(process.argv.slice(2));
+  } catch (err) {
+    process.stderr.write(`${err instanceof Error ? err.message : String(err)}\n`);
+    process.exitCode = 1;
+    return;
+  }
+  if (args.aegis.length === 0) {
+    process.stderr.write('Uso: node scripts/compare-roi.mjs --aegis <id1,id2> [--baseline <id3,id4>] [--scenario issue|epic] [--label "..."] [--deviations-pct 0..100] [--tests-count N] [--spec-drift-pct 0..100] [--record] [--json]\n');
+    process.exitCode = 1;
+    return;
+  }
+  const aegis = collectConversationTreeMetrics({ conversationIds: args.aegis });
+  const baseline = args.baseline.length > 0 ? collectConversationTreeMetrics({ conversationIds: args.baseline }) : null;
+  if (args.record) {
+    recordFinOpsHistory({
+      record: { date: new Date().toISOString().slice(0, 10), mode: baseline ? 'ab' : 'passive', scenario: args.scenario, label: args.label, defects: args.defects, deviationsPct: args.deviationsPct, testsCount: args.testsCount, specDriftPct: args.specDriftPct, baseline, aegis },
+    });
+  }
+  if (args.json) {
+    process.stdout.write(`${JSON.stringify({ label: args.label, scenario: args.scenario, deviationsPct: args.deviationsPct, testsCount: args.testsCount, specDriftPct: args.specDriftPct, baseline, aegis }, null, 2)}\n`);
+    return;
+  }
+  const output = baseline
+    ? formatRoiComparisonMarkdown({ label: args.label, scenario: args.scenario, baseline, aegis })
+    : `Registrado: ${args.label} (${args.scenario}) — US$ ${aegis.realUsd.toFixed(2)} | ${aegis.wallClockSeconds}s | Cache Hit: ${aegis.cacheHitPct}% | Subagentes: ${aegis.subagents}`;
+  process.stdout.write(`${output}\n`);
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+  runCli();
+}

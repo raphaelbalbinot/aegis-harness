@@ -495,24 +495,12 @@ describe('aegis-hook-guard.mjs — Guardrail Determinístico Nativo (GF-01, GF-0
         toolCall: { name: 'run_command', args: { CommandLine: 'git commit -m "chore: remove obsolete"' } },
       });
       assert.equal(allowDeletedCommit.decision, 'allow', 'GF-06: deleção carimbada com DELETED_BLOB_SHA deve passar');
-
-      const pyGuard = path.join(REPO_ROOT, 'templates', 'scripts-python', 'aegis-hook-guard.py');
-      const pyOut = execFileSync(
-        'python',
-        [pyGuard],
-        {
-          cwd: gitTmp,
-          input: JSON.stringify({ cwd: gitTmp, tool_name: 'Bash', tool_input: { command: 'git commit -m "chore: remove obsolete"' } }),
-          encoding: 'utf8',
-        }
-      );
-      assert.equal(JSON.parse(pyOut).decision, 'allow', 'aegis-hook-guard.py deve aprovar deleção carimbada em paridade 1:1');
     } finally {
       fs.rmSync(gitTmp, { recursive: true, force: true });
     }
   });
 
-  it('Cenário 11: veto físico do 1º Goldfish bloqueia RequestFeedback: true com "❓ Requer decisão humana" (Node + Python) e mantém constituição enxuta', () => {
+  it('Cenário 11: veto físico do 1º Goldfish bloqueia RequestFeedback: true com "❓ Requer decisão humana" e mantém constituição enxuta', () => {
     const planWithAmbiguity = [
       '# Plano com Ambiguidade Aberta',
       '## 🎯 Confidence Gate (≥ 95%)',
@@ -536,24 +524,6 @@ describe('aegis-hook-guard.mjs — Guardrail Determinístico Nativo (GF-01, GF-0
     });
     assert.equal(denyNode.decision, 'deny');
     assert.match(denyNode.reason ?? '', /interview-me/i);
-
-    const pyGuard = path.join(REPO_ROOT, 'templates', 'scripts-python', 'aegis-hook-guard.py');
-    const pyDeny = execFileSync('python', [pyGuard], {
-      cwd: REPO_ROOT,
-      input: JSON.stringify({
-        cwd: REPO_ROOT,
-        toolCall: {
-          name: 'write_file',
-          args: {
-            Path: 'C:/tmp/brain/123/implementation_plan.md',
-            Content: planWithAmbiguity,
-            ArtifactMetadata: { RequestFeedback: true },
-          },
-        },
-      }),
-      encoding: 'utf8',
-    });
-    assert.equal(JSON.parse(pyDeny).decision, 'deny');
 
     const tplText = fs.readFileSync(path.join(REPO_ROOT, 'templates', 'AGENTS.template.md'), 'utf8');
     const skillText = fs.readFileSync(path.join(REPO_ROOT, 'skills', 'sovereign', 'egm-goldfish-review', 'SKILL.md'), 'utf8');
@@ -580,7 +550,7 @@ describe('aegis-hook-guard.mjs — Guardrail Determinístico Nativo (GF-01, GF-0
     }
   });
 
-  it('Cenário 13: Cobertura BDD 1:1 por fatia bloqueia DAG com >= 3 fatias e poucos cenários Gherkin (Node + Python)', () => {
+  it('Cenário 13: Cobertura BDD 1:1 por fatia bloqueia DAG com >= 3 fatias e poucos cenários Gherkin', () => {
     const weakDagPlan = [
       '# Plano 4 Fatias com 2 Cenários',
       '## 🎯 Confidence Gate (≥ 95%)',
@@ -618,17 +588,6 @@ describe('aegis-hook-guard.mjs — Guardrail Determinístico Nativo (GF-01, GF-0
     assert.equal(denyNode.decision, 'deny');
     assert.match(denyNode.reason ?? '', /Cobertura BDD insuficiente/i);
 
-    const pyGuard = path.join(REPO_ROOT, 'templates', 'scripts-python', 'aegis-hook-guard.py');
-    const pyDeny = execFileSync('python', [pyGuard], {
-      cwd: REPO_ROOT,
-      input: JSON.stringify({
-        cwd: REPO_ROOT,
-        toolCall: { name: 'write_file', args: { Path: 'C:/tmp/brain/999/implementation_plan.md', Content: weakDagPlan, ArtifactMetadata: { RequestFeedback: true } } },
-      }),
-      encoding: 'utf8',
-    });
-    assert.equal(JSON.parse(pyDeny).decision, 'deny');
-
     const strongDagPlan = `${weakDagPlan}\nBDD-01, BDD-02, BDD-03, BDD-04`;
     const allowNode = evaluatePreToolUseHook({
       cwd: REPO_ROOT,
@@ -644,8 +603,7 @@ describe('aegis-hook-guard.mjs — Guardrail Determinístico Nativo (GF-01, GF-0
     assert.equal(allowNode.decision, 'allow');
   });
 
-  it('Cenário 14: Plano multi-fatia sem Grafo de Dependências, Mermaid de Ondas ou depends_on é bloqueado (Node + Python)', () => {
-    const pyGuard = path.join(REPO_ROOT, 'templates', 'scripts-python', 'aegis-hook-guard.py');
+  it('Cenário 14: Plano multi-fatia sem Grafo de Dependências, Mermaid de Ondas ou depends_on é bloqueado', () => {
     const checkBoth = (planContent, expectedRegex) => {
       const payload = {
         cwd: REPO_ROOT,
@@ -661,9 +619,6 @@ describe('aegis-hook-guard.mjs — Guardrail Determinístico Nativo (GF-01, GF-0
       const nodeRes = evaluatePreToolUseHook(payload);
       assert.equal(nodeRes.decision, 'deny');
       assert.match(nodeRes.reason ?? '', expectedRegex);
-      const pyRes = JSON.parse(execFileSync('python', [pyGuard], { cwd: REPO_ROOT, input: JSON.stringify(payload), encoding: 'utf8' }));
-      assert.equal(pyRes.decision, 'deny');
-      assert.match(pyRes.reason ?? '', expectedRegex);
     };
 
     const flatSlicesPlan = [

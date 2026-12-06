@@ -32,5 +32,4 @@ jobs:
           if [ -f package-lock.json ]; then npm ci; elif [ -f package.json ]; then npm install; fi
 
       - name: "Executar Esteira Determinística Aegis (audit-verify)"
-        run: |
-          if [ -f scripts/audit-verify.py ]; then python3 scripts/audit-verify.py; else node scripts/audit-verify.mjs; fi
+        run: node scripts/audit-verify.mjs

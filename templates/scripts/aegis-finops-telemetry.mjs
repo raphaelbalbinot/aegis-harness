@@ -138,7 +138,7 @@ function addMetricToBucket(bucket, metric) {
  * @param {number} count
  * @returns {string}
  */
-function formatTokensCompact(count) {
+export function formatTokensCompact(count) {
   if (count >= TOKENS_PER_MILLION) {
     return `${(count / TOKENS_PER_MILLION).toFixed(2)}M`;
   }
@@ -205,7 +205,7 @@ export function loadLatestConversationSteps() {
  * Agrega os passos de `transcript.jsonl` nos acumuladores por Fase, por Modelo e Total.
  * @param {Array<Record<string, any>>} steps
  */
-function aggregateStepsIntoBuckets(steps) {
+export function aggregateStepsIntoBuckets(steps) {
   const phaseMap = new Map(PHASE_NAMES.map((p) => [p, createEmptyBucket(p)]));
   const modelMap = new Map();
   const totalBucket = createEmptyBucket('TOTAL DESTA ISSUE');

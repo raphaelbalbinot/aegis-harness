@@ -1,6 +1,6 @@
 ---
-trigger: always_on
-description: Fluxo universal de Issues, Épicos e sincronização GitHub/GitLab (espelhamento de plano, fechamento automático, Modo Orquestrador 1 self limpo por issue e checkpoint E2E).
+trigger: model_decision
+description: Fluxo universal de Issues, Épicos e sincronização GitHub/GitLab — carregue sempre que trabalhar com issues, #IDs, épicos, fila multi-issue, espelhamento de plano, fechamento automático, Modo Orquestrador (1 self limpo por issue) ou label e2e:checkpoint.
 ---
 
 <!-- aegis:managed — NÃO edite diretamente; grave customizações do projeto e /learn em .agents/rules/project-*.md -->

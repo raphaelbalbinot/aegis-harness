@@ -126,10 +126,9 @@ test('GF-06 / Ad-hoc Review without Issue or Plan supports optional context', ()
     }
 });
 
-test('Mantis F-01 / F-12 / GF-07 — audit-verify.{mjs,py} bloqueia CWE-78, eval inline e gates vazios, e grava verifiedBlobs', async () => {
+test('Mantis F-01 / F-12 / GF-07 — audit-verify.mjs bloqueia CWE-78, eval inline e gates vazios, e grava verifiedBlobs', async () => {
     const { execFileSync, spawnSync } = await import('node:child_process');
     const auditMjs = path.resolve(process.cwd(), 'templates/scripts/audit-verify.mjs');
-    const auditPy = path.resolve(process.cwd(), 'templates/scripts-python/audit-verify.py');
     const tmpRepo = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-audit-verify-'));
     try {
         execFileSync('git', ['init'], { cwd: tmpRepo, stdio: 'ignore' });
@@ -139,13 +138,12 @@ test('Mantis F-01 / F-12 / GF-07 — audit-verify.{mjs,py} bloqueia CWE-78, eval
         // 1. Gates vazios -> exit 1 (F-12)
         fs.writeFileSync(path.join(tmpRepo, 'harness.config.json'), JSON.stringify({ gates: [] }), 'utf8');
         assert.notEqual(spawnSync(process.execPath, [auditMjs], { cwd: tmpRepo }).status, 0);
-        assert.notEqual(spawnSync('python', [auditPy, '--root', tmpRepo], { cwd: tmpRepo }).status, 0);
 
         // 2. Metacaractere de shell e eval inline -> exit 1 (F-01)
         fs.writeFileSync(path.join(tmpRepo, 'harness.config.json'), JSON.stringify({ gates: [{ name: 'inj', command: 'node ok.mjs; whoami' }] }), 'utf8');
         assert.notEqual(spawnSync(process.execPath, [auditMjs], { cwd: tmpRepo }).status, 0);
         fs.writeFileSync(path.join(tmpRepo, 'harness.config.json'), JSON.stringify({ gates: [{ name: 'eval', command: 'node -e process.exit(0)' }] }), 'utf8');
-        assert.notEqual(spawnSync('python', [auditPy, '--root', tmpRepo], { cwd: tmpRepo }).status, 0);
+        assert.notEqual(spawnSync(process.execPath, [auditMjs], { cwd: tmpRepo }).status, 0);
 
         // 3. Comando seguro -> exit 0 + grava auditVerifyPassedAt e verifiedBlobs
         fs.writeFileSync(path.join(tmpRepo, 'harness.config.json'), JSON.stringify({ gates: [{ name: 'ok', command: ['node', 'ok.mjs'] }] }), 'utf8');
@@ -158,7 +156,7 @@ test('Mantis F-01 / F-12 / GF-07 — audit-verify.{mjs,py} bloqueia CWE-78, eval
     }
 });
 
-test('Mantis F-21 / F-22 / F-23 / F-34 / GF-08 — MCP declarativo sem eval, Lockfile Workspaces, Porcelain XY, PHP e review.py', async () => {
+test('Mantis F-21 / F-22 / F-23 / F-34 / GF-01 / GF-08 — MCP declarativo sem eval, Lockfile Poliglota, Porcelain XY e PHP', async () => {
     const { execFileSync } = await import('node:child_process');
     const { parseDeclarativeScenarioText } = await import('../../templates/scripts/run-mcp-e2e-scenario.mjs');
     const { checkLockfileSync } = await import('../../templates/scripts/check-lockfile-sync.mjs');
@@ -179,6 +177,26 @@ test('Mantis F-21 / F-22 / F-23 / F-34 / GF-08 — MCP declarativo sem eval, Loc
         fs.unlinkSync(path.join(lockTmp, 'pnpm-lock.yaml'));
         fs.writeFileSync(path.join(lockTmp, 'package-lock.json'), JSON.stringify({ packages: { '': { dependencies: { zod: '^3.0.0' } } } }), 'utf8');
         assert.equal(checkLockfileSync(lockTmp).ok, false, 'Deve reprovar quando packages["node_modules/zod"] está ausente');
+
+        // GF-01: lockfile poliglota (Python uv.lock e PHP composer.lock)
+        const pyLockTmp = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-pylock-'));
+        try {
+            fs.writeFileSync(path.join(pyLockTmp, 'pyproject.toml'), '[project]\nname = "api"\n', 'utf8');
+            assert.equal(checkLockfileSync(pyLockTmp).ok, false, 'GF-01: pyproject.toml sem uv.lock/poetry.lock deve reprovar');
+            fs.writeFileSync(path.join(pyLockTmp, 'uv.lock'), 'version = 1\n', 'utf8');
+            assert.equal(checkLockfileSync(pyLockTmp).ok, true, 'GF-01: pyproject.toml + uv.lock sincronizado deve aprovar');
+        } finally {
+            fs.rmSync(pyLockTmp, { recursive: true, force: true });
+        }
+        const phpLockTmp = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-phplock-'));
+        try {
+            fs.writeFileSync(path.join(phpLockTmp, 'composer.json'), '{"name":"app/php"}\n', 'utf8');
+            assert.equal(checkLockfileSync(phpLockTmp).ok, false, 'GF-01: composer.json sem composer.lock deve reprovar');
+            fs.writeFileSync(path.join(phpLockTmp, 'composer.lock'), '{}\n', 'utf8');
+            assert.equal(checkLockfileSync(phpLockTmp).ok, true, 'GF-01: composer.json + composer.lock deve aprovar');
+        } finally {
+            fs.rmSync(phpLockTmp, { recursive: true, force: true });
+        }
     } finally {
         fs.rmSync(lockTmp, { recursive: true, force: true });
     }
@@ -202,16 +220,12 @@ test('Mantis F-21 / F-22 / F-23 / F-34 / GF-08 — MCP declarativo sem eval, Loc
 
         const scanRes = await scanCodeQuality(phpRepo, { explicitFiles: changed });
         assert.ok(scanRes.findings.some((f) => f.ruleId === 'R13'), 'GF-08: deve detectar silent catch em PHP');
-
-        const reviewPy = path.resolve(process.cwd(), 'templates/scripts-python/review.py');
-        execFileSync('python', [reviewPy, '--context', 'Teste PHP', '--root', phpRepo], { cwd: phpRepo, stdio: 'ignore' });
-        assert.ok(fs.existsSync(path.join(phpRepo, 'scratch', 'review_prompt.md')));
     } finally {
         fs.rmSync(phpRepo, { recursive: true, force: true });
     }
 });
 
-test('Anti-Teatro 2º Goldfish (--verify-goldfish), ORPHAN_PRODUCTION_EXPORT e UI Smoke (Node + Python)', async () => {
+test('Anti-Teatro 2º Goldfish (--verify-goldfish), ORPHAN_PRODUCTION_EXPORT e UI Smoke', async () => {
     const { execFileSync } = await import('node:child_process');
     const { detectTestOnlyExports, detectUiFilesTouched, verifyGoldfishVerdict, generateReviewDossier } = await import('../../templates/scripts/review.mjs');
     const { recordGateStamp } = await import('../../templates/scripts/aegis-hook-guard.mjs');
@@ -286,15 +300,6 @@ test('Anti-Teatro 2º Goldfish (--verify-goldfish), ORPHAN_PRODUCTION_EXPORT e U
             toolCall: { name: 'run_command', args: { CommandLine: 'git commit -m "sneaky tamper"' } },
         });
         assert.equal(tamperRes.decision, 'deny', 'verifiedBlobs deve permanecer intacto apos goldfishApprovedAt e barrar adulteracao');
-
-        // Paridade Python CLI: review.py --verify-goldfish com transcript real Antigravity
-        const reviewPy = path.resolve(process.cwd(), 'templates/scripts-python/review.py');
-        const pyOut = execFileSync(
-            'python',
-            [reviewPy, '--verify-goldfish', goodSubId, '--brain-dir', brainTmp, '--root', tmpRepo],
-            { cwd: tmpRepo, encoding: 'utf8' }
-        );
-        assert.equal(JSON.parse(pyOut).ok, true, 'review.py --verify-goldfish deve validar send_message real em paridade 1:1');
     } finally {
         fs.rmSync(tmpRepo, { recursive: true, force: true });
         fs.rmSync(brainTmp, { recursive: true, force: true });

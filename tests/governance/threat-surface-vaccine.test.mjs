@@ -1,6 +1,5 @@
 // @ts-check
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -12,7 +11,6 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const TM_TEMPLATE = path.join(REPO_ROOT, 'templates', 'workspace', 'kb', 'THREAT_MODEL.template.md');
-const PY_AUDIT_VERIFY = path.join(REPO_ROOT, 'templates', 'scripts-python', 'audit-verify.py');
 
 function createTempProject(extraFiles = {}) {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-vaccine-'));
@@ -77,7 +75,7 @@ describe('Auto-Imunização Mantis: Alarme de Porta Nova & Vacina Permanente (Fa
     }
   });
 
-  it('Cenário 4: aprova após criar regra AST real + --sync-threat (paridade Node e Python)', () => {
+  it('Cenário 4: aprova após criar regra AST real + --sync-threat', () => {
     const sandboxDir = createTempProject({
       'src/api/orders/route.ts': 'export async function GET() { return null; }\n',
       'rules/tm-pay-01.yml': 'id: tm-pay-01\nlanguage: TypeScript\nrule:\n  pattern: unsafeCall($$$A)\n',
@@ -92,9 +90,6 @@ describe('Auto-Imunização Mantis: Alarme de Porta Nova & Vacina Permanente (Fa
 
       const checkRes = verifyThreatSurfaceAndVaccines(sandboxDir);
       assert.equal(checkRes.ok, true);
-
-      const pyOut = execFileSync('python', [PY_AUDIT_VERIFY, '--root', sandboxDir, '--check-threat'], { encoding: 'utf8' });
-      assert.match(pyOut, /threat_surface_ok/);
     } finally {
       fs.rmSync(sandboxDir, { recursive: true, force: true });
     }

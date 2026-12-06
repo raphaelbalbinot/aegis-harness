@@ -202,11 +202,11 @@ Todas as skills upstream são fixadas por commit SHA-40 em `sources.manifest.jso
 
 ## 🎞️ Apresentação Interativa
 
-Quer apresentar o Aegis Harness para o seu time ou liderança? O repositório inclui uma **apresentação web widescreen de 13 slides** (em Português e Inglês) construída com **Hallmark (tema Kiln escuro/claro)** com diagramas SVG em zoom progressivo sobre as 6 etapas do ciclo, a arquitetura em 7 blocos e um slide de Hands-On pronto para testar:
+Quer apresentar o Aegis Harness para o seu time ou liderança? O repositório inclui uma **apresentação web widescreen de 15 slides** (em Português e Inglês) construída com **Hallmark (tema Kiln escuro/claro)** com diagramas SVG em zoom progressivo sobre as 6 etapas do ciclo, a arquitetura em 7 blocos, benchmarks FinOps/ROI e um slide de Hands-On pronto para testar:
 
 - **Apresentação ao vivo (Português):** [https://raphaelbalbinot.github.io/aegis-harness/presentation/](https://raphaelbalbinot.github.io/aegis-harness/presentation/)
 - **Apresentação ao vivo (English):** [https://raphaelbalbinot.github.io/aegis-harness/presentation/en.html](https://raphaelbalbinot.github.io/aegis-harness/presentation/en.html)
-- **Especificação do roteiro:** [`docs/PLANO_APRESENTACAO_AEGIS.md`](docs/PLANO_APRESENTACAO_AEGIS.md).
+- **Benchmarks FinOps e ROI:** [`docs/FINOPS_HISTORY.md`](docs/FINOPS_HISTORY.md).
 - **Trilha de aprofundamento:** [walkinglabs/learn-harness-engineering](https://github.com/walkinglabs/learn-harness-engineering) para os fundamentos teóricos de *Harness Engineering*.
 
 ---

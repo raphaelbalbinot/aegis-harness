@@ -85,12 +85,45 @@ function collectWorkspaceErrors(rootDir, workspaces, lockPackages) {
   return errors;
 }
 
+function collectComposerLockfileErrors(rootDir) {
+  const composerJson = path.join(rootDir, 'composer.json');
+  const composerLock = path.join(rootDir, 'composer.lock');
+  if (!fs.existsSync(composerJson)) return [];
+  if (!fs.existsSync(composerLock)) {
+    return ['[LOCKFILE] composer.json existe mas composer.lock não foi encontrado.'];
+  }
+  if (fs.statSync(composerJson).mtimeMs > fs.statSync(composerLock).mtimeMs) {
+    return ['[LOCKFILE] composer.lock desatualizado em relação a composer.json.'];
+  }
+  return [];
+}
+
+function collectPolyglotLockfileErrors(rootDir) {
+  /** @type {string[]} */
+  const errors = [];
+  const pyproject = path.join(rootDir, 'pyproject.toml');
+  const uvLock = path.join(rootDir, 'uv.lock');
+  const poetryLock = path.join(rootDir, 'poetry.lock');
+  const requirementsTxt = path.join(rootDir, 'requirements.txt');
+  if (fs.existsSync(pyproject)) {
+    if (!fs.existsSync(uvLock) && !fs.existsSync(poetryLock) && !fs.existsSync(requirementsTxt)) {
+      errors.push('[LOCKFILE] pyproject.toml existe mas nenhum lockfile Python (uv.lock/poetry.lock/requirements.txt) foi encontrado.');
+    } else if (fs.existsSync(uvLock) && fs.statSync(pyproject).mtimeMs > fs.statSync(uvLock).mtimeMs) {
+      errors.push('[LOCKFILE] uv.lock desatualizado em relação a pyproject.toml.');
+    }
+  }
+  return [...errors, ...collectComposerLockfileErrors(rootDir)];
+}
+
 /**
- * Verifica a sincronização entre `package.json` (incluindo workspaces `packages/*`) e `package-lock.json`.
+ * Verifica a sincronização entre `package.json` (incluindo workspaces `packages/*`), `pyproject.toml`/`uv.lock` e `composer.json`/`composer.lock`.
  * Exemplo: const ok = checkLockfileSync(process.cwd());
  * @param {string} [rootDir]
  */
 export function checkLockfileSync(rootDir = process.cwd()) {
+  const polyglotErrors = collectPolyglotLockfileErrors(rootDir);
+  if (polyglotErrors.length > 0) return { ok: false, errors: polyglotErrors };
+
   const rootPkgPath = path.join(rootDir, 'package.json');
   if (!fs.existsSync(rootPkgPath)) return { ok: true, skipped: true, reason: 'no_package_json' };
 

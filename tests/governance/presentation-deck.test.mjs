@@ -11,8 +11,8 @@ const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const PRESENTATION_DIR = path.join(REPO_ROOT, 'docs', 'presentation');
 const DECK_FILES = ['index.html', 'en.html'];
 
-describe('Apresentação Interativa Aegis (13 Slides Bilíngue Hallmark Kiln)', () => {
-  it('Cenário 1: integridade estrutural de 13 tabs, 13 slides, 13 SVGs acessíveis e 6 macro-rails em PT-BR e EN', () => {
+describe('Apresentação Interativa Aegis (15 Slides Bilíngue Hallmark Kiln)', () => {
+  it('Cenário 1: integridade estrutural de 15 tabs, 15 slides, 15 SVGs acessíveis e 6 macro-rails em PT-BR e EN', () => {
     for (const fileName of DECK_FILES) {
       const html = fs.readFileSync(path.join(PRESENTATION_DIR, fileName), 'utf8');
       const tabs = html.match(/role="tab"/g) ?? [];
@@ -20,9 +20,9 @@ describe('Apresentação Interativa Aegis (13 Slides Bilíngue Hallmark Kiln)', 
       const svgs = html.match(/<svg\b[^>]*role="img"[^>]*aria-label="[^"]+"/g) ?? [];
       const macroRails = html.match(/class="macro-rail"/g) ?? [];
 
-      assert.equal(tabs.length, 13, `${fileName} deve conter exatamente 13 botões role="tab"`);
-      assert.equal(panels.length, 13, `${fileName} deve conter exatamente 13 seções role="tabpanel"`);
-      assert.equal(svgs.length, 13, `${fileName}: todos os 13 slides devem possuir <svg role="img" aria-label="...">`);
+      assert.equal(tabs.length, 15, `${fileName} deve conter exatamente 15 botões role="tab"`);
+      assert.equal(panels.length, 15, `${fileName} deve conter exatamente 15 seções role="tabpanel"`);
+      assert.equal(svgs.length, 15, `${fileName}: todos os 15 slides devem possuir <svg role="img" aria-label="...">`);
       assert.equal(macroRails.length, 6, `${fileName}: as 6 telas de etapa (04–09) devem exibir a trilha macro no topo`);
     }
   });
@@ -32,7 +32,7 @@ describe('Apresentação Interativa Aegis (13 Slides Bilíngue Hallmark Kiln)', 
       const html = fs.readFileSync(path.join(PRESENTATION_DIR, fileName), 'utf8');
       const svgBlocks = html.match(/<svg[\s\S]*?<\/svg>/g) ?? [];
 
-      assert.equal(svgBlocks.length, 13, `${fileName} deve conter 13 blocos SVG`);
+      assert.equal(svgBlocks.length, 15, `${fileName} deve conter 15 blocos SVG`);
       for (const block of svgBlocks) {
         assert.match(block, /viewBox="/, `${fileName}: cada SVG deve declarar viewBox responsivo (GF-04)`);
         assert.doesNotMatch(block, /#[0-9a-fA-F]{3,8}\b/, `${fileName}: SVGs não podem conter cores hex literais (GF-02)`);
@@ -49,5 +49,21 @@ describe('Apresentação Interativa Aegis (13 Slides Bilíngue Hallmark Kiln)', 
     assert.match(css, /\[data-mode="bisque"\]/);
     assert.ok(fs.existsSync(path.join(PRESENTATION_DIR, 'tokens.css')));
     assert.ok(fs.existsSync(path.join(PRESENTATION_DIR, 'base.css')));
+  });
+
+  it('Cenário 4: apresentação bilíngue reflete motor unificado Node.js sem referências obsoletas ao espelho Python (BDD-06, GF-06)', () => {
+    const forbidden = [
+      /init-harness\.py/i,
+      /audit-verify\.\{mjs,py\}/i,
+      /aegis-hook-guard\.\{mjs,py\}/i,
+      /Motor Dual/i,
+      /Dual-Runtime/i,
+    ];
+    for (const fileName of DECK_FILES) {
+      const html = fs.readFileSync(path.join(PRESENTATION_DIR, fileName), 'utf8');
+      for (const rx of forbidden) {
+        assert.doesNotMatch(html, rx, `${fileName} não deve conter referência obsoleta ${rx}`);
+      }
+    }
   });
 });
