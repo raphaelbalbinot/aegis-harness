@@ -5,13 +5,12 @@ import path from 'node:path';
 import os from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { detectProjectStack } from '../../bin/init-harness.mjs';
+import { copyTemplateScripts, detectProjectStack } from '../../bin/init-harness.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const INIT_SCRIPT_MJS = path.join(REPO_ROOT, 'bin', 'init-harness.mjs');
-const INIT_SCRIPT_PY = path.join(REPO_ROOT, 'bin', 'init-harness.py');
 
 describe('Aegis Harness v2.0 — Multi-Agent & Multi-OS Bootstrapper (Fatia 4)', () => {
   let sharedDir;
@@ -49,8 +48,10 @@ describe('Aegis Harness v2.0 — Multi-Agent & Multi-OS Bootstrapper (Fatia 4)',
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
-  it('Deve suportar execução via init-harness.py de forma equivalente e preservar .github sem --force (F-30)', () => {
-    assert.ok(fs.existsSync(INIT_SCRIPT_PY), 'bin/init-harness.py deve existir');
+  it('Deve instalar motor Node.js + apenas os 2 analisadores AST Python em projeto Python e preservar .github sem --force (BDD-01, BDD-02, F-30)', () => {
+    const sharedScripts = fs.readdirSync(path.join(sharedDir, 'scripts'));
+    assert.equal(sharedScripts.some((f) => f.endsWith('.py')), false, 'BDD-01: projeto JS/TS não deve receber nenhum .py em scripts/');
+
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-test-py-'));
     try {
       fs.writeFileSync(path.join(tmpDir, 'requirements.txt'), 'pytest\n', 'utf8');
@@ -58,28 +59,44 @@ describe('Aegis Harness v2.0 — Multi-Agent & Multi-OS Bootstrapper (Fatia 4)',
       fs.mkdirSync(path.dirname(customWorkflow), { recursive: true });
       fs.writeFileSync(customWorkflow, '# custom-preserved-workflow\n', 'utf8');
 
-      execFileSync('python', [INIT_SCRIPT_PY, '--target', tmpDir, '--offline', '--skip-global-duplicates'], { stdio: 'ignore' });
+      execFileSync(process.execPath, [INIT_SCRIPT_MJS, '--target', tmpDir, '--offline', '--skip-global-duplicates'], { stdio: 'ignore' });
       const cfg = JSON.parse(fs.readFileSync(path.join(tmpDir, 'harness.config.json'), 'utf8'));
-      assert.equal(cfg.language, 'python', 'Linguagem Python detectada pelo script python');
-      assert.ok(fs.existsSync(path.join(tmpDir, 'scripts', 'aegis-hook-guard.py')), 'Deve copiar scripts Python para scripts/');
+      assert.equal(cfg.language, 'python', 'Linguagem Python detectada');
+      assert.equal(cfg.gates.some((g) => /audit-verify/i.test(g.command)), false, 'BDD-01/GF-01: nenhum gate pode invocar audit-verify.mjs');
+      assert.ok(cfg.gates.some((g) => g.command === 'node scripts/check-lockfile-sync.mjs'), 'BDD-01: gate lockfile Node');
+      assert.ok(cfg.gates.some((g) => g.command.includes('scan-clean-code.mjs')), 'BDD-01: gate Clean Code Node');
+      assert.ok(cfg.gates.some((g) => g.command === 'python scripts/check-architecture-boundaries.py'), 'BDD-01: gate AST boundaries Python');
+      assert.ok(cfg.gates.some((g) => g.command === 'python scripts/check-dead-code.py'), 'BDD-01: gate AST dead-code Python');
+      const pyScripts = fs.readdirSync(path.join(tmpDir, 'scripts')).filter((f) => f.endsWith('.py')).sort();
+      assert.deepEqual(pyScripts, ['check-architecture-boundaries.py', 'check-dead-code.py'], 'BDD-02: projeto Python recebe apenas os 2 analisadores AST');
+      assert.ok(fs.existsSync(path.join(tmpDir, 'scripts', 'aegis-hook-guard.mjs')), 'Motor Node.js instalado em projeto Python');
+      assert.equal(fs.existsSync(path.join(tmpDir, 'scripts', 'aegis-hook-guard.py')), false, 'Espelho Python do motor não existe mais');
       assert.match(fs.readFileSync(customWorkflow, 'utf8'), /custom-preserved-workflow/, 'F-30: não pode sobrescrever .github sem --force');
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
   
-  it('Deve consolidar Mantis e Hubs (13 Hubs + limpeza RETIRED_SKILLS)', () => {
+  it('Deve consolidar Mantis e Hubs (14 Hubs + database-hub + skill-studio + limpeza RETIRED_SKILLS)', () => {
     const skillsDir = path.join(sharedDir, '.agents', 'skills');
     assert.ok(fs.existsSync(path.join(skillsDir, 'mantis-meta-agent')), 'Mantis Hub existe');
     assert.ok(fs.existsSync(path.join(skillsDir, 'mantis-meta-agent', 'references', 'mantis-plan.md')), 'Sub-skill movida para references');
     assert.ok(fs.existsSync(path.join(skillsDir, 'using-agent-skills', 'references', 'accessibility-engineering.md')), 'Hub using-agent-skills consolidado');
-    assert.ok(fs.existsSync(path.join(skillsDir, 'skill-inspector', 'SKILL.md')), 'Hub soberano skill-inspector instalado');
+    assert.ok(fs.existsSync(path.join(skillsDir, 'skill-studio', 'SKILL.md')), 'Hub soberano skill-studio instalado');
+    assert.ok(fs.existsSync(path.join(skillsDir, 'skill-studio', 'references', 'skill-creator.md')), 'skill-creator consolidado em skill-studio/references');
+    assert.ok(fs.existsSync(path.join(skillsDir, 'database-hub', 'SKILL.md')), 'Hub soberano database-hub instalado');
+    assert.ok(fs.existsSync(path.join(skillsDir, 'database-hub', 'references', 'postgres.md')), 'Postgres (timescale/pg-aiguide) consolidado em database-hub');
+    assert.ok(fs.existsSync(path.join(skillsDir, 'database-hub', 'references', 'mariadb-query-optimization.md')), 'MariaDB consolidado em database-hub');
+    assert.ok(fs.existsSync(path.join(skillsDir, 'database-hub', 'references', 'mysql.md')), 'MySQL (PlanetScale) consolidado em database-hub');
+    assert.ok(fs.existsSync(path.join(skillsDir, 'database-hub', 'references', 'prisma-cli.md')), 'Prisma consolidado em database-hub');
+    assert.ok(fs.existsSync(path.join(skillsDir, 'database-hub', 'references', 'firebase-firestore.md')), 'Firebase consolidado em database-hub');
     assert.ok(fs.existsSync(path.join(skillsDir, 'safe-anything', 'SKILL.md')), 'Hub safe-anything instalado (fallback offline)');
     assert.ok(fs.existsSync(path.join(skillsDir, 'deep-research', 'SKILL.md')), 'Hub deep-research instalado (fallback offline)');
     assert.equal(fs.existsSync(path.join(skillsDir, 'mcp-ecosystem-guide')), false, 'Skill aposentada removida');
+    assert.equal(fs.existsSync(path.join(skillsDir, 'skill-inspector')), false, 'Hub antigo skill-inspector aposentado e substituido por skill-studio');
   });
 
-  it('Deve atualizar scripts com --upgrade preservando docs/PRD.md, THREAT_MODEL.md e harness.config.json (Node + Python)', () => {
+  it('Deve atualizar scripts com --upgrade preservando docs/PRD.md, THREAT_MODEL.md e migrando hooks/gates legados Python para Node (BDD-04)', () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-upgrade-test-'));
     try {
       fs.writeFileSync(path.join(tmpDir, 'package.json'), JSON.stringify({ name: 'upgrade-app' }), 'utf8');
@@ -87,30 +104,40 @@ describe('Aegis Harness v2.0 — Multi-Agent & Multi-OS Bootstrapper (Fatia 4)',
       const prdPath = path.join(tmpDir, 'docs', 'PRD.md');
       const tmPath = path.join(tmpDir, 'workspace', 'kb', 'THREAT_MODEL.md');
       const cfgPath = path.join(tmpDir, 'harness.config.json');
+      const hooksPath = path.join(tmpDir, '.agents', 'hooks.json');
+      const preCommitPath = path.join(tmpDir, '.git', 'hooks', 'pre-commit');
       const scriptPath = path.join(tmpDir, 'scripts', 'audit-verify.mjs');
+      const legacyInspectorDir = path.join(tmpDir, '.agents', 'skills', 'skill-inspector');
+      fs.mkdirSync(legacyInspectorDir, { recursive: true });
+      fs.writeFileSync(path.join(legacyInspectorDir, 'SKILL.md'), '# legacy\n', 'utf8');
+      fs.mkdirSync(path.dirname(preCommitPath), { recursive: true });
+      fs.writeFileSync(preCommitPath, '#!/usr/bin/env sh\nexec python scripts/aegis-hook-guard.py --pre-commit\n', 'utf8');
       fs.writeFileSync(prdPath, '# CUSTOM PRD\n', 'utf8');
       fs.writeFileSync(tmPath, '<!-- custom-tm -->\n', 'utf8');
-      fs.writeFileSync(cfgPath, '{"custom":true}\n', 'utf8');
+      fs.writeFileSync(cfgPath, JSON.stringify({ custom: true, gates: [{ name: 'Lockfile', command: 'python scripts/check-lockfile-sync.py' }] }), 'utf8');
+      fs.writeFileSync(hooksPath, JSON.stringify({ hooks: { PreToolUse: [{ command: 'python scripts/aegis-hook-guard.py' }] } }), 'utf8');
       fs.writeFileSync(scriptPath, '// outdated script\n', 'utf8');
 
-      execFileSync(process.execPath, [INIT_SCRIPT_MJS, '--target', tmpDir, '--upgrade', '--offline'], { stdio: 'pipe' });
+      const out = execFileSync(process.execPath, [INIT_SCRIPT_MJS, '--target', tmpDir, '--upgrade', '--runtime', 'python', '--offline'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
       assert.equal(fs.readFileSync(prdPath, 'utf8'), '# CUSTOM PRD\n');
       assert.equal(fs.readFileSync(tmPath, 'utf8'), '<!-- custom-tm -->\n');
+      assert.equal(fs.existsSync(legacyInspectorDir), false, 'Deve remover skill-inspector legado no --upgrade via RETIRED_SKILLS');
+      assert.ok(fs.existsSync(path.join(tmpDir, '.agents', 'skills', 'skill-studio', 'references', 'skill-creator.md')), 'Deve instalar skill-studio com skill-creator no --upgrade');
       const upgradedCfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
       assert.equal(upgradedCfg.custom, true, 'Deve preservar chaves customizadas do harness.config.json');
-      assert.ok(Array.isArray(upgradedCfg.gates) && upgradedCfg.gates.length > 0, 'Deve preencher gates ausentes no --upgrade v1->v2');
+      assert.ok(upgradedCfg.gates.some((g) => g.command === 'node scripts/check-lockfile-sync.mjs'), 'Deve migrar gate legado .py para .mjs no --upgrade');
+      assert.match(fs.readFileSync(hooksPath, 'utf8'), /aegis-hook-guard\.mjs/, 'GF-03: deve migrar .agents/hooks.json para .mjs no --upgrade');
+      const migratedPreCommit = fs.readFileSync(preCommitPath, 'utf8');
+      assert.match(migratedPreCommit, /aegis-hook-guard\.mjs --pre-commit/, 'BDD-04: deve migrar .git/hooks/pre-commit para Node.js');
+      assert.doesNotMatch(migratedPreCommit, /aegis-hook-guard\.py/, 'BDD-04: .git/hooks/pre-commit não deve conter referência Python');
       assert.match(fs.readFileSync(scriptPath, 'utf8'), /verifyThreatSurfaceAndVaccines/);
-
-      fs.writeFileSync(scriptPath, '// outdated again\n', 'utf8');
-      execFileSync('python', [INIT_SCRIPT_PY, '--target', tmpDir, '--upgrade', '--offline'], { stdio: 'pipe' });
-      assert.equal(fs.readFileSync(prdPath, 'utf8'), '# CUSTOM PRD\n');
-      assert.match(fs.readFileSync(scriptPath, 'utf8'), /verifyThreatSurfaceAndVaccines/);
+      assert.match(out, /--runtime python.*depreciado/i, 'BDD-04: --runtime python deve emitir aviso de depreciação');
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
 
-  it('Deve detectar automaticamente monorepo backend Python + frontend Node/TS em Node e Python', () => {
+  it('Deve detectar automaticamente monorepo backend Python + frontend Node/TS e copiar os 2 analisadores AST Python (BDD-03)', () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-monorepo-test-'));
     try {
       fs.mkdirSync(path.join(tmpDir, 'backend'), { recursive: true });
@@ -121,27 +148,21 @@ describe('Aegis Harness v2.0 — Multi-Agent & Multi-OS Bootstrapper (Fatia 4)',
 
       const nodeStack = detectProjectStack(tmpDir);
       assert.equal(nodeStack.language, 'polyglot');
+      assert.equal(nodeStack.hasPython, true, 'Monorepo poliglota com Python deve marcar hasPython: true');
       assert.match(nodeStack.stackSummary, /PYTHON \(backend\)/);
       assert.match(nodeStack.stackSummary, /React \(frontend\)/);
       assert.ok(nodeStack.gates.some((g) => g.command === 'pytest backend'));
       assert.ok(nodeStack.gates.some((g) => g.command === 'npm --prefix frontend test'));
 
-      const pyOut = execFileSync(
-        'python',
-        ['-c', 'import json, sys; from pathlib import Path; sys.path.insert(0, "bin"); import importlib; m = importlib.import_module("init-harness"); print(json.dumps(m.detect_project_stack(Path(sys.argv[1]))))', tmpDir],
-        { cwd: REPO_ROOT, encoding: 'utf8' }
-      );
-      const pyStack = JSON.parse(pyOut);
-      assert.equal(pyStack.language, 'polyglot');
-      assert.match(pyStack.stackSummary, /PYTHON \(backend\)/);
-      assert.ok(pyStack.gates.some((g) => g.command === 'pytest backend'));
-      assert.ok(pyStack.gates.some((g) => g.command === 'npm --prefix frontend test'));
+      copyTemplateScripts(tmpDir, { force: true, hasPython: nodeStack.hasPython });
+      const pyScripts = fs.readdirSync(path.join(tmpDir, 'scripts')).filter((f) => f.endsWith('.py')).sort();
+      assert.deepEqual(pyScripts, ['check-architecture-boundaries.py', 'check-dead-code.py'], 'BDD-03: monorepo com Python recebe os 2 analisadores AST');
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
 
-  it('Deve detectar Flutter, Dart puro (sem falso positivo em comentário), Kotlin vs Java, Swift e C#/.NET em Node e Python + Auto-Sync aditivo', async () => {
+  it('Deve detectar Flutter, Dart puro (sem falso positivo em comentário), Kotlin vs Java, Swift e C#/.NET + Auto-Sync aditivo', async () => {
     const { syncDetectedStacksToConfig } = await import('../../templates/scripts/audit-verify.mjs');
     const cases = [
       { file: 'pubspec.yaml', content: 'name: app\ndependencies:\n  flutter:\n    sdk: flutter\n', lang: 'dart', cmd: 'flutter test' },
@@ -157,15 +178,8 @@ describe('Aegis Harness v2.0 — Multi-Agent & Multi-OS Bootstrapper (Fatia 4)',
         fs.writeFileSync(path.join(stackDir, c.file), c.content, 'utf8');
         const nodeStack = detectProjectStack(stackDir);
         assert.equal(nodeStack.language, c.lang, `Node detect ${c.file}`);
+        assert.equal(nodeStack.hasPython, false, `Stack ${c.lang} não deve ativar hasPython`);
         assert.ok(nodeStack.gates.some((g) => g.command === c.cmd), `Node gate ${c.cmd}`);
-        const pyOut = execFileSync(
-          'python',
-          ['-c', 'import json, sys; from pathlib import Path; sys.path.insert(0, "bin"); import importlib; m = importlib.import_module("init-harness"); print(json.dumps(m.detect_project_stack(Path(sys.argv[1]))))', stackDir],
-          { cwd: REPO_ROOT, encoding: 'utf8' }
-        );
-        const pyStack = JSON.parse(pyOut);
-        assert.equal(pyStack.language, c.lang, `Python detect ${c.file}`);
-        assert.ok(pyStack.gates.some((g) => g.command === c.cmd), `Python gate ${c.cmd}`);
       } finally {
         fs.rmSync(stackDir, { recursive: true, force: true });
       }

@@ -141,14 +141,83 @@
       "pinnedCommit": "6a5e364114af46a31afd64f833a41e3d83271da6"
     },
     {
+      "id": "anthropics-skills",
+      "repo": "https://github.com/anthropics/skills.git",
+      "branch": "main",
+      "remoteSubdir": "skills",
+      "fallbackDir": "skills/fallback-cache/anthropics-skills",
+      "skills": ["skill-creator"],
+      "pinnedCommit": "c82f95bc9d46711013adb11f692bcd915f559ce0"
+    },
+    {
+      "id": "timescale-pg-aiguide",
+      "repo": "https://github.com/timescale/pg-aiguide.git",
+      "branch": "main",
+      "remoteSubdir": "skills",
+      "fallbackDir": "skills/fallback-cache/timescale-pg-aiguide",
+      "skills": [
+        "design-postgres-tables",
+        "postgres",
+        "postgres-database-migration",
+        "schema-exploration"
+      ],
+      "pinnedCommit": "1aef6e452b97fae580d57677a807fd0d601ddc7b"
+    },
+    {
+      "id": "mariadb-skills",
+      "repo": "https://github.com/mariadb/skills.git",
+      "branch": "main",
+      "remoteSubdir": "",
+      "fallbackDir": "skills/fallback-cache/mariadb-skills",
+      "skills": [
+        "mariadb-features",
+        "mariadb-query-optimization"
+      ],
+      "pinnedCommit": "5895ef8da1908d5b438d8ccb48653bcecedc090a"
+    },
+    {
+      "id": "planetscale-database-skills",
+      "repo": "https://github.com/planetscale/database-skills.git",
+      "branch": "main",
+      "remoteSubdir": "skills",
+      "fallbackDir": "skills/fallback-cache/planetscale-database-skills",
+      "skills": ["mysql"],
+      "pinnedCommit": "f6ed002d03084cb39c01d1d58904d47a36f5322a"
+    },
+    {
+      "id": "prisma-skills",
+      "repo": "https://github.com/prisma/skills.git",
+      "branch": "main",
+      "remoteSubdir": "",
+      "fallbackDir": "skills/fallback-cache/prisma-skills",
+      "skills": [
+        "prisma-cli",
+        "prisma-client-api"
+      ],
+      "pinnedCommit": "8bc720f16102b3acce16e789c027f19b26492e87"
+    },
+    {
+      "id": "firebase-agent-skills",
+      "repo": "https://github.com/firebase/agent-skills.git",
+      "branch": "main",
+      "remoteSubdir": "skills",
+      "fallbackDir": "skills/fallback-cache/firebase-agent-skills",
+      "skills": [
+        "firebase-basics",
+        "firebase-firestore"
+      ],
+      "pinnedCommit": "2651897b88c2dd3313f4f1b348d46f42ec0b420f"
+    },
+    {
       "id": "aegis-sovereign",
       "repo": null,
       "fallbackDir": "skills/sovereign",
       "skills": [
         "clean-code-audit",
         "dag-slice-orchestrator",
+        "database-hub",
         "egm-goldfish-review",
-        "skill-inspector"
+        "skill-studio"
       ]
     }
   ]

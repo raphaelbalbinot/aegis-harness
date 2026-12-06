@@ -1017,21 +1017,60 @@ function buildTargetBlastReport(foundNorm, fileMap) {
  * @param {Map<string, any>} [existingFileMap]
  * @returns {Record<string, any>}
  */
+/**
+ * Resolve um arquivo explícito do repositório (ex.: .json, .py, .html, .txt ou arquivo rastreado removido no diff)
+ * que não integra o grafo de imports JS/TS/MD/PHP.
+ * @param {string} rawTargetPath
+ */
+function resolveExplicitRepoFile(rawTargetPath) {
+  const cleanNorm = String(rawTargetPath ?? '').replace(/\\/g, '/').replace(/^\.\//, '');
+  if (!cleanNorm || cleanNorm.startsWith('/') || cleanNorm.split('/').includes('..')) return null;
+  const absPath = path.resolve(ROOT, cleanNorm);
+  if (!absPath.startsWith(ROOT)) return null;
+  if (fs.existsSync(absPath) && fs.statSync(absPath).isFile()) return cleanNorm;
+  try {
+    execFileSync('git', ['cat-file', '-e', `HEAD:${cleanNorm}`], { cwd: ROOT, stdio: 'ignore', shell: false });
+    return cleanNorm;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Calcula dependentes diretos, transitivos, símbolos exportados, eixo da Regra 1.11 e suítes de teste impactadas por um arquivo-alvo.
+ * Exemplo: const report = calculateBlastRadius('frontend/src/lib/export/docx-helpers.ts');
+ *
+ * @param {string} rawTargetPath
+ * @param {Map<string, any>} [existingFileMap]
+ * @returns {Record<string, any>}
+ */
 export function calculateBlastRadius(rawTargetPath, existingFileMap) {
   const fileMap = existingFileMap ?? buildGraph();
   const foundNorm = resolveTargetNormPath(rawTargetPath, fileMap);
-  if (!foundNorm || !fileMap.has(foundNorm)) {
-    return {
-      error: `Arquivo não encontrado no grafo de código: ${rawTargetPath}`,
-      availableFilesSample: Array.from(fileMap.keys()).slice(0, MAX_SAMPLE_FILES),
-      ceremonyTier: 'FULL_EGM_DAG',
-      planGoldfishRequired: true,
-      codeGoldfishRequired: true,
-      goldfishRequired: true,
-      recommendedSkills: ['egm-goldfish-review', 'clean-code-audit'],
-    };
+  if (foundNorm && fileMap.has(foundNorm)) return buildTargetBlastReport(foundNorm, fileMap);
+  const explicitNorm = resolveExplicitRepoFile(rawTargetPath);
+  if (explicitNorm) {
+    const extendedMap = new Map(fileMap);
+    extendedMap.set(explicitNorm, {
+      filePath: path.resolve(ROOT, explicitNorm),
+      normPath: explicitNorm,
+      imports: [],
+      importedBy: [],
+      exports: [],
+      isTest: false,
+      isE2E: false,
+    });
+    return buildTargetBlastReport(explicitNorm, extendedMap);
   }
-  return buildTargetBlastReport(foundNorm, fileMap);
+  return {
+    error: `Arquivo não encontrado no grafo de código: ${rawTargetPath}`,
+    availableFilesSample: Array.from(fileMap.keys()).slice(0, MAX_SAMPLE_FILES),
+    ceremonyTier: 'FULL_EGM_DAG',
+    planGoldfishRequired: true,
+    codeGoldfishRequired: true,
+    goldfishRequired: true,
+    recommendedSkills: ['egm-goldfish-review', 'clean-code-audit'],
+  };
 }
 
 /**

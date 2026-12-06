@@ -5,9 +5,8 @@
 **Deterministic guardrails, cold adversarial reviews, and polyglot skills that turn AI coding agents into auditable senior engineers.**
 
 [![Node >= 20](https://img.shields.io/badge/Node.js-%3E%3D20-339933?logo=nodedotjs&logoColor=white)](#quick-start)
-[![Python >= 3.10](https://img.shields.io/badge/Python-%3E%3D3.10-3776AB?logo=python&logoColor=white)](#quick-start)
 [![Multi-Agent](https://img.shields.io/badge/Agents-8%2B%20IDEs%20%26%20CLIs-orange)](#works-with-your-ai-agent)
-[![Skills](https://img.shields.io/badge/Agent%20Skills-62%20in%2013%20Hubs-blue)](#under-the-hood-7-blocks-in-your-repo)
+[![Skills](https://img.shields.io/badge/Agent%20Skills-75%20in%2014%20Hubs-blue)](#under-the-hood-7-blocks-in-your-repo)
 [![Tests](https://img.shields.io/badge/Governance%20Tests-45%20passing-brightgreen)](#verify-it-yourself-zero-api-cost)
 [![Dogfooding](https://img.shields.io/badge/Dogfooding-Self--governed%20by%20Aegis-success)](#verify-it-yourself-zero-api-cost)
 
@@ -30,13 +29,13 @@ Passive `.cursorrules` and prompt packs feel fast on **Day 1** and collapse by *
 | :--- | :--- | :--- |
 | **Prompt / Rules Pack** (`.md` files) | Suggests best practices via passive text. | Silently truncated (`> 24 KB`), forgotten in long chats, no physical enforcement, *self-review bias*. |
 | **Agent Framework** (LangChain, CrewAI) | Builds AI features/chatbots inside your product. | Does not govern your repository's engineering lifecycle, diffs, AST, or commits. |
-| **Aegis Engineering Harness** | **Constitution (`< 22 KB`) + 62 Skills + `PreToolUse` Hooks + Dual Cold Auditor + SHA-256 Sandbox + 12 Deterministic Gates.** | Physically blocks unapproved plans, out-of-scope edits, unverified security surfaces, and unstamped commits across **8+ AI agents**. |
+| **Aegis Engineering Harness** | **Constitution (`< 22 KB`) + 75 Skills + `PreToolUse` Hooks + Dual Cold Auditor + SHA-256 Sandbox + 12 Deterministic Gates.** | Physically blocks unapproved plans, out-of-scope edits, unverified security surfaces, and unstamped commits across **8+ AI agents**. |
 
 ---
 
 ## ⚡ Quick Start (30 Seconds)
 
-**Prerequisites:** `Node.js >= 20` **OR** `Python >= 3.10` (either runtime works) + `Git`.
+**Prerequisites:** `Node.js >= 20` + `Git` *(unified Node.js engine for all 10 supported target languages; in Python/polyglot repos, Aegis also installs 2 native Python AST analyzers for architecture boundaries and dead code).*
 
 ### Run directly via `npx` (no clone needed)
 ```bash
@@ -47,15 +46,11 @@ npx github:raphaelbalbinot/aegis-harness --target . --agent all
 npx github:raphaelbalbinot/aegis-harness --target . --upgrade
 ```
 
-### Or clone once locally (Node.js or Python)
+### Or clone once locally
 ```bash
 git clone https://github.com/raphaelbalbinot/aegis-harness.git ~/aegis-harness
 
-# Node.js:
 node ~/aegis-harness/bin/init-harness.mjs --target ../my-project --agent all
-
-# Python-only machines:
-python ~/aegis-harness/bin/init-harness.py --target ../my-project --agent all --runtime python
 ```
 
 > **Non-destructive by default:** the installer automatically scaffolds your living documentation (`docs/PRD.md`, `docs/ARCHITECTURE.md`, `docs/DIRETRIZES_DOMINIO.md`, and `workspace/kb/THREAT_MODEL.md`) without overwriting anything you already have.
@@ -81,8 +76,8 @@ flowchart TD
 - **01. Ideation (`DEFINE`):** Zero premature code while debating requirements. Runs `interview-me` until `≥ 95%` clarity, triggers `idea-refine` conditionally (new product/UX features or explicit exploration — off for bugfixes/refactors), and updates living docs.
 - **02. Implementation Planning (`PLAN`):** Enforces **1 Issue = 1 Cycle** (never batch multiple epic issues into one commit). Runs `blast-radius` (`XS_EXPRESS` vs. `FULL_EGM_DAG` + `mantis-advise` if security surface is touched), locks files (`plan-collision`), requires `Confidence Gate ≥ 95%`, **1:1 BDD Gherkin per slice** (`BDD-01..N`), and a mandatory **DAG Wave Mermaid diagram + `Onda | depends_on` table** on multi-slice plans (`≥ 2` slices). Passes the draft to the **1st Cold Goldfish (zero chat history)**, mirrors the consolidated plan onto the GitHub/GitLab issue, and blocks submission on any `❓ Requer decisão humana`.
 - **03. Isolated Sliced Build (`BUILD`):** Breaks approved plans into disjoint parallel DAG waves guarded by a **SHA-256 whitelist sandbox** (`snapshot-slice` / `verify-slice --revert-unauthorized`). Follows `Red → Green → Refactor` TDD with automatic **Retry Escalation** to a stronger model after 2 failures.
-- **04. Deterministic Validation (`VERIFY`):** `audit-verify.{mjs,py}` (shell-free, `CWE-78` safe) runs **12 gates in parallel by default** (use `"parallelGates": false` in `harness.config.json` or `--serial` if gates share a local port/DB) — covering lockfile, AST, architecture boundaries, dead code, typecheck/tests, **22 Clean Code rules** with `CRAP < 10` — plus **Mantis Daily Auto-Immunization** (*New Door Alarm* via `aegis-surface-hash` + *Permanent Vaccine* requiring a real `ast-grep` rule or test for every new `TM-*` threat). Any failure loops back to Stage 03.
-- **05. Cold Audit (`REVIEW`):** The author never approves their own diff. `review.{mjs,py}` builds a clean dossier (Gherkin clauses, diff, `TM-*` threats & vaccines, AST/CRAP telemetry, deterministic **`ORPHAN_PRODUCTION_EXPORT`** test-only detector, and mandatory **UI Smoke** check when UI files change) for the **2nd Cold Goldfish**. Generating the dossier alone no longer unlocks commits: `review --verify-goldfish <subagent-id>` verifies the cold transcript (`transcript_full.jsonl` / `--verdict-file`), blocks fast-tier reviewers, preserves `verifiedBlobs`, and mints **`goldfishApprovedAt`** in `.git/aegis-gate-stamp.json`.
+- **04. Deterministic Validation (`VERIFY`):** `audit-verify.mjs` (shell-free, `CWE-78` safe) runs **12 gates in parallel by default** (use `"parallelGates": false` in `harness.config.json` or `--serial` if gates share a local port/DB) — covering lockfile, AST, architecture boundaries, dead code, typecheck/tests, **22 Clean Code rules** with `CRAP < 10` — plus **Mantis Daily Auto-Immunization** (*New Door Alarm* via `aegis-surface-hash` + *Permanent Vaccine* requiring a real `ast-grep` rule or test for every new `TM-*` threat). Any failure loops back to Stage 03.
+- **05. Cold Audit (`REVIEW`):** The author never approves their own diff. `review.mjs` builds a clean dossier (Gherkin clauses, diff, `TM-*` threats & vaccines, AST/CRAP telemetry, deterministic **`ORPHAN_PRODUCTION_EXPORT`** test-only detector, and mandatory **UI Smoke** check when UI files change) for the **2nd Cold Goldfish**. Generating the dossier alone no longer unlocks commits: `review.mjs --verify-goldfish <subagent-id>` verifies the cold transcript (`transcript_full.jsonl` / `--verdict-file`), blocks fast-tier reviewers, preserves `verifiedBlobs`, and mints **`goldfishApprovedAt`** in `.git/aegis-gate-stamp.json`.
 - **06. Commit Cycle (`SHIP`):** Zero proactive commits on standalone issues. When authorized (or per-issue inside an authorized epic queue via `.agents/rules/issue-workflow.md`), `aegis-hook-guard` verifies cryptographic blobs and `goldfishApprovedAt`, enforces surgical staging (no `git add .` / `git commit -a` / `--no-verify`), releases the lock, auto-closes the GitHub/GitLab issue (and parent epic when last sub-issue closes), and advances via **Orchestrator Mode** (**1 fresh `self` subagent per issue**, zero manual `/compact` — falling back to `/compact` only when running directly on the main thread).
 
 ---
@@ -119,9 +114,9 @@ No external server, no SaaS lock-in, no black box — just versioned files and l
 
 ```mermaid
 flowchart TD
-    B1["1. Constitution<br/>AGENTS.md (< 22 KB) + .agents/rules/ (always_on/glob/model_decision)"] -->|"reads & updates"| B2["2. Living Docs<br/>PRD, Architecture, Threat Model"]
-    B1 -->|"triggers"| B3["3. Aegis Core Skills (4)<br/>Goldfish, DAG, Clean Code, Skill Inspector"]
-    B1 -->|"triggers on demand"| B4["4. Ecosystem Skills (58)<br/>Addy Osmani, Mantis, Archify, Hallmark, DemoLab"]
+    B1["1. Constitution<br/>AGENTS.md (< 6 KB) + .agents/rules/ (100% on-demand: model_decision/glob)"] -->|"reads & updates"| B2["2. Living Docs<br/>PRD, Architecture, FinOps History, Threat Model"]
+    B1 -->|"triggers"| B3["3. Aegis Core Skills (5)<br/>Goldfish, DAG, Clean Code, Skill Studio, Database Hub"]
+    B1 -->|"triggers on demand"| B4["4. Ecosystem Skills (70)<br/>Addy Osmani, Mantis, Archify, Hallmark, DemoLab, DB/ORM & Anthropic"]
 
     B2 & B3 & B4 -->|"drive & feed"| B5["5. Deterministic Engines<br/>blast-radius, audit-verify, review"]
     B5 -->|"writes proofs & hashes"| B6["6. State & Stamps<br/>.git/active-plans + gate-stamp"]
@@ -129,11 +124,23 @@ flowchart TD
     B1 -.->|"defines physical locks"| B7
 ```
 
+### 📊 Empirical A/B ROI: Normal Flow vs. Aegis Flow (`docs/FINOPS_HISTORY.md`)
+
+Measured across isolated worktrees using `scripts/compare-roi.mjs` (recursive `transcript.jsonl` telemetry across parent + child subagents) and an identical blind External Judge (automated tests + Clean Code 22-rule gate):
+
+| Scenario | Deviations (Normal Pure / +LLM Review) | Test Coverage | Machine Time (vs. Pure / +LLM Review) | API Cost (vs. Pure / +LLM Review) |
+| :--- | :---: | :---: | :---: | :---: |
+| **Independent Issues (`v2`, 100% Neon)** | **`0%` vs `23.1%` / `9.0%`** | **`+6.3%`** | `+88.9%` / **`+8.1%`** | `+138.8%` / **`+33.1%`** |
+| **Chained Epic (`v2`, 100% Neon)** | **`0%` vs `14.1%` / `7.7%`** | **`+38.5%` / `+28.6%`** | `+170.6%` / `+109.9%` | `+258.5%` / `+158.4%` |
+| **6-Module Feature (`v3`, DAG `flash`+Neon vs. Neon)** | **`0%` vs `34.6%` / `26.9%`** | **`+189.7%` / `+154.5%`** | `+478.8%` / `+237.1%` | `+320.1%` / `+115.5%` |
+
+*(Full audit trail and CLI commands in [`docs/FINOPS_HISTORY.md`](./docs/FINOPS_HISTORY.md) and Slides 13–14 of the interactive deck.)*
+
 ---
 
 ## 🤝 Works With Your AI Agent & Stack
 
-Powered by **Section 0 (Universal Multi-Agent Routing)** in `AGENTS.md` and Dual-Runtime engines (`Node.js` + `Python`), Aegis runs natively across **8+ coding agents** and **10 languages** (`TypeScript/JS`, `Python`, `PHP`, `Go`, `Rust`, `Java`, `Kotlin`, `C#/.NET`, `Flutter/Dart`, `Swift`) with **additive stack auto-sync** for evolving monorepos:
+Powered by **Section 0 (Universal Multi-Agent Routing)** in `AGENTS.md` and a unified **Node.js polyglot engine** (plus 2 conditional Python AST analyzers for Python projects), Aegis runs natively across **8+ coding agents** and **10 languages** (`TypeScript/JS`, `Python`, `PHP`, `Go`, `Rust`, `Java`, `Kotlin`, `C#/.NET`, `Flutter/Dart`, `Swift`) with **additive stack auto-sync** for evolving monorepos:
 
 | AI Agent / IDE | Install Flag | Constitution & Guardrail Integration |
 | :--- | :--- | :--- |
@@ -150,7 +157,7 @@ Powered by **Section 0 (Universal Multi-Agent Routing)** in `AGENTS.md` and Dual
 ## 📚 Deep-Dive Reference
 
 <details>
-<summary><strong>1. Catalog of 62 Agent Skills in 13 Idempotent Hubs (Upstream + Offline Fallback)</strong></summary>
+<summary><strong>1. Catalog of 75 Agent Skills in 14 Idempotent Hubs (Upstream + Offline Fallback)</strong></summary>
 
 - **Engineering (26 skills — `addyosmani/agent-skills` → Hub `using-agent-skills`):** `interview-me`, `idea-refine`, `doubt-driven-development`, `spec-driven-development`, `test-driven-development`, `code-review-and-quality`, `accessibility-engineering`, `security-and-hardening`, etc.
 - **Web Quality (6 skills — `addyosmani/web-quality-skills` → Hub `web-quality-audit`):** `accessibility`, `core-web-vitals`, `performance`, `seo`, `best-practices`.
@@ -159,7 +166,7 @@ Powered by **Section 0 (Universal Multi-Agent Routing)** in `AGENTS.md` and Dual
 - **Defensive Security (19 skills — `google/mantis` → Hubs `mantis-meta-agent` + `mantis-advise`):** 15-stage pipeline + Shift-Left advisory.
 - **Design Engineering (1 skill — `nutlope/hallmark` v2.0):** `hallmark`.
 - **Multi-Agent Research (1 skill — `google-gemini/demolab`):** `deep-research` (parallel subagent research with primary-source verification and cited synthesis).
-- **Aegis Sovereign Core (4 skills — `skills/sovereign/`):** `egm-goldfish-review`, `dag-slice-orchestrator`, `clean-code-audit` (22 rules + `CRAP < 10`), `skill-inspector` (NVIDIA SkillSpector + semantic audit).
+- **Aegis Sovereign Core (5 skills — `skills/sovereign/`):** `egm-goldfish-review`, `dag-slice-orchestrator`, `clean-code-audit` (22 rules + `CRAP < 10`), `skill-studio` (`anthropics/skills` `skill-creator` + automatic NVIDIA SkillSpector & 10-axis semantic audit), `database-hub` (consolidating official first-party skills: `timescale/pg-aiguide` PostgreSQL, `mariadb/skills`, `planetscale/database-skills` MySQL, `prisma/skills`, `firebase/agent-skills`).
 - **Supply Chain & Agent Security (1 skill — upstream + offline fallback):** `safe-anything` (secrets, Dockerfiles, OSV.dev CVEs, and `.mcp.json`/`hooks.json` audit).
 
 All upstream skills are pinned by SHA-40 commit in `sources.manifest.json` with an embedded offline cache (`skills/fallback-cache/`) for corporate/air-gapped networks.

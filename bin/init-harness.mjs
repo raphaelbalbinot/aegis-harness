@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 // @ts-check
 /**
- * bin/init-harness.mjs — Aegis Harness Polyglot & Dual-Runtime Bootstrapper
+ * bin/init-harness.mjs — Aegis Harness Polyglot Node.js Bootstrapper
  *
  * Detecta stacks políglotas (TS/JS, Python, PHP, Go, Rust, Java, C#), sincroniza
- * 62 Agent Skills consolidadas em 13 Hubs idempotentes e instala bridges Multi-IDE.
+ * 75 Agent Skills consolidadas em 14 Hubs idempotentes e instala bridges Multi-IDE.
  */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -68,12 +68,21 @@ const HUB_MAP = {
   'deep-research': [],
   'egm-goldfish-review': [],
   'safe-anything': [],
-  'skill-inspector': [],
+  'skill-studio': ['skill-creator'],
+  'database-hub': [
+    'design-postgres-tables', 'postgres', 'postgres-database-migration', 'schema-exploration',
+    'mariadb-features', 'mariadb-query-optimization',
+    'mysql',
+    'prisma-cli', 'prisma-client-api',
+    'firebase-basics', 'firebase-firestore',
+  ],
 };
-const RETIRED_SKILLS = ['mcp-ecosystem-guide'];
+const RETIRED_SKILLS = ['mcp-ecosystem-guide', 'skill-inspector'];
 const MANTIS_ISOLATED_TOP = new Set(['mantis-meta-agent', 'mantis-advise']);
-const PYTHON_HOOK_CMD =
-  "python -c \"import os,runpy;p='scripts/aegis-hook-guard.py' if os.path.exists('scripts/aegis-hook-guard.py') else '../scripts/aegis-hook-guard.py';runpy.run_path(p,run_name='__main__')\"";
+const LEGACY_PY_GATE_MIGRATIONS = [
+  [/\bpython3?\s+scripts\/check-test-naming-governance\.py\b/g, 'node scripts/check-test-naming-governance.mjs'],
+  [/\bpython3?\s+scripts\/check-lockfile-sync\.py\b/g, 'node scripts/check-lockfile-sync.mjs'],
+];
 
 function cliPrint(message) {
   process.stdout.write(`${message}\n`);
@@ -111,7 +120,13 @@ function parseCliOptions(argv) {
     if (CLI_BOOL_FLAGS[arg]) opts[CLI_BOOL_FLAGS[arg]] = true;
     else if (arg === '--target' && argv[i + 1]) opts.target = path.resolve(argv[++i]);
     else if (arg === '--agent' && argv[i + 1]) opts.agent = String(argv[++i]).toLowerCase();
-    else if (arg === '--runtime' && argv[i + 1]) opts.runtime = String(argv[++i]).toLowerCase();
+    else if (arg === '--runtime' && argv[i + 1]) {
+      const requested = String(argv[++i]).toLowerCase();
+      if (requested === 'python') {
+        cliPrint('⚠️  [Aegis] --runtime python foi depreciado; o motor Aegis agora opera exclusivamente em Node.js.');
+      }
+      opts.runtime = 'node';
+    }
     else if (arg === '--mcp-global-path' && argv[i + 1]) opts.mcpGlobalPath = path.resolve(argv[++i]);
   }
   return opts;
@@ -251,7 +266,18 @@ function matchStaticStackProfile(targetDir, hasFile) {
 
 function buildNonJsStackProfile(targetDir, hasFile) {
   if (hasFile('pyproject.toml') || hasFile('requirements.txt')) {
-    return { language: 'python', stackSummary: 'PYTHON', gates: [{ name: 'Test Naming Governance', command: 'python scripts/check-test-naming-governance.py' }, { name: 'Pytest Suite', command: 'pytest' }] };
+    return {
+      language: 'python',
+      stackSummary: 'PYTHON',
+      gates: [
+        { name: 'Lockfile Sync Check', command: 'node scripts/check-lockfile-sync.mjs' },
+        { name: 'Test Naming Governance', command: 'node scripts/check-test-naming-governance.mjs' },
+        { name: 'Clean Code 22 Rules Scan', command: 'node scripts/scan-clean-code.mjs --changed --enforce-zero-rules' },
+        { name: 'Python Architecture Boundaries', command: 'python scripts/check-architecture-boundaries.py' },
+        { name: 'Python Dead Code Check', command: 'python scripts/check-dead-code.py' },
+        { name: 'Pytest Suite', command: 'pytest' },
+      ],
+    };
   }
   if (hasFile('composer.json')) {
     const phpVerify = hasFile('vendor/bin/phpunit') ? 'vendor/bin/phpunit' : 'composer validate --no-check-all';
@@ -292,7 +318,7 @@ function detectSingleDirProfile(dirPath, relPrefix) {
     const cmd = relPrefix ? `pytest ${relPrefix}` : 'pytest';
     const gates = relPrefix
       ? [{ name: `Pytest Suite (${relPrefix})`, command: cmd }]
-      : [{ name: 'Test Naming Governance', command: 'python scripts/check-test-naming-governance.py' }, { name: 'Pytest Suite', command: cmd }];
+      : buildNonJsStackProfile(dirPath, hasFile).gates;
     return { language: 'python', stackSummary: label, gates };
   }
   const nonJs = buildNonJsStackProfile(dirPath, hasFile);
@@ -329,10 +355,11 @@ export function detectProjectStack(targetDir) {
     const subProfile = detectSingleDirProfile(subDir, sub);
     if (subProfile) detected.push(subProfile);
   }
+  const hasPython = detected.some((item) => item.language === 'python');
   const profile = detected.length === 0
     ? { language: 'polyglot', stackSummary: 'POLYGLOT', gates: [{ name: 'Test Naming Governance', command: 'node scripts/check-test-naming-governance.mjs' }] }
     : (detected.length === 1 ? detected[0] : mergePolyglotProfiles(detected));
-  return { projectName: path.basename(targetDir), ...profile, testDomains: discoverTestDomains(targetDir) };
+  return { projectName: path.basename(targetDir), ...profile, hasPython, testDomains: discoverTestDomains(targetDir) };
 }
 
 function verifyPinnedRemoteCommit(cloneRoot, pinnedCommit) {
@@ -460,7 +487,7 @@ export function consolidateMantisHubSkill(targetSkillsDir) {
 }
 
 /**
- * Consolida as 62 Agent Skills nos 13 Hubs canônicos com índice idempotente e limpeza de upgrades.
+ * Consolida as 75 Agent Skills nos 14 Hubs canônicos com índice idempotente e limpeza de upgrades.
  * Exemplo: consolidateSkillHubs(path.join(targetDir, '.agents', 'skills'));
  * @param {string} targetSkillsDir
  */
@@ -480,15 +507,18 @@ export function consolidateSkillHubs(targetSkillsDir) {
 }
 
 /**
- * Copia os scripts determinísticos universais Node (`.mjs`/`.ps1`) e Python (`.py`) para `scripts/`.
- * Exemplo: copyTemplateScripts(targetDir, { force: true });
+ * Copia os scripts determinísticos universais Node (`.mjs`/`.ps1`) e, quando `hasPython` for true,
+ * os 2 analisadores AST Python (`check-architecture-boundaries.py` e `check-dead-code.py`) para `scripts/`.
+ * Exemplo: copyTemplateScripts(targetDir, { force: true, hasPython: true });
  * @param {string} targetDir
- * @param {{ force?: boolean }} [options]
+ * @param {{ force?: boolean; hasPython?: boolean }} [options]
  */
-export function copyTemplateScripts(targetDir, { force = false } = {}) {
+export function copyTemplateScripts(targetDir, { force = false, hasPython = false } = {}) {
   const targetScriptsDir = path.join(targetDir, 'scripts');
   copyFlatFiles(path.join(HARNESS_ROOT, 'templates', 'scripts'), targetScriptsDir, { force });
-  copyFlatFiles(path.join(HARNESS_ROOT, 'templates', 'scripts-python'), targetScriptsDir, { force });
+  if (hasPython) {
+    copyFlatFiles(path.join(HARNESS_ROOT, 'templates', 'scripts-python'), targetScriptsDir, { force });
+  }
   const scannerSrc = path.join(HARNESS_ROOT, 'skills', 'sovereign', 'clean-code-audit', 'scripts', 'scan-clean-code.mjs');
   copyFileIfAllowed(scannerSrc, path.join(targetScriptsDir, 'scan-clean-code.mjs'), force);
 }
@@ -508,17 +538,14 @@ export function installWorkspaceThreatModel(targetDir, stack, force = false) {
   fs.writeFileSync(destPath, renderTemplate(fs.readFileSync(tplPath, 'utf8'), stack), 'utf8');
 }
 
-function writeHookConfigFile(tplPath, destPath, { force = false, runtime = 'node' } = {}) {
+function writeHookConfigFile(tplPath, destPath, { force = false } = {}) {
   if (!fs.existsSync(tplPath) || (fs.existsSync(destPath) && !force)) return;
-  let content = fs.readFileSync(tplPath, 'utf8');
-  if (runtime === 'python') {
-    content = content.replace(/node -e \\"[^"]+\\"/g, () => PYTHON_HOOK_CMD.replace(/"/g, '\\"'));
-  }
+  const content = fs.readFileSync(tplPath, 'utf8');
   fs.mkdirSync(path.dirname(destPath), { recursive: true });
   fs.writeFileSync(destPath, content, 'utf8');
 }
 
-function installDocsAndConfigs(targetDir, stack, { force = false, runtime = 'node' } = {}) {
+function installDocsAndConfigs(targetDir, stack, { force = false, forceHooks = force } = {}) {
   const cfgDir = path.join(HARNESS_ROOT, 'templates', 'configs');
   copyFileIfAllowed(path.join(cfgDir, 'ast-grep', 'sgconfig.yml'), path.join(targetDir, 'sgconfig.yml'), force);
   copyDirRecursive(path.join(cfgDir, 'ast-grep', 'rules'), path.join(targetDir, 'rules'), { force });
@@ -529,11 +556,11 @@ function installDocsAndConfigs(targetDir, stack, { force = false, runtime = 'nod
   copyFileIfAllowed(path.join(cfgDir, 'repomix.config.json'), path.join(targetDir, 'repomix.config.json'), force);
   const agentDir = fs.existsSync(path.join(targetDir, '.agent')) ? path.join(targetDir, '.agent') : path.join(targetDir, '.agents');
   copyFileIfAllowed(path.join(cfgDir, 'mcp-servers.template.json'), path.join(agentDir, 'mcp-servers.template.json'), force);
-  writeHookConfigFile(path.join(HARNESS_ROOT, 'templates', 'hooks.template.json'), path.join(agentDir, 'hooks.json'), { force, runtime });
+  writeHookConfigFile(path.join(HARNESS_ROOT, 'templates', 'hooks.template.json'), path.join(agentDir, 'hooks.json'), { force: forceHooks });
   copyDirRecursive(path.join(HARNESS_ROOT, 'templates', 'github'), path.join(targetDir, '.github'), { force });
 
   const docsTplDir = path.join(HARNESS_ROOT, 'templates', 'docs');
-  for (const [tpl, dest] of [['PRD.template.md', 'PRD.md'], ['ARCHITECTURE.template.md', 'ARCHITECTURE.md'], ['DIRETRIZES_DOMINIO.template.md', 'DIRETRIZES_DOMINIO.md']]) {
+  for (const [tpl, dest] of [['PRD.template.md', 'PRD.md'], ['ARCHITECTURE.template.md', 'ARCHITECTURE.md'], ['DIRETRIZES_DOMINIO.template.md', 'DIRETRIZES_DOMINIO.md'], ['FINOPS_HISTORY.template.md', 'FINOPS_HISTORY.md']]) {
     const destDoc = path.join(targetDir, 'docs', dest);
     if (!fs.existsSync(destDoc) || force) {
       fs.mkdirSync(path.dirname(destDoc), { recursive: true });
@@ -605,7 +632,7 @@ function resolveGitHooksDir(targetDir) {
 }
 
 /**
- * Instala Git hook `.git/hooks/pre-commit` compatível com worktrees e Dual-Runtime sem `||` (GF-05).
+ * Instala Git hook `.git/hooks/pre-commit` compatível com worktrees (motor único Node.js, GF-05).
  * Exemplo: installGitPreCommitHook(targetDir, { force: false });
  * @param {string} targetDir
  * @param {{ force?: boolean }} [options]
@@ -618,15 +645,11 @@ export function installGitPreCommitHook(targetDir, { force = false } = {}) {
   if (fs.existsSync(hookPath) && !force) return;
   const script = [
     '#!/usr/bin/env sh',
-    '# Aegis Harness — Trava física universal de pré-commit (GF-05 safe)',
+    '# Aegis Harness — Trava física universal de pré-commit (Node.js | GF-05 safe)',
     'if command -v node >/dev/null 2>&1 && [ -f "scripts/aegis-hook-guard.mjs" ]; then',
     '  exec node scripts/aegis-hook-guard.mjs --pre-commit',
-    'elif command -v python >/dev/null 2>&1 && python --version >/dev/null 2>&1 && [ -f "scripts/aegis-hook-guard.py" ]; then',
-    '  exec python scripts/aegis-hook-guard.py --pre-commit',
-    'elif command -v python3 >/dev/null 2>&1 && python3 --version >/dev/null 2>&1 && [ -f "scripts/aegis-hook-guard.py" ]; then',
-    '  exec python3 scripts/aegis-hook-guard.py --pre-commit',
     'else',
-    '  echo "Aegis Pre-Commit: instale Node.js (>=20) ou Python (>=3.10)." >&2',
+    '  echo "Aegis Pre-Commit: instale Node.js (>=20) e garanta scripts/aegis-hook-guard.mjs." >&2',
     '  exit 1',
     'fi',
     '',
@@ -684,11 +707,31 @@ export async function installModularRules(targetDir, { force = false, upgrade = 
   }
 }
 
+function migrateLegacyPythonGateCommand(command) {
+  let updated = String(command ?? '');
+  for (const [pattern, replacement] of LEGACY_PY_GATE_MIGRATIONS) {
+    updated = updated.replace(pattern, replacement);
+  }
+  return updated;
+}
+
 function backfillMissingGatesOnUpgrade(cfgPath, stack) {
   try {
     const existing = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
-    if (existing && typeof existing === 'object' && (!Array.isArray(existing.gates) || existing.gates.length === 0)) {
+    if (!existing || typeof existing !== 'object') return;
+    if (!Array.isArray(existing.gates) || existing.gates.length === 0) {
       fs.writeFileSync(cfgPath, JSON.stringify({ ...existing, gates: stack.gates }, null, 2), 'utf8');
+      return;
+    }
+    let changed = false;
+    const migratedGates = existing.gates.map((gate) => {
+      if (!gate || typeof gate.command !== 'string') return gate;
+      const nextCmd = migrateLegacyPythonGateCommand(gate.command);
+      if (nextCmd !== gate.command) changed = true;
+      return { ...gate, command: nextCmd };
+    });
+    if (changed) {
+      fs.writeFileSync(cfgPath, JSON.stringify({ ...existing, gates: migratedGates }, null, 2), 'utf8');
     }
   } catch {
     // Preserva arquivo customizado caso não seja JSON estrito
@@ -767,8 +810,8 @@ async function runBootstrapCli() {
   }
 
   const upgradeDiffs = [];
-  copyTemplateScripts(opts.target, { force: forceMotor });
-  installDocsAndConfigs(opts.target, stack, { force: opts.force, runtime: opts.runtime });
+  copyTemplateScripts(opts.target, { force: forceMotor, hasPython: Boolean(stack.hasPython) });
+  installDocsAndConfigs(opts.target, stack, { force: opts.force, forceHooks: forceMotor });
   await installModularRules(opts.target, { force: opts.force, upgrade: opts.upgrade, interactive: opts.interactive, diffs: upgradeDiffs });
   await writeHarnessAndConstitution(opts.target, stack, { force: opts.force, upgrade: opts.upgrade, interactive: opts.interactive, agentHost, diffs: upgradeDiffs });
   installHostBridges({ opts, stack, agentHost, forceMotor });

@@ -11,7 +11,7 @@ Antes de planejar, refatorar ou codificar neste repositório, obedeça a este hu
 
 | Escopo / Domínio | Módulo | Quando Carregar |
 | :--- | :--- | :--- |
-| **Issues, Épicos & GitHub/GitLab** | `.agents/rules/issue-workflow.md` | Sempre ativo (`always_on`): espelhamento, fechamento e fila `/compact`. |
+| **Issues, Épicos & GitHub/GitLab** | `.agents/rules/issue-workflow.md` | Sob demanda (`model_decision`): espelhe plano, feche no `SHIP`, `e2e:checkpoint` e **1 `self` limpo/issue** em filas/épicos. |
 | **Infra, Runtime & Persistência** | `.agents/rules/runtime-infra.md` | APIs, workers, subprocessos, banco/storage, containers/serverless. |
 | **Segurança & Threat Model** | `.agents/rules/security-threat-model.md` | Sempre que `blast-radius` marcar `securitySurfaceTouched: true`. |
 | **IA, LLMs & FinOps** | `.agents/rules/ai-finops.md` | Pipelines de IA, prompts, context caching ou telemetria de custo. |
@@ -53,7 +53,7 @@ Antes de planejar, refatorar ou codificar neste repositório, obedeça a este hu
 - **`PLAN`:** `egm-goldfish-review` + `using-agent-skills/references/planning-and-task-breakdown.md` + `dag-slice-orchestrator` + `mantis-advise` (Shift-Left)
 - **`BUILD` (TDD):** `using-agent-skills/references/{test-driven-development,incremental-implementation,code-simplification}.md` + `clean-code-audit`
 - **`VERIFY / REVIEW`:** `using-agent-skills/references/code-review-and-quality.md` + `web-quality-audit` (UI) + `egm-goldfish-review` | Profunda: `mantis-meta-agent`
-- **`SHIP` & Arquitetura:** `using-agent-skills/references/{git-workflow-and-versioning,shipping-and-launch}.md` | `archify` (on-demand)
+- **`SHIP`, Dados & Skills:** `using-agent-skills/references/{git-workflow-and-versioning,shipping-and-launch}.md` | `archify` | `database-hub` | `skill-studio` (criar/auditar skills)
 
 ### 1.7 Transparência Enxuta no Chat
 Ao concluir, entregue **resumo executivo compacto (3–5 linhas)** com mudanças e micro-gate verde.
