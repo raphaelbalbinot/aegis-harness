@@ -1,0 +1,41 @@
+KB_SNAPSHOT: UNPINNED
+<!-- aegis-surface-hash: 010f08ec16ac0efd -->
+# 🛡️ Modelo de Ameaças Vivo (Living Threat Model) — Aegis Harness
+
+- **Projeto:** `aegis-harness`
+- **Linguagem Base:** `javascript` (Node.js >= 20 ESM)
+- **Stack Detectada:** `Node.js ESM + Python AST Analyzers`
+
+## Deployment Intent
+Intent: PRODUCTION
+
+## Fronteiras de Confiança (Trust Boundaries)
+- **TB-01 (Agente LLM -> Repositório Git & Hooks):** Agentes probabilísticos tentando burlar portões (`--no-verify`, `git commit -a`, edição fora da fatia DAG ou autoaprovação sem auditor a frio).
+- **TB-02 (Motor Determinístico -> Subprocessos do SO):** Execução de comandos de portões em `harness.config.json` sem interpolação de *shell* (`CWE-78`).
+- **TB-03 (Instalador -> Cadeia de Suprimentos de Skills *Upstream*):** Sincronização de 70 *skills* externas (`sources.manifest.json`) com fixação `SHA-40`, *fallback* offline e auditoria via `skill-studio`.
+- **TB-04 (Constituição & Regras -> Janela de Contexto):** Proteção contra *Context Rot* e *Prompt Injection* indireto em `.agents/rules/` (`< 22 KB`).
+
+## Atores de Ameaça (Threat Actors)
+- **TA-01:** Agente autônomo em sessão longa sofrendo *Context Rot*, *self-review bias* ou agência excessiva (`OWASP ASI02 / ASI08`).
+- **TA-02:** Dependência ou *skill* *upstream* comprometida tentando injetar instruções maliciosas, persistência oculta ou chamadas de rede não autorizadas (`OWASP ASI04`).
+- **TA-03:** Comando malformado ou entrada não confiável em `harness.config.json` / argumentos CLI tentando injeção de comandos no *host* (`CWE-78`).
+
+## Ativos de Alto Risco (Risk Tiers)
+- **`CRITICAL`:** `templates/scripts/aegis-hook-guard.mjs`, `templates/scripts/audit-verify.mjs`, `templates/scripts/review.mjs`, `templates/scripts/plan-collision.mjs`, `bin/init-harness.mjs` e `sources.manifest.json`.
+- **`STANDARD`:** `templates/AGENTS.template.md`, `templates/rules/*.md`, `skills/sovereign/*` e `templates/scripts/compare-roi.mjs`.
+- **`LOW_CRITICALITY`:** `docs/presentation/*`, `README*.md` e *fixtures* de teste.
+
+## Controles de Segurança & Mitigações (Mantis Living Threat Model)
+
+> **Auto-Imunização Mantis (`Threat-to-Vaccine`):** Controles base `TM-CORE-01..05` usam motores `builtin:*`. Toda nova ameaça (`TM-*`) vincula-se fisicamente a um teste real em `tests/governance/` validado por `audit-verify.mjs`.
+
+| ID | Risco / CWE | Impacto | Controle Mitigador Obrigatório | Vacina Automática (Guardrail / Teste) |
+| :--- | :--- | :--- | :--- | :--- |
+| TM-CORE-01 | CWE-284 / OWASP ASI02: Agência Excessiva e Burla de Portões | Crítico | Interceptação física `PreToolUse` + `.git/hooks/pre-commit` exigindo carimbos criptográficos. | `builtin:aegis-hook-guard` |
+| TM-CORE-02 | CWE-78 / CWE-88: Injeção de Comandos em Subprocessos | Crítico | Execução estrita via `execFile`/`execFileSync` sem *shell* e lista branca `ALLOWED_BINS`. | `builtin:audit-verify` |
+| TM-CORE-03 | CWE-22: Path Traversal e Edição Fora de Escopo | Crítico | *Hard Sandbox* SHA-256 por fatia DAG e canonicalização de caminhos. | `builtin:aegis-hook-guard` |
+| TM-CORE-04 | CWE-74 / OWASP ASI01: Prompt Injection e *Context Bloat* | Alto | Teto constitucional `< 22 KB` e auditoria em duas linhas (`skill-studio`). | `builtin:scan-clean-code` |
+| TM-CORE-05 | CWE-400 / OWASP LLM10: Consumo Irrestrito de Recursos/API | Alto | Portões determinísticos locais (0 *tokens*) e telemetria FinOps recursiva. | `builtin:ast-grep` |
+| TM-01 | OWASP ASI08 / GF-01: *Spec & Blob Drift* e Teatro de 2º Goldfish | Crítico | Validação de *blobs* SHA-256 e *transcript* real em `review.mjs --verify-goldfish`. | `tests/governance/aegis-hook-guard.test.mjs` |
+| TM-02 | CWE-78 / Mantis F-01: Injeção de *Shell* e `eval` Inline em Portões | Crítico | Bloqueio de metacaracteres, `-e`/`--eval`/`-c` e executáveis fora de `ALLOWED_BINS`. | `tests/governance/review-multiplatform.test.mjs` |
+| TM-03 | OWASP ASI04: Porta Nova sem Revisão e Vacina Textual Falsa | Alto | Validação de `aegis-surface-hash` e exigência de artefato real com asserção por `TM-*`. | `tests/governance/threat-surface-vaccine.test.mjs` |

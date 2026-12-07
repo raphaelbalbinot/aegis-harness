@@ -1,0 +1,38 @@
+# 🎨 Diretrizes de Domínio, Invariantes & Linguagem Ubíqua — Aegis Harness
+
+> **Status:** Documento Constitucional Ativo (Dogfooding do próprio Aegis Harness v2.1.0)  
+> **Escopo:** Codifica os princípios inegociáveis, a Linguagem Ubíqua (DDD) e as rubricas de qualidade que governam a evolução do próprio **Aegis Engineering Harness**.
+
+---
+
+## 1. Princípios Inegociáveis do Domínio
+- **Trilhos Determinísticos Acima de Sugestões Textuais:** Toda regra crítica de segurança, escopo ou auditoria deve possuir um fiscal executável em código (`Sensors` / `Guardrails`), nunca depender apenas de obediência voluntária do LLM ao *prompt*.
+- **Transparência Operacional para o Desenvolvedor:** O ciclo de seis etapas é conduzido pelo agente de forma transparente; o humano interage apenas nos pontos de decisão de alto valor (alinhamento de requisitos, aprovação do plano e ordem expressa de *commit*).
+- **Independência de Auditoria (Zero *Self-Review Bias*):** Quem escreve o código (*Elefante*) jamais aprova o próprio plano ou *diff*; toda aprovação exige subagente *Goldfish* sem memória compartilhada e verificação de *transcript* real (`--verify-goldfish`).
+- **Não-Destrutividade & Respeito ao Repositório Alvo:** `--upgrade` nunca sobrescreve documentação viva (`docs/`), modelo de ameaças (`THREAT_MODEL.md`) ou regras customizadas do projeto; o instalador jamais modifica variáveis globais do sistema operacional do usuário.
+- **Governança Síncrona Orientada a Ciclo (FinOps-First):** Toda validação determinística custa **0 *tokens*** e executa sob demanda no ciclo da *issue* (sem agentes ociosos em *background* consumindo API).
+
+---
+
+## 2. Glossário da Linguagem Ubíqua (DDD Ubiquitous Language)
+| Termo Canônico Oficial | Significado no Domínio do Aegis | Termos Legados / Evitar |
+| :--- | :--- | :--- |
+| **Engineering Harness** *(Repository-Native)* | Camada determinística versionada no repositório Git que governa agentes de IA por meio de *Guides*, *Sensors* e *Guardrails*. | *Prompt pack*, *rules pack*, *chatbot framework* |
+| **Agente Elefante** | Sessão principal do agente que acumula o contexto completo de ideação, planejamento e construção da *issue*. | *Main chat*, *session agent* |
+| **Auditor Goldfish** | Subagente independente instanciado com **memória zero** para auditar planos (1º Portão) e *diffs* (2º Portão) a partir de artefatos objetivos. | *Self-review*, *revisor inline* |
+| **Hard Sandbox SHA-256** | Mecanismo criptográfico (`snapshot-slice` / `verify-slice`) que bloqueia e reverte edições fora da fatia DAG autorizada. | *Soft scope*, *instrução de escopo* |
+| **Consolidação Hub-Skill** | Topologia hierárquica idempotente que comprime 75 *Agent Skills* em 14 hubs sob *Progressive Disclosure* (-81,3% na superfície raiz). | *Catálogo plano de plugins* |
+| **Alarme de Porta Nova** | Verificação determinística via `aegis-surface-hash` que bloqueia alterações em superfícies sensíveis sem revisão de `THREAT_MODEL.md`. | *Checklist manual de segurança* |
+| **Vacina Permanente** | Artefato executável (`rules/*.yml` `ast-grep` ou teste real em `tests/**`) vinculado obrigatoriamente a cada nova ameaça `TM-*`. | *Aviso textual de mitigação* |
+| **Skill Studio (`skill-studio`)** | Hub soberano de criação (`skill-creator`) e auditoria em duas linhas (`SkillSpector` + revisão semântica em 10 eixos) de *skills*. | `skill-inspector` *(aposentado)* |
+
+---
+
+## 3. Rubricas de Qualidade & Contratos de Evolução do Próprio Aegis
+- **Fidelidade Estrutural 1:1:** Todo arquivo, hub, regra ou script citado em `README.md`, `README.pt-BR.md`, `docs/presentation/{index,en}.html` ou `templates/` deve corresponder ao caminho e contagem reais no código-fonte (`bin/init-harness.mjs` e `sources.manifest.json`).
+- **Tolerância Zero de Qualidade no Código do Motor:**
+  - `npm run audit:clean-code` (`--enforce-zero-rules`): **0 violações** nas 22 regras de *Clean Code* (incluindo `R15 ≤ 3` parâmetros posicionais e `CRAP < 10`).
+  - `npm test`: **100%** da suíte de governança verde (`tests/governance/*.test.mjs`).
+  - `node scripts/simulate-efficacy.mjs`: **7/7** cenários adversariais mitigados.
+  - Apresentação interativa (`docs/presentation/`): paridade bilíngue (`index.html` e `en.html`), 0 cores hex literais em SVGs (apenas tokens `var(--...)`) e 0 emojis como ícones.
+- **Skills Soberanas do Núcleo (`skills/sovereign/`):** `egm-goldfish-review`, `dag-slice-orchestrator`, `clean-code-audit`, `skill-studio` e `database-hub`.
