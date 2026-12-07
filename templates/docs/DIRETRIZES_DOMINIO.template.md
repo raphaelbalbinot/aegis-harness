@@ -1,6 +1,7 @@
 # 🎨 Diretrizes de Domínio, Regras Criativas & Linguagem Ubíqua — {{PROJECT_NAME}}
 
-> **Status:** Documento Constitucional Ativo (`Regra 1.4` e `Regra 1.19` do `AGENTS.md`)
+> **Status:** Documento Constitucional Ativo — **Estado Atual Consolidado (*In-Place*)** (`Regra 1.2` do `AGENTS.md`)
+> **Política Anti-Tripona:** Edite sempre as seções existentes *in-place* e remova trechos obsoletos; **proibido** anexar seções cronológicas (`## Atualização dd/mm`, `## Fix #ID`, `## Changelog` — histórico pertence ao `git log`).
 > **Escopo:** Codifica as regras especialistas do domínio de negócio, parâmetros criativos/estilísticos, invariantes de qualidade e o glossário oficial da Linguagem Ubíqua (DDD).
 
 ---

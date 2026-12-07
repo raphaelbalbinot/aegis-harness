@@ -1,6 +1,7 @@
 # 📜 Constituição do Produto (PRD) — {{PROJECT_NAME}}
 
-> **Status:** Documento Constitucional Ativo (`Regra 1.4` do `AGENTS.md`)
+> **Status:** Documento Constitucional Ativo — **Estado Atual Consolidado (*In-Place*)** (`Regra 1.2` do `AGENTS.md`)
+> **Política Anti-Tripona:** Edite sempre as seções existentes *in-place* e remova trechos obsoletos; **proibido** anexar seções cronológicas (`## Atualização dd/mm`, `## Fix #ID`, `## Changelog` — histórico pertence ao `git log`).
 > **Escopo:** Define o propósito do produto, modelo de negócio, jornadas críticas de usuário, SLAs operacionais e travas de privacidade/segurança. Nenhuma funcionalidade deve ser implementada sem estar especificada neste documento.
 
 ---

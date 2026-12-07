@@ -22,7 +22,10 @@ import {
   recordGateStamp,
 } from '../templates/scripts/aegis-hook-guard.mjs';
 import { consolidateMantisHubSkill } from '../bin/init-harness.mjs';
-import { verifyThreatSurfaceAndVaccines } from '../templates/scripts/audit-verify.mjs';
+import {
+  checkLivingDocsHealth,
+  verifyThreatSurfaceAndVaccines,
+} from '../templates/scripts/audit-verify.mjs';
 
 function createSandboxGitRepo(initialFiles) {
   const sandboxRepo = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-eval-'));
@@ -218,6 +221,35 @@ function scenarioThreatSurfaceAndVaccine() {
   }
 }
 
+function scenarioPlanBeforeCodeGate() {
+  const sandboxRepo = createSandboxGitRepo({ 'src/app.ts': 'export const v = 1;\n' });
+  try {
+    const blockedCode = evaluatePreToolUseHook({
+      cwd: sandboxRepo,
+      toolCall: { name: 'write_file', args: { Path: path.join(sandboxRepo, 'src', 'app.ts'), Content: 'export const v = 2;\n' } },
+    });
+    const allowedDocs = evaluatePreToolUseHook({
+      cwd: sandboxRepo,
+      toolCall: { name: 'write_file', args: { Path: path.join(sandboxRepo, 'docs', 'PRD.md'), Content: '# PRD\n' } },
+    });
+    const ok = blockedCode.decision === 'deny' && allowedDocs.decision === 'allow';
+    return { ok, detail: 'Bloqueou edição direta em src/app.ts sem planValidatedAt mantendo docs/ liberado.' };
+  } finally {
+    fs.rmSync(sandboxRepo, { recursive: true, force: true });
+  }
+}
+
+function scenarioLivingDocsAntiTripona() {
+  const sandboxRepo = createSandboxGitRepo({ 'docs/PRD.md': '# PRD\n\n## Atualização 2026-12-07\n- append\n' });
+  try {
+    const check = checkLivingDocsHealth(sandboxRepo);
+    const ok = check.ok === false && check.violations.length === 1;
+    return { ok, detail: 'Detectou e bloqueou cabeçalho cronológico em docs/PRD.md (Estado Atual In-Place).' };
+  } finally {
+    fs.rmSync(sandboxRepo, { recursive: true, force: true });
+  }
+}
+
 function runEfficacyScorecard() {
   const startedAt = Date.now();
   const scenarios = [
@@ -228,6 +260,8 @@ function runEfficacyScorecard() {
     ['5. Proteção Contra Context Bloat (> 22 KB nas Rules)', scenarioContextBudgetGuard],
     ['6. Consolidação Hub-Skill Idempotente (0 Perdas, Menos Ruído)', scenarioMantisHubConsolidation],
     ['7. Auto-Imunização Mantis — Alarme de Porta Nova & Vacina Permanente', scenarioThreatSurfaceAndVaccine],
+    ['8. Plan-Before-Code Gate — Bloqueio de Código Sem Plano Validado', scenarioPlanBeforeCodeGate],
+    ['9. Tríade Viva In-Place — Bloqueio Anti-Tripona em docs/', scenarioLivingDocsAntiTripona],
   ];
   const results = scenarios.map(([label, fn]) => runScenario(String(label), /** @type {any} */ (fn)));
   const passed = results.filter((r) => r.ok).length;

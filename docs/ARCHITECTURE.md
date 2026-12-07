@@ -22,8 +22,8 @@
 O Aegis não utiliza banco de dados externo. Todo estado de governança é persistido em arquivos JSON determinísticos fora da árvore versionada (`.git/` e `scratch/`):
 
 1. **Carimbo de Portões (`.git/aegis-gate-stamp.json`):**
-   - Gravado por `audit-verify.mjs` (`auditVerifyPassedAt` + `verifiedBlobs` com *hashes* SHA-256 dos arquivos verificados), por `review.mjs` (`reviewDossierGeneratedAt`) e por `review.mjs --verify-goldfish` (`goldfishApprovedAt` + identificador do subagente e modelo auditado).
-   - Validado fisicamente pelo `aegis-hook-guard.mjs` tanto no interceptador `PreToolUse` quanto no `.git/hooks/pre-commit`.
+   - Gravado por `aegis-hook-guard.mjs` (`planValidatedAt` no *Plan-Before-Code Gate* após validação de `implementation_plan.md`, com suporte a Git worktrees via `commondir`), por `audit-verify.mjs` (`auditVerifyPassedAt` + `verifiedBlobs` com *hashes* SHA-256 e validação *in-place* da Tríade Viva via `living-docs-check.mjs`), por `review.mjs` (`reviewDossierGeneratedAt`) e por `review.mjs --verify-goldfish` (`goldfishApprovedAt` + identificador do subagente e modelo auditado).
+   - Validado fisicamente pelo `aegis-hook-guard.mjs` tanto no interceptador `PreToolUse` (bloqueando código-fonte sem `planValidatedAt`) quanto no `.git/hooks/pre-commit`.
 2. **Reserva de Planos & Hard Sandbox (`.git/active-plans/`):**
    - Gerenciado por `plan-collision.mjs` para impedir colisões entre *issues* paralelas e capturar/reverter *snapshots* SHA-256 por fatia DAG (`snapshot-slice` / `verify-slice --revert-unauthorized`).
 3. **Cache de Portões (`.git/aegis-gate-cache.json`) & Telemetria (`scratch/finops_history.jsonl`):**

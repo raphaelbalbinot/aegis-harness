@@ -1,6 +1,7 @@
 # 🏛️ Arquitetura Técnica & Contratos Imutáveis — {{PROJECT_NAME}}
 
-> **Status:** Documento Constitucional Ativo (`Regra 1.4` e `Regra 1.15` do `AGENTS.md`)
+> **Status:** Documento Constitucional Ativo — **Estado Atual Consolidado (*In-Place*)** (`Regra 1.2` do `AGENTS.md`)
+> **Política Anti-Tripona:** Edite sempre as seções existentes *in-place* e remova trechos obsoletos; **proibido** anexar seções cronológicas (`## Atualização dd/mm`, `## Fix #ID`, `## Changelog` — histórico pertence ao `git log`).
 > **Stack Detectada:** `{{STACK_SUMMARY}}` (`{{LANGUAGE}}`)
 > **Escopo:** Fonte única de verdade para topologia de serviços, contratos de API, separação de persistência, máquinas de estado e limites de execução em produção.
 

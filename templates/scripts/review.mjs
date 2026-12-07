@@ -14,6 +14,7 @@ import { pathToFileURL } from 'node:url';
 import { execFile, execFileSync } from 'node:child_process';
 import { computeIssueFinOpsMarkdown } from './aegis-finops-telemetry.mjs';
 import { recordGateStamp } from './aegis-hook-guard.mjs';
+import { buildLivingDocsAuditSection } from './living-docs-check.mjs';
 import {
   buildWiringAndUiAuditSection,
   detectTestOnlyExports,
@@ -339,7 +340,9 @@ function finalizeReviewDossier({ root, issueId, planPath, issueContent, planCont
       ? '- Requisitos Extraídos do Plano de Implementação:'
       : '- Contexto da Alteração Pontual (Sem Issue/Plano):';
 
-  const wiringAuditContent = buildWiringAndUiAuditSection(root, statusContent, diffContent);
+  const wiringBase = buildWiringAndUiAuditSection(root, statusContent, diffContent);
+  const livingDocsSection = buildLivingDocsAuditSection(root, statusContent);
+  const wiringAuditContent = livingDocsSection ? `${wiringBase}\n\n${livingDocsSection}` : wiringBase;
   const prompt = `${buildReviewPromptText({
     issueOrPlanHeader,
     issueOrPlanContent: issueId ? issueContent : planContent,

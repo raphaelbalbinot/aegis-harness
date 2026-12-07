@@ -33,6 +33,6 @@
 - **Tolerância Zero de Qualidade no Código do Motor:**
   - `npm run audit:clean-code` (`--enforce-zero-rules`): **0 violações** nas 22 regras de *Clean Code* (incluindo `R15 ≤ 3` parâmetros posicionais e `CRAP < 10`).
   - `npm test`: **100%** da suíte de governança verde (`tests/governance/*.test.mjs`).
-  - `node scripts/simulate-efficacy.mjs`: **7/7** cenários adversariais mitigados.
+  - `node scripts/simulate-efficacy.mjs`: **9/9** cenários adversariais mitigados.
   - Apresentação interativa (`docs/presentation/`): paridade bilíngue (`index.html` e `en.html`), 0 cores hex literais em SVGs (apenas tokens `var(--...)`) e 0 emojis como ícones.
 - **Skills Soberanas do Núcleo (`skills/sovereign/`):** `egm-goldfish-review`, `dag-slice-orchestrator`, `clean-code-audit`, `skill-studio` e `database-hub`.

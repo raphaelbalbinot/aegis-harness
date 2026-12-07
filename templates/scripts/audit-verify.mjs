@@ -11,6 +11,9 @@ import {
   recordGateStamp,
 } from './aegis-hook-guard.mjs';
 import { isSecuritySurfaceFile } from './blast-radius.mjs';
+import { checkLivingDocsHealth } from './living-docs-check.mjs';
+
+export { checkLivingDocsHealth };
 
 const TIMEOUT_MS = 600000;
 const SURFACE_HASH_LEN = 16;
@@ -479,11 +482,18 @@ function loadVerifiedConfig(repoRoot) {
   return { config, gates };
 }
 
-function assertPostGateChecks({ repoRoot, ruleBudget, threatRes, skillsBudget }) {
+function assertPostGateChecks({ repoRoot, ruleBudget, threatRes, skillsBudget, livingDocsRes }) {
   if (!ruleBudget.ok) process.exit(1);
   if (!threatRes.ok) {
     process.stderr.write(`${JSON.stringify({ event: 'threat_surface_failed', ...threatRes })}\n`);
     process.exit(1);
+  }
+  if (livingDocsRes && !livingDocsRes.ok) {
+    process.stderr.write(`${JSON.stringify({ event: 'living_docs_failed', ...livingDocsRes })}\n`);
+    process.exit(1);
+  }
+  for (const warn of livingDocsRes?.warnings ?? []) {
+    process.stderr.write(`[WARN] ${warn}\n`);
   }
   if (skillsBudget.warn === true) process.stderr.write('[WARN] Limite de skills excedido\n');
   recordGateStamp(repoRoot, 'auditVerifyPassedAt');
@@ -506,8 +516,9 @@ async function main() {
   const ruleBudget = checkRuleFilesBudget(repoRoot);
   const threatRes = verifyThreatSurfaceAndVaccines(repoRoot);
   const skillsBudget = checkSkillsFrontmatterBudget(repoRoot);
+  const livingDocsRes = checkLivingDocsHealth(repoRoot);
   await gatesPromise;
-  assertPostGateChecks({ repoRoot, ruleBudget, threatRes, skillsBudget });
+  assertPostGateChecks({ repoRoot, ruleBudget, threatRes, skillsBudget, livingDocsRes });
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

@@ -45,6 +45,8 @@ const WRITE_TOOL_NAMES = new Set([
   'Edit',
   'MultiEdit',
 ]);
+const PRE_PLAN_ALLOWED_DIR_RE = /^(?:docs|scratch|workspace|\.agents?|\.claude|\.cursor|\.opencode|\.kiro|\.github)\//i;
+const PRE_PLAN_ALLOWED_FILE_RE = /^(?:implementation_plan\.md|README[^/]*\.md|CHANGELOG\.md|\.gitignore)$/i;
 
 function runGitSafe(args, cwd, inputText) {
   try {
@@ -202,7 +204,7 @@ export function recordGateStamp(repoRoot, stampField) {
 
   baseStamp.headSha = headSha;
   baseStamp[stampField] = new Date().toISOString();
-  if (stampField !== 'goldfishApprovedAt') {
+  if (stampField === 'auditVerifyPassedAt' || stampField === 'reviewDossierGeneratedAt') {
     baseStamp.verifiedBlobs = verifiedBlobs;
   }
   if (stampField === 'auditVerifyPassedAt') baseStamp.auditVerifyBlobs = verifiedBlobs;
@@ -525,20 +527,75 @@ function validateFinalPlanContent(planText) {
   return { ok: true, reason: '' };
 }
 
+function isPrePlanAllowedPath(filePath, repoRoot) {
+  const absRoot = path.resolve(repoRoot);
+  const absTarget = path.resolve(absRoot, filePath);
+  const normRoot = absRoot.replace(/\\/g, '/').replace(/\/+$/, '');
+  const normTarget = absTarget.replace(/\\/g, '/');
+  const cmpRoot = process.platform === 'win32' ? normRoot.toLowerCase() : normRoot;
+  const cmpTarget = process.platform === 'win32' ? normTarget.toLowerCase() : normTarget;
+  if (cmpTarget !== cmpRoot && !cmpTarget.startsWith(`${cmpRoot}/`)) return true;
+  const relPosix = path.relative(absRoot, absTarget).replace(/\\/g, '/');
+  return PRE_PLAN_ALLOWED_DIR_RE.test(relPosix) || PRE_PLAN_ALLOWED_FILE_RE.test(relPosix);
+}
+
+function readStampForPlanCheck(gitDir, currentHead) {
+  const stamp = readJsonOrNull(path.join(gitDir, 'aegis-gate-stamp.json'));
+  return Boolean(stamp?.planValidatedAt && stamp.headSha === currentHead);
+}
+
+function hasValidPlanAuthorization(repoRoot) {
+  if (process.env.AEGIS_PLAN_BYPASS === '1') return true;
+  if (!fs.existsSync(path.join(repoRoot, '.git'))) return true;
+  const gitDir = resolveGitDir(repoRoot);
+  const currentHead = readHeadShaOrUnborn(repoRoot);
+  if (readStampForPlanCheck(gitDir, currentHead)) return true;
+  if (gitDir.replace(/\\/g, '/').includes('/.git/worktrees/')) {
+    const commonDirFile = path.join(gitDir, 'commondir');
+    const commonGitDir = fs.existsSync(commonDirFile)
+      ? path.resolve(gitDir, fs.readFileSync(commonDirFile, 'utf8').trim())
+      : path.resolve(gitDir, '..', '..');
+    return readStampForPlanCheck(commonGitDir, currentHead);
+  }
+  return false;
+}
+
+function recordPlanStampIfGitRepo(cwd) {
+  const repoRoot = resolveRepoRoot(cwd);
+  if (fs.existsSync(path.join(repoRoot, '.git'))) {
+    recordGateStamp(repoRoot, 'planValidatedAt');
+  }
+}
+
+function evaluatePlanSubmission(normReq) {
+  const finalContent = simulatePlanContent(normReq);
+  const isFinalSubmission = normReq.host === 'antigravity' ? normReq.requestFeedback === true : !isDraftPlanHeader(finalContent);
+  const validation = validateFinalPlanContent(finalContent);
+  if (!isFinalSubmission) {
+    if (validation.ok) recordPlanStampIfGitRepo(normReq.cwd);
+    return buildAllowDecision();
+  }
+  if (!validation.ok) return buildDenyDecision(validation.reason);
+  recordPlanStampIfGitRepo(normReq.cwd);
+  return buildAllowDecision();
+}
+
 function evaluateWriteGuard(normReq) {
   if (!normReq.filePath) return null;
   if (isProtectedGuardrailPath(normReq.filePath)) {
     return buildDenyDecision(`Proteção de Guardrail (F-07): edição autônoma bloqueada em ${normReq.filePath}.`);
   }
   const normPath = normReq.filePath.replace(/\\/g, '/');
-  if (normPath !== 'implementation_plan.md' && !normPath.endsWith('/implementation_plan.md')) return null;
-
-  const finalContent = simulatePlanContent(normReq);
-  const isFinalSubmission = normReq.host === 'antigravity' ? normReq.requestFeedback === true : !isDraftPlanHeader(finalContent);
-  if (!isFinalSubmission) return buildAllowDecision();
-
-  const validation = validateFinalPlanContent(finalContent);
-  return validation.ok ? buildAllowDecision() : buildDenyDecision(validation.reason);
+  if (normPath === 'implementation_plan.md' || normPath.endsWith('/implementation_plan.md')) {
+    return evaluatePlanSubmission(normReq);
+  }
+  const repoRoot = resolveRepoRoot(normReq.cwd);
+  if (!isPrePlanAllowedPath(normReq.filePath, repoRoot) && !hasValidPlanAuthorization(repoRoot)) {
+    return buildDenyDecision(
+      'BUILD bloqueado (Plan-Before-Code Gate): nenhum plano validado (planValidatedAt) para o HEAD atual. Rode blast-radius e valide implementation_plan.md (Confidence >= 95%, Gherkin, 1º Goldfish GF-01) antes de editar código-fonte.'
+    );
+  }
+  return null;
 }
 
 function isGitCommitCommand(rawCommand) {
@@ -553,6 +610,22 @@ function hasBannedCommitFlags(rawCommand) {
   return /(?:\s|^)(?:-[a-zA-Z]*[an][a-zA-Z]*|--all|--no-verify)(?=\s|$)/.test(stripped);
 }
 
+const HARNESS_META_COMMIT_RE = /^(?:(?:\.agents?|\.claude|\.cursor|\.opencode|\.kiro|\.github|docs|rules|scripts|workspace)\/|AGENTS\.md$|CLAUDE\.md$|harness\.config\.json$|knip\.jsonc?$|\.dependency-cruiser\.c?js$|sgconfig\.yml$)/;
+
+function validateStagedEntry({ relFile, stagedSha, stamp, allowedScope, verifiedBlobs }) {
+  const isHarnessMeta = HARNESS_META_COMMIT_RE.test(relFile);
+  if (!isHarnessMeta && allowedScope.length === 0 && !stamp.planValidatedAt) {
+    return { ok: false, reason: `Anti-Burla: commit de código-fonte ("${relFile}") sem planValidatedAt ou blastRadiusEvaluation.` };
+  }
+  if (!isHarnessMeta && allowedScope.length > 0 && !allowedScope.includes(relFile)) {
+    return { ok: false, reason: `Anti-Burla: arquivo "${relFile}" fora do escopo avaliado no blast-radius.` };
+  }
+  if (!verifiedBlobs[relFile] || verifiedBlobs[relFile] !== stagedSha) {
+    return { ok: false, reason: `Anti-Burla: blob staged de "${relFile}" diverge do carimbo verificado.` };
+  }
+  return { ok: true, reason: '' };
+}
+
 function verifyStagedBlobsAgainstStamp(repoRoot, stamp) {
   const gitDir = resolveGitDir(repoRoot);
   if (!fs.existsSync(path.join(gitDir, 'HEAD'))) return { ok: true, reason: '' };
@@ -565,19 +638,13 @@ function verifyStagedBlobsAgainstStamp(repoRoot, stamp) {
   const allowedScope = stamp.blastRadiusEvaluation?.evaluatedFiles ?? [];
   const verifiedBlobs = stamp.verifiedBlobs ?? {};
   for (const line of diffRaw.split(/\r?\n/)) {
-    if (!line.trim()) continue;
     const [meta, rawFile] = line.split('\t');
     if (!meta || !rawFile) continue;
     const relFile = rawFile.replace(/\\/g, '/');
-    const statusChar = meta.trim().slice(-1);
-    const stagedSha = statusChar === 'D' ? DELETED_BLOB_SHA : (meta.trim().split(/\s+/)[3] ?? '');
-    const isHarnessMeta = /^(?:(?:\.agents?|\.claude|\.cursor|\.opencode|\.kiro|\.github|docs|rules|scripts|workspace)\/|AGENTS\.md$|CLAUDE\.md$|harness\.config\.json$|knip\.jsonc?$|\.dependency-cruiser\.c?js$|sgconfig\.yml$)/.test(relFile);
-    if (allowedScope.length > 0 && !isHarnessMeta && !allowedScope.includes(relFile)) {
-      return { ok: false, reason: `Anti-Burla: arquivo "${relFile}" fora do escopo avaliado no blast-radius.` };
-    }
-    if (!verifiedBlobs[relFile] || verifiedBlobs[relFile] !== stagedSha) {
-      return { ok: false, reason: `Anti-Burla: blob staged de "${relFile}" diverge do carimbo verificado.` };
-    }
+    const trimmedMeta = meta.trim();
+    const stagedSha = trimmedMeta.endsWith('D') ? DELETED_BLOB_SHA : (trimmedMeta.split(/\s+/)[3] ?? '');
+    const check = validateStagedEntry({ relFile, stagedSha, stamp, allowedScope, verifiedBlobs });
+    if (!check.ok) return check;
   }
   return { ok: true, reason: '' };
 }

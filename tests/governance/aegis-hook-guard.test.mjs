@@ -486,6 +486,7 @@ describe('aegis-hook-guard.mjs — Guardrail Determinístico Nativo (GF-01, GF-0
       execFileSync('git', ['rm', 'obsolete.txt'], { cwd: gitTmp, stdio: 'ignore' });
       fs.writeFileSync(path.join(gitTmp, 'added.txt'), 'verified line\n', 'utf8');
       execFileSync('git', ['add', 'added.txt'], { cwd: gitTmp, stdio: 'ignore' });
+      recordGateStamp(gitTmp, 'planValidatedAt');
       recordGateStamp(gitTmp, 'auditVerifyPassedAt');
       recordGateStamp(gitTmp, 'reviewDossierGeneratedAt');
       recordGateStamp(gitTmp, 'goldfishApprovedAt');
@@ -651,5 +652,79 @@ describe('aegis-hook-guard.mjs — Guardrail Determinístico Nativo (GF-01, GF-0
 
     const noDependsOnPlan = `${flatSlicesPlan}\n## 🕸️ Grafo de Dependências\n\`\`\`mermaid\nflowchart LR\n  F1 --> F2\n\`\`\`\n| Fatia | Onda |\n| **Fatia 1** | Onda 1 |`;
     checkBoth(noDependsOnPlan, /depends_on/i);
+  });
+
+  it('Cenário 15: Plan-Before-Code Gate bloqueia código sem planValidatedAt, libera docs/, grava stamp ao validar plano e fecha bypass no commit (BDD-01..03, GF-01..05)', () => {
+    const tmpRepo = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-plan-gate-'));
+    try {
+      execFileSync('git', ['init'], { cwd: tmpRepo, stdio: 'ignore' });
+      execFileSync('git', ['config', 'user.email', 't@aegis.local'], { cwd: tmpRepo, stdio: 'ignore' });
+      execFileSync('git', ['config', 'user.name', 'Test'], { cwd: tmpRepo, stdio: 'ignore' });
+      fs.writeFileSync(path.join(tmpRepo, 'README.md'), '# init\n', 'utf8');
+      execFileSync('git', ['add', 'README.md'], { cwd: tmpRepo, stdio: 'ignore' });
+      execFileSync('git', ['commit', '-m', 'init'], { cwd: tmpRepo, stdio: 'ignore' });
+
+      // 1. Escrita direta em src/ sem plano validado deve ser NEGADA (BDD-01)
+      const denyCode = evaluatePreToolUseHook({
+        cwd: tmpRepo,
+        toolCall: { name: 'write_file', args: { Path: path.join(tmpRepo, 'src', 'service.ts'), Content: 'export const x = 1;\n' } },
+      });
+      assert.equal(denyCode.decision, 'deny');
+      assert.match(denyCode.reason, /Plan-Before-Code Gate/i);
+
+      // 2. Escrita em docs/PRD.md antes do plano deve ser PERMITIDA (BDD-01)
+      const allowDocs = evaluatePreToolUseHook({
+        cwd: tmpRepo,
+        toolCall: { name: 'write_file', args: { Path: path.join(tmpRepo, 'docs', 'PRD.md'), Content: '# PRD\n' } },
+      });
+      assert.equal(allowDocs.decision, 'allow');
+
+      // 3. Commit de código sem planValidatedAt nem blastRadiusEvaluation deve ser NEGADO (BDD-03)
+      fs.mkdirSync(path.join(tmpRepo, 'src'), { recursive: true });
+      fs.writeFileSync(path.join(tmpRepo, 'src', 'service.ts'), 'export const x = 1;\n', 'utf8');
+      execFileSync('git', ['add', 'src/service.ts'], { cwd: tmpRepo, stdio: 'ignore' });
+      recordGateStamp(tmpRepo, 'auditVerifyPassedAt');
+      recordGateStamp(tmpRepo, 'reviewDossierGeneratedAt');
+      recordGateStamp(tmpRepo, 'goldfishApprovedAt');
+      const denyCommitNoPlan = evaluatePreToolUseHook({
+        cwd: tmpRepo,
+        toolCall: { name: 'run_command', args: { CommandLine: 'git commit -m "feat: bypass plan"' } },
+      });
+      assert.equal(denyCommitNoPlan.decision, 'deny');
+      assert.match(denyCommitNoPlan.reason, /planValidatedAt|blastRadiusEvaluation/i);
+
+      // 4. Submissão de implementation_plan.md válido grava planValidatedAt sem corromper verifiedBlobs (BDD-02, GF-02, GF-05)
+      const validPlan = [
+        '# Plano Válido',
+        '## 🎯 Confidence Gate (≥ 95%)',
+        '- Escopo: 98%',
+        '## Cenários BDD',
+        'Dado X Quando Y Então Z',
+        '## 🐠 Relatório Cold Spec Review (EGM Goldfish)',
+        '| **GF-01** | OK | Sem pendências |',
+      ].join('\n');
+      const allowPlan = evaluatePreToolUseHook({
+        cwd: tmpRepo,
+        toolCall: {
+          name: 'write_file',
+          args: { Path: path.join(os.tmpdir(), 'brain-test', 'implementation_plan.md'), Content: validPlan, ArtifactMetadata: { RequestFeedback: false } },
+        },
+      });
+      assert.equal(allowPlan.decision, 'allow');
+
+      // 5. Após planValidatedAt gravado, escrita em src/service.ts e commit são PERMITIDOS (BDD-02)
+      const allowCodeAfterPlan = evaluatePreToolUseHook({
+        cwd: tmpRepo,
+        toolCall: { name: 'write_file', args: { Path: path.join(tmpRepo, 'src', 'service.ts'), Content: 'export const x = 2;\n' } },
+      });
+      assert.equal(allowCodeAfterPlan.decision, 'allow');
+      const allowCommitAfterPlan = evaluatePreToolUseHook({
+        cwd: tmpRepo,
+        toolCall: { name: 'run_command', args: { CommandLine: 'git commit -m "feat: with plan"' } },
+      });
+      assert.equal(allowCommitAfterPlan.decision, 'allow');
+    } finally {
+      fs.rmSync(tmpRepo, { recursive: true, force: true });
+    }
   });
 });

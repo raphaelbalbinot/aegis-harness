@@ -22,7 +22,7 @@
   - Telemetria FinOps obrigatória em entregas medidas via `compare-roi.mjs` (rastreamento recursivo de `transcript.jsonl` do pai e subagentes).
 - **Métricas de Sucesso (KPIs):**
   - **0%** de desvios de governança após os portões determinísticos e duplo auditor *Goldfish*;
-  - **100%** (7/7) dos cenários adversariais bloqueados no simulador determinístico (`scripts/simulate-efficacy.mjs`);
+  - **100%** (9/9) dos cenários adversariais bloqueados no simulador determinístico (`scripts/simulate-efficacy.mjs`);
   - **100%** dos testes de governança verdes (`npm test`) e **0 violações** nas 22 regras de *Clean Code* (`CRAP < 10`).
 
 ---
@@ -31,12 +31,12 @@
 | ID | Funcionalidade / Jornada | Critério de Aceite Resumido (BDD) | Prioridade |
 | :--- | :--- | :--- | :---: |
 | `RF-01` | Bootstrap & Upgrade Não-Destrutivo Multi-IDE | Dado um repositório *greenfield* ou *brownfield* (Windows/Linux/macOS), quando o usuário executa `init-harness.mjs --upgrade`, então o motor (`scripts/`, `.agents/skills/`, *hooks*) é atualizado preservando `docs/`, `THREAT_MODEL.md` e regras customizadas. | P0 |
-| `RF-02` | Ciclo Fechado de 6 Etapas Transparente | Dado um pedido de implementação, quando o agente conduz o ciclo (`DEFINE → PLAN → BUILD → VERIFY → REVIEW → SHIP`), então bloqueia código prematuro, exige `Confidence Gate ≥ 95%`, BDD Gherkin e autorização humana antes de `BUILD` e `SHIP`. | P0 |
+| `RF-02` | Ciclo Fechado de 6 Etapas & *Plan-Before-Code Gate* | Dado um pedido de implementação, quando o agente conduz o ciclo (`DEFINE → PLAN → BUILD → VERIFY → REVIEW → SHIP`), então bloqueia fisicamente edição de código-fonte sem `planValidatedAt`, exige `Confidence Gate ≥ 95%`, BDD Gherkin e autorização humana antes de `BUILD` e `SHIP`. | P0 |
 | `RF-03` | Duplo Portão *Goldfish* Anti-Teatro | Dado um plano ou *diff* pronto para entrega, quando `review.mjs --verify-goldfish <subagent-id>` executa, então verifica o *transcript* real de subagente independente, rejeita modelos leves e grava `goldfishApprovedAt` com *blobs* verificados. | P0 |
-| `RF-04` | Esteira de 12 Portões & Auto-Imunização *Mantis* | Dado um conjunto de alterações, quando `audit-verify.mjs` executa sem *shell*, então valida lockfile, AST, fronteiras, código morto, tipos, testes, 22 regras *Clean Code*, orçamento `< 22 KB`, `aegis-surface-hash` e vacinas `TM-*`. | P0 |
+| `RF-04` | Esteira de 12 Portões, Auto-Imunização *Mantis* & Tríade Viva *In-Place* | Dado um conjunto de alterações, quando `audit-verify.mjs` executa sem *shell*, então valida lockfile, AST, fronteiras, código morto, tipos, testes, 22 regras *Clean Code*, orçamento `< 22 KB`, `aegis-surface-hash`, vacinas `TM-*` e integridade *in-place* (Anti-Tripona) da Tríade Viva. | P0 |
 | `RF-05` | Isolamento de Fatias DAG (*Hard Sandbox* SHA-256) | Dado um plano multi-fatia, quando um trabalhador modifica arquivo fora de sua fatia autorizada, então `plan-collision.mjs verify-slice --revert-unauthorized` detecta a divergência SHA-256 e reverte a mutação não autorizada. | P0 |
 | `RF-06` | Consolidação *Hub-Skill* & *Fallback* Offline | Dado o catálogo de 75 *skills* fixadas por `SHA-40` em `sources.manifest.json`, quando o instalador executa (online ou `--offline`), então consolida os 14 hubs canônicos de forma idempotente e sem dependência de rede externa. | P1 |
-| `RF-07` | Telemetria FinOps & Simulação Adversarial | Dado um avaliador sem chaves de API, quando executa `node scripts/simulate-efficacy.mjs`, então reproduz 7 ataques determinísticos com scorecard objetivo; em entregas com LLM, `compare-roi.mjs` contabiliza custo real e *cache hit*. | P1 |
+| `RF-07` | Telemetria FinOps & Simulação Adversarial | Dado um avaliador sem chaves de API, quando executa `node scripts/simulate-efficacy.mjs`, então reproduz 9 ataques determinísticos com scorecard objetivo; em entregas com LLM, `compare-roi.mjs` contabiliza custo real e *cache hit*. | P1 |
 
 ---
 
