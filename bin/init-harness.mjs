@@ -456,11 +456,16 @@ function moveSubSkillIntoReferences(targetSkillsDir, refsDir, subName) {
   return fs.existsSync(destMd);
 }
 
-function upsertHubIndexBlock(hubSkillMd, sectionHeading, refNames) {
+const HUB_GUARDRAIL_NOTES = {
+  archify: '> **Aegis Offline Guardrail:** sempre execute scripts do Archify com `ARCHIFY_UPDATE_CHECK_DISABLED=1` (as versões são geridas pelo Aegis via `sources.manifest.json`).',
+};
+
+function upsertHubIndexBlock(hubSkillMd, { heading, refNames, note = '' }) {
   if (refNames.length === 0 || !fs.existsSync(hubSkillMd)) return;
   const current = fs.readFileSync(hubSkillMd, 'utf8');
   const lines = refNames.sort().map((name) => `- \`references/${name}.md\``).join('\n');
-  const block = `<!-- AEGIS-HUB-INDEX:START -->\n## ${sectionHeading}\n${lines}\n<!-- AEGIS-HUB-INDEX:END -->`;
+  const noteBlock = note ? `\n\n${note}` : '';
+  const block = `<!-- AEGIS-HUB-INDEX:START -->\n## ${heading}\n${lines}${noteBlock}\n<!-- AEGIS-HUB-INDEX:END -->`;
   const updated = current.includes('<!-- AEGIS-HUB-INDEX:START -->')
     ? current.replace(/<!-- AEGIS-HUB-INDEX:START -->[\s\S]*?<!-- AEGIS-HUB-INDEX:END -->/, () => block)
     : `${current.trimEnd()}\n\n${block}\n`;
@@ -482,7 +487,7 @@ export function consolidateMantisHubSkill(targetSkillsDir) {
     if (!entry.isDirectory() || !entry.name.startsWith('mantis-') || MANTIS_ISOLATED_TOP.has(entry.name)) continue;
     if (moveSubSkillIntoReferences(targetSkillsDir, refsDir, entry.name)) moved.push(entry.name);
   }
-  upsertHubIndexBlock(path.join(hubDir, 'SKILL.md'), 'Estágios Consolidados em `references/`', moved);
+  upsertHubIndexBlock(path.join(hubDir, 'SKILL.md'), { heading: 'Estágios Consolidados em `references/`', refNames: moved });
   return moved.sort();
 }
 
@@ -502,7 +507,11 @@ export function consolidateSkillHubs(targetSkillsDir) {
     const refsDir = path.join(hubDir, 'references');
     fs.mkdirSync(refsDir, { recursive: true });
     const activeRefs = subSkills.filter((sub) => moveSubSkillIntoReferences(targetSkillsDir, refsDir, sub));
-    upsertHubIndexBlock(path.join(hubDir, 'SKILL.md'), 'Sub-Skills Consolidadas (`references/`)', activeRefs);
+    upsertHubIndexBlock(path.join(hubDir, 'SKILL.md'), {
+      heading: 'Sub-Skills Consolidadas (`references/`)',
+      refNames: activeRefs,
+      note: HUB_GUARDRAIL_NOTES[hubName] ?? '',
+    });
   }
 }
 

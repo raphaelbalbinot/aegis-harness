@@ -56,9 +56,13 @@ Do not rely on the numeric score alone. A low score can miss semantic risk, and 
 1. **Resolve the target:** Accept a local skill directory, downloaded archive, or repository URL (clone to temp dir without running installer scripts).
 2. **Run the static scan (if `skillspector` is available):**
    ```bash
-   skillspector scan "$TARGET" --no-llm --format json --output /tmp/skill-inspector-report.json
+   # Linux / macOS:
+   skillspector scan "$TARGET" --no-llm --format json --output /tmp/skill-studio-report.json
+
+   # Windows (SkillSpector rejects --output on Windows; redirect stdout outside the scan target instead):
+   skillspector scan "$TARGET" --no-llm --format json > "$env:TEMP\skill-studio-report.json"
    ```
-   If the command exits non-zero or `skillspector` is absent, inspect any partial report and record that the static line was incomplete.
+   If the command exits non-zero, times out on oversized artifact trees, or `skillspector` is absent, inspect any partial report, record that the static line was incomplete, and continue with manual source review.
 3. **Read the target source:** Always inspect `SKILL.md`, executable scripts, dependency files, MCP manifests/server code, tool declarations, and files cited by HIGH/CRITICAL/MEDIUM findings.
 4. **Apply 10-axis semantic review:**
    - **Purpose fit:** Does the implementation do only what the description promises?

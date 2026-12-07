@@ -89,41 +89,44 @@
         <!-- SLIDE 02: WHY IT MATTERS -->
         <section class="slide" role="tabpanel" id="slide-02" aria-labelledby="tab-02" data-title="Why the cycle exists" hidden>
           <div class="slide-header">
-            <h2 class="slide-title">Day 1 speed does not survive Day 30</h2>
-            <p class="slide-lead">Without rails, AI accelerates in week one and stalls in week two under regressions and rework. The Harness trades blind haste for compounding velocity.</p>
+            <h2 class="slide-title">Unguarded initial speed does not sustain itself</h2>
+            <p class="slide-lead">Following Fowler's <em>Design Stamina Hypothesis</em> (2007) and empirical data across 211M lines (GitClear, 2025: short-term churn rose from 3.1% to 5.7% while refactoring fell below 10%), unguarded AI stalls under rework. The Harness sustains compounding delivery.</p>
           </div>
 
           <div class="diagram-well">
-            <svg class="diagram-svg" width="100%" viewBox="0 0 1200 300" role="img" aria-label="Delivery velocity curve from Day 1 to Day 30: unguarded Vibe Coding drops sharply after Day 7 while Aegis Harness climbs steadily">
-              <line x1="80" y1="30" x2="80" y2="245" stroke="var(--color-rule)" stroke-width="1.5"/>
-              <line x1="80" y1="245" x2="1140" y2="245" stroke="var(--color-rule)" stroke-width="1.5"/>
-              <line x1="80" y1="138" x2="1140" y2="138" stroke="var(--color-rule)" stroke-dasharray="6 6" stroke-width="1"/>
-              <line x1="360" y1="30" x2="360" y2="245" stroke="var(--color-rule)" stroke-dasharray="6 6" stroke-width="1.5"/>
+            <svg class="diagram-svg" width="100%" viewBox="0 0 1200 310" role="img" aria-label="Conceptual model adapted from Martin Fowler's Design Stamina Hypothesis (2007): unguarded Vibe Coding accelerates early then stalls past the design payoff line, while Aegis Harness maintains sustainable cumulative delivery">
+              <line x1="96" y1="26" x2="96" y2="242" stroke="var(--color-rule)" stroke-width="1.5"/>
+              <line x1="96" y1="242" x2="1140" y2="242" stroke="var(--color-rule)" stroke-width="1.5"/>
+              <line x1="96" y1="138" x2="1140" y2="138" stroke="var(--color-rule)" stroke-dasharray="6 6" stroke-width="1"/>
+              <line x1="400" y1="26" x2="400" y2="242" stroke="var(--color-rule)" stroke-dasharray="6 6" stroke-width="1.5"/>
 
-              <path d="M 88 205 C 180 58, 265 52, 360 122 C 530 192, 790 226, 1120 232" fill="none" stroke="var(--heat-2)" stroke-width="4"/>
-              <path d="M 88 220 C 195 168, 275 142, 360 122 C 555 86, 815 58, 1120 42" fill="none" stroke="var(--color-accent)" stroke-width="4"/>
+              <path d="M 104 234 C 190 156, 285 134, 400 138 C 610 144, 850 162, 1120 176" fill="none" stroke="var(--heat-2)" stroke-width="4"/>
+              <path d="M 104 236 C 215 212, 310 182, 400 138 C 590 88, 845 54, 1120 34" fill="none" stroke="var(--color-accent)" stroke-width="4"/>
 
-              <circle cx="360" cy="122" r="7" fill="var(--color-accent)"/>
-              <circle cx="1120" cy="42" r="7" fill="var(--color-accent)"/>
-              <circle cx="1120" cy="232" r="7" fill="var(--heat-2)"/>
+              <circle cx="400" cy="138" r="7" fill="var(--color-accent)"/>
+              <circle cx="1120" cy="34" r="7" fill="var(--color-accent)"/>
+              <circle cx="1120" cy="176" r="7" fill="var(--heat-2)"/>
 
-              <text x="376" y="48" font-size="16" class="svg-muted">Inflection point (Day 7)</text>
-              <text x="770" y="44" font-size="18" font-weight="500" class="svg-ink">With Aegis Harness (compounding velocity)</text>
-              <text x="740" y="218" font-size="17" class="svg-muted">No rails, Vibe Coding (rework and regression)</text>
+              <text x="416" y="46" font-size="15.5" class="svg-muted">Design Payoff Line (Fowler, 2007)</text>
+              <text x="730" y="38" font-size="17.5" font-weight="500" class="svg-ink">With Aegis Harness (sustainable delivery)</text>
+              <text x="690" y="206" font-size="16.5" class="svg-muted">No rails / Vibe Coding (technical debt plateau)</text>
 
-              <text x="68" y="42" text-anchor="end" font-size="15" class="svg-muted">High</text>
-              <text x="68" y="248" text-anchor="end" font-size="15" class="svg-muted">Low</text>
-              <text x="88" y="276" font-size="15" class="svg-muted">Day 1</text>
-              <text x="342" y="276" font-size="15" class="svg-muted">Day 7</text>
-              <text x="710" y="276" font-size="15" class="svg-muted">Day 15</text>
-              <text x="1080" y="276" font-size="15" class="svg-ink">Day 30+</text>
+              <text x="84" y="42" text-anchor="end" font-size="14" class="svg-muted">High</text>
+              <text x="84" y="142" text-anchor="end" font-size="13.5" class="svg-muted">Cumulative</text>
+              <text x="84" y="160" text-anchor="end" font-size="13.5" class="svg-muted">delivery</text>
+              <text x="84" y="244" text-anchor="end" font-size="14" class="svg-muted">Low</text>
+              <text x="104" y="272" font-size="14.5" class="svg-muted">Start</text>
+              <text x="400" y="272" text-anchor="middle" font-size="14.5" class="svg-muted">Crossover point</text>
+              <text x="1120" y="272" text-anchor="end" font-size="14.5" class="svg-ink">Codebase evolution</text>
+              <text x="618" y="298" text-anchor="middle" font-size="13" class="svg-muted">Conceptual model adapted from Fowler (2007); empirical evidence of unguarded degradation: GitClear (2025, 211M lines)</text>
             </svg>
           </div>
 
           <div class="tech-strip">
-            <span class="tech-strip__label">Technical layer</span>
+            <span class="tech-strip__label">Sources &amp; locks</span>
+            <span class="tech-tag">Fowler (2007): Design Stamina</span>
+            <span class="tech-tag">GitClear (2025): Churn 3.1%→5.7%</span>
             <span class="tech-tag">Zero self-review bias</span>
-            <span class="tech-tag">Two-Cycle Workflow</span>
             <span class="tech-tag">Physical PreToolUse locks</span>
           </div>
         </section>
@@ -593,10 +596,10 @@
           </div>
 
           <div class="diagram-well">
-            <svg class="diagram-svg" width="100%" viewBox="0 0 1560 404" role="img" aria-label="7-block repository architecture: Constitution at top connects Living Docs, Aegis Core Skills (4), and Ecosystem Skills (56), which drive Deterministic Engines, writing proofs to State and Stamps, verified by Execution Guards guided by Constitution locks">
-              <rect x="570" y="12" width="420" height="84" rx="14" fill="var(--color-paper)" stroke="var(--color-rule)" stroke-width="1.5"/>
+            <svg class="diagram-svg" width="100%" viewBox="0 0 1560 404" role="img" aria-label="7-block repository architecture for Aegis v2.1.0: Constitution at top connects Living Docs, Aegis Sovereign Skills (5), and Ecosystem Skills (70 across 14 Hubs), which drive Deterministic Engines, writing proofs to State and Stamps, verified by Execution Guards guided by Constitution locks">
+              <rect x="530" y="12" width="500" height="84" rx="14" fill="var(--color-paper)" stroke="var(--color-rule)" stroke-width="1.5"/>
               <text x="780" y="48" text-anchor="middle" font-size="21" font-weight="500" class="svg-ink">1. Constitution</text>
-              <text x="780" y="74" text-anchor="middle" font-size="15" class="svg-muted">AGENTS.md (&lt; 22 KB) + .agents/rules/</text>
+              <text x="780" y="74" text-anchor="middle" font-size="15" class="svg-muted">AGENTS.md (&lt; 6 KB) + .agents/rules/ (&lt; 22 KB)</text>
 
               <line x1="780" y1="96" x2="780" y2="146" stroke="var(--color-accent)" stroke-width="2.5"/>
               <polygon points="780,152 773,140 787,140" fill="var(--color-accent)"/>
@@ -612,15 +615,15 @@
 
               <rect x="60" y="154" width="400" height="88" rx="14" fill="var(--color-paper)" stroke="var(--color-rule)" stroke-width="1.5"/>
               <text x="260" y="192" text-anchor="middle" font-size="20" font-weight="500" class="svg-ink">2. Living Docs</text>
-              <text x="260" y="220" text-anchor="middle" font-size="15" class="svg-muted">PRD, Architecture, Rules &amp; THREAT_MODEL</text>
+              <text x="260" y="220" text-anchor="middle" font-size="15" class="svg-muted">PRD, Architecture, FinOps &amp; THREAT_MODEL</text>
 
               <rect x="580" y="154" width="400" height="88" rx="14" fill="var(--color-paper)" stroke="var(--color-rule)" stroke-width="1.5"/>
-              <text x="780" y="192" text-anchor="middle" font-size="20" font-weight="500" class="svg-ink">3. Aegis Core Skills (4)</text>
-              <text x="780" y="220" text-anchor="middle" font-size="14.5" class="svg-muted">Goldfish, DAG, Clean Code, Skill Inspector</text>
+              <text x="780" y="192" text-anchor="middle" font-size="20" font-weight="500" class="svg-ink">3. Sovereign Skills (5)</text>
+              <text x="780" y="220" text-anchor="middle" font-size="14.5" class="svg-muted">Goldfish, DAG, Clean Code, Skill Studio, DB Hub</text>
 
               <rect x="1080" y="154" width="400" height="88" rx="14" fill="var(--color-paper)" stroke="var(--color-rule)" stroke-width="1.5"/>
-              <text x="1280" y="192" text-anchor="middle" font-size="20" font-weight="500" class="svg-ink">4. Ecosystem (57 + MCPs)</text>
-              <text x="1280" y="220" text-anchor="middle" font-size="14.5" class="svg-muted">Osmani, Mantis, Safe-Anything, Archify, Hallmark</text>
+              <text x="1280" y="192" text-anchor="middle" font-size="20" font-weight="500" class="svg-ink">4. Ecosystem (70 in 14 Hubs)</text>
+              <text x="1280" y="220" text-anchor="middle" font-size="14.5" class="svg-muted">Osmani, Mantis, Archify, Hallmark, DemoLab, DBs</text>
 
               <line x1="260" y1="242" x2="260" y2="294" stroke="var(--color-accent)" stroke-width="2.5"/>
               <polygon points="260,300 253,288 267,288" fill="var(--color-accent)"/>
@@ -648,7 +651,7 @@
               <text x="1280" y="340" text-anchor="middle" font-size="20" font-weight="500" class="svg-accent-ink">7. Execution Guards</text>
               <text x="1280" y="368" text-anchor="middle" font-size="15" class="svg-accent-ink">hooks.json + aegis-hook-guard</text>
 
-              <path d="M 990 54 L 1510 54 L 1510 346 L 1488 346" fill="none" stroke="var(--heat-3)" stroke-width="2.5" stroke-dasharray="7 5"/>
+              <path d="M 1030 54 L 1510 54 L 1510 346 L 1488 346" fill="none" stroke="var(--heat-3)" stroke-width="2.5" stroke-dasharray="7 5"/>
               <polygon points="1480,346 1492,339 1492,353" fill="var(--heat-3)"/>
               <text x="1496" y="44" text-anchor="end" font-size="14" font-weight="500" class="svg-ink2">defines physical locks</text>
             </svg>
@@ -656,9 +659,9 @@
 
           <div class="tech-strip">
             <span class="tech-strip__label">Technical layer</span>
-            <span class="tech-tag">4 sovereign skills</span>
-            <span class="tech-tag">56 upstream skills + offline fallback</span>
-            <span class="tech-tag">Local MCPs (Sequential Thinking, Chrome DevTools)</span>
+            <span class="tech-tag">5 sovereign skills</span>
+            <span class="tech-tag">70 upstream skills (SHA-40) + offline fallback</span>
+            <span class="tech-tag">75 Skills in 14 Hubs (-81.3% context)</span>
             <span class="tech-tag">Zero external server</span>
           </div>
         </section>
@@ -693,7 +696,7 @@
             <span class="tech-strip__label">Technical layer</span>
             <span class="tech-tag">Section 0 Universal</span>
             <span class="tech-tag">Unified Node.js Engine</span>
-            <span class="tech-tag">61 Skills in 12 Hubs</span>
+            <span class="tech-tag">75 Skills in 14 Hubs</span>
             <span class="tech-tag">init-harness --upgrade</span>
           </div>
         </section>

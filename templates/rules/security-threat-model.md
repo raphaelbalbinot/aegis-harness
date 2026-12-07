@@ -1,6 +1,6 @@
 ---
 trigger: model_decision
-description: Regras de segurança Shift-Left, Threat Model (THREAT_MODEL.md), auditoria de skills (skill-inspector), safe-anything e proteção contra CWEs.
+description: Regras de segurança Shift-Left, Threat Model (THREAT_MODEL.md), auditoria de skills (skill-studio), safe-anything e proteção contra CWEs.
 ---
 
 <!-- aegis:managed — NÃO edite diretamente; grave customizações do projeto e /learn em .agents/rules/project-*.md -->
@@ -13,4 +13,4 @@ Carregue este mÃ³dulo sempre que `blast-radius` indicar `securitySurfaceTouche
 3. **Auditoria Completa (`mantis-meta-agent`):** para revisÃµes profundas de superfÃ­cie de ataque ou campanhas defensivas, acione `mantis-meta-agent` (que orquestra os 17 estÃ¡gios em `references/`).
 4. **AnÃ¡lise Estruturada de Causa Raiz:** antes de remediaÃ§Ãµes CWE complexas, concorrÃªncia crÃ­tica ou mÃ³dulos `riskLevel: "HIGH"`, formule hipÃ³teses concorrentes e colete evidÃªncias factuais antes de editar.
 5. **Hardening PadrÃ£o:** validaÃ§Ã£o estrita na borda, menor privilÃ©gio, zero interpolaÃ§Ã£o de shell (`CWE-78`) e proteÃ§Ã£o contra traversal/SSRF.
-6. **Auditoria de Skills & Varredura Complementar (`skill-inspector` + `safe-anything`):** antes de instalar ou adotar qualquer skill de terceiros, audite-a com `skill-inspector` (`APPROVE / CAUTION / REJECT`). Antes de releases (`SHIP`) ou ao alterar `Dockerfile`, lockfiles, `.mcp.json` ou `hooks.json`, acione a skill `safe-anything` (`npx safe-anything .`) para auditar **segredos vazados, hardening de Dockerfile, CVEs em dependÃªncias (OSV.dev) e configs agÃªnticas** (tokens em texto claro, MCPs sem pin, prompt injection/Unicode invisÃ­vel em `SKILL.md`), complementando o Mantis.
+6. **Auditoria de Skills & Varredura Complementar (`skill-studio` + `safe-anything`):** antes de instalar ou adotar qualquer skill de terceiros, audite-a com `skill-studio` (Mode 2 `inspect`: `APPROVE / CAUTION / REJECT`). Antes de releases (`SHIP`) ou ao alterar `Dockerfile`, lockfiles, `.mcp.json` ou `hooks.json`, acione a skill `safe-anything` (`npx safe-anything .`) para auditar **segredos vazados, hardening de Dockerfile, CVEs em dependÃªncias (OSV.dev) e configs agÃªnticas** (tokens em texto claro, MCPs sem pin, prompt injection/Unicode invisÃ­vel em `SKILL.md`), complementando o Mantis.
