@@ -24,7 +24,7 @@ Antes de planejar, refatorar ou codificar neste repositório, obedeça a este hu
 
 ### 1.1 Sem Commit Proativo & Staging Cirúrgico
 - **NUNCA** execute `git commit` ou `git push` sem comando expresso do usuário.
-- **Proibido `git add .`, `git add -A` e `git commit -a/--all`:** faça staging cirúrgico dos arquivos da entrega (`<type>(<scope>): <desc> (#<ID>)`) e libere via `plan-collision release --issue <ID>`.
+- **Proibido `git add .`/`-A` e `commit -a`:** staging cirúrgico (`<type>(<scope>): <desc> (#<ID>)`), `plan-collision release --issue <ID>` e FinOps pós-commit (`compare-roi.mjs --aegis <id> --record --amend`).
 
 ### 1.2 Alinhamento, Confidence Gate (≥ 95%) & Gherkin
 - **NUNCA** inicie `BUILD` sem autorização expressa do usuário.

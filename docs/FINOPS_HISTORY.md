@@ -24,6 +24,7 @@ node templates/scripts/compare-roi.mjs --baseline <conv-sem-aegis> --aegis <conv
 | Data | Cenário | Entrega / Issue / Épico | Chamadas | Subagentes | Input Novo | Cache Hit % | Output | Custo Real (US$) | Defeitos | Tempo (s) | Desvios (%) | Testes |
 | :--- | :---: | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
 <!-- FINOPS-HISTORY:ROWS -->
+| 2026-12-07 | `issue` | feat(finops): auto-resolve HEAD commit label and support --amend in compare-roi | `48` | `2` | `357.5k` | `86.8%` | `21.6k` | **`US$ 1.16`** | `0` | `1278s` | - | - |
 
 ---
 

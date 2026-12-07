@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -9,6 +10,7 @@ import {
   formatRoiComparisonMarkdown,
   parseCliArguments,
   recordFinOpsHistory,
+  resolveCommitLabel,
   sanitizeMarkdownCell,
 } from '../../templates/scripts/compare-roi.mjs';
 
@@ -130,5 +132,26 @@ describe('scripts/compare-roi.mjs — Instrumentação de ROI Real & Histórico 
     assert.throws(() => parseCliArguments(['--aegis', 'id1', '--tests-count', '2.5']), RangeError);
     assert.throws(() => parseCliArguments(['--aegis', 'id1', '--tests-count']), RangeError);
     assert.equal(sanitizeMarkdownCell('A | B\n<script>'), 'A \\| B &lt;script&gt;');
+  });
+
+  it('resolve automaticamente o título do commit HEAD e suporta flag --amend', () => {
+    const parsed = parseCliArguments(['--aegis', 'id1', '--record', '--amend']);
+    assert.equal(parsed.label, null);
+    assert.equal(parsed.record, true);
+    assert.equal(parsed.amend, true);
+
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-roi-git-'));
+    try {
+      assert.equal(resolveCommitLabel(tmpDir), 'Entrega sem rótulo');
+      execFileSync('git', ['init'], { cwd: tmpDir, stdio: 'ignore' });
+      execFileSync('git', ['config', 'user.email', 'test@aegis.local'], { cwd: tmpDir, stdio: 'ignore' });
+      execFileSync('git', ['config', 'user.name', 'Aegis Test'], { cwd: tmpDir, stdio: 'ignore' });
+      fs.writeFileSync(path.join(tmpDir, 'README.md'), 'ok\n', 'utf8');
+      execFileSync('git', ['add', 'README.md'], { cwd: tmpDir, stdio: 'ignore' });
+      execFileSync('git', ['commit', '-m', 'feat(finops): fechar ROI automaticamente'], { cwd: tmpDir, stdio: 'ignore' });
+      assert.equal(resolveCommitLabel(tmpDir), 'feat(finops): fechar ROI automaticamente');
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 });

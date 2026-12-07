@@ -8,6 +8,7 @@
  * - Nível 2 (Histórico): registra entregas contínuas em `docs/FINOPS_HISTORY.md` + `scratch/finops_history.jsonl`.
  */
 
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -333,14 +334,31 @@ const CLI_VALUE_HANDLERS = new Map([
 const CLI_BOOL_FLAGS = new Map([
   ['--record', 'record'],
   ['--json', 'json'],
+  ['--amend', 'amend'],
 ]);
+
+/** Resolve o título do commit HEAD como rótulo padrão quando `--label` não é informado. */
+export function resolveCommitLabel(repoRoot = REPO_ROOT) {
+  try {
+    return execFileSync('git', ['log', '-1', '--pretty=%s'], { cwd: repoRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() || 'Entrega sem rótulo';
+  } catch {
+    return 'Entrega sem rótulo';
+  }
+}
+
+/** Inclui `docs/FINOPS_HISTORY.md` no commit HEAD via `git commit --amend --no-edit --no-verify`. */
+export function amendFinOpsHistoryDoc(docPath, repoRoot = REPO_ROOT) {
+  const opts = { cwd: repoRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] };
+  execFileSync('git', ['add', '--', docPath], opts);
+  execFileSync('git', ['commit', '--amend', '--no-edit', '--no-verify'], opts);
+}
 
 /**
  * Faz o parse validado de argumentos CLI (GF-05, GF-06).
  * @param {string[]} argv
  */
 export function parseCliArguments(argv) {
-  const args = { baseline: [], aegis: [], scenario: 'issue', label: 'Entrega sem rótulo', record: false, json: false, defects: 0, deviationsPct: null, specDriftPct: null, testsCount: null };
+  const args = { baseline: [], aegis: [], scenario: 'issue', label: null, record: false, json: false, amend: false, defects: 0, deviationsPct: null, specDriftPct: null, testsCount: null };
   for (let idx = 0; idx < argv.length; idx += 1) {
     const token = argv[idx];
     const boolKey = CLI_BOOL_FLAGS.get(token);
@@ -357,9 +375,24 @@ export function parseCliArguments(argv) {
   return args;
 }
 
-/**
- * Ponto de entrada CLI de `scripts/compare-roi.mjs`.
- */
+function persistAndFormatCliResult({ args, resolvedLabel, aegis, baseline }) {
+  if (args.record) {
+    const targetDoc = path.join(REPO_ROOT, 'docs', 'FINOPS_HISTORY.md');
+    recordFinOpsHistory({
+      historyDocPath: targetDoc,
+      record: { date: new Date().toISOString().slice(0, 10), mode: baseline ? 'ab' : 'passive', scenario: args.scenario, label: resolvedLabel, defects: args.defects, deviationsPct: args.deviationsPct, testsCount: args.testsCount, specDriftPct: args.specDriftPct, baseline, aegis },
+    });
+    if (args.amend) amendFinOpsHistoryDoc(targetDoc);
+  }
+  if (args.json) {
+    return JSON.stringify({ label: resolvedLabel, scenario: args.scenario, deviationsPct: args.deviationsPct, testsCount: args.testsCount, specDriftPct: args.specDriftPct, baseline, aegis }, null, 2);
+  }
+  const amendSuffix = args.record && args.amend ? ' [amended em HEAD]' : '';
+  return baseline
+    ? formatRoiComparisonMarkdown({ label: resolvedLabel, scenario: args.scenario, baseline, aegis })
+    : `Registrado: ${resolvedLabel} (${args.scenario}) — US$ ${aegis.realUsd.toFixed(2)} | ${aegis.wallClockSeconds}s | Cache Hit: ${aegis.cacheHitPct}% | Subagentes: ${aegis.subagents}${amendSuffix}`;
+}
+
 function runCli() {
   let args;
   try {
@@ -370,25 +403,13 @@ function runCli() {
     return;
   }
   if (args.aegis.length === 0) {
-    process.stderr.write('Uso: node scripts/compare-roi.mjs --aegis <id1,id2> [--baseline <id3,id4>] [--scenario issue|epic] [--label "..."] [--deviations-pct 0..100] [--tests-count N] [--spec-drift-pct 0..100] [--record] [--json]\n');
+    process.stderr.write('Uso: node scripts/compare-roi.mjs --aegis <id1,id2> [--baseline <id3,id4>] [--scenario issue|epic] [--label "..."] [--deviations-pct 0..100] [--tests-count N] [--spec-drift-pct 0..100] [--record] [--amend] [--json]\n');
     process.exitCode = 1;
     return;
   }
   const aegis = collectConversationTreeMetrics({ conversationIds: args.aegis });
   const baseline = args.baseline.length > 0 ? collectConversationTreeMetrics({ conversationIds: args.baseline }) : null;
-  if (args.record) {
-    recordFinOpsHistory({
-      record: { date: new Date().toISOString().slice(0, 10), mode: baseline ? 'ab' : 'passive', scenario: args.scenario, label: args.label, defects: args.defects, deviationsPct: args.deviationsPct, testsCount: args.testsCount, specDriftPct: args.specDriftPct, baseline, aegis },
-    });
-  }
-  if (args.json) {
-    process.stdout.write(`${JSON.stringify({ label: args.label, scenario: args.scenario, deviationsPct: args.deviationsPct, testsCount: args.testsCount, specDriftPct: args.specDriftPct, baseline, aegis }, null, 2)}\n`);
-    return;
-  }
-  const output = baseline
-    ? formatRoiComparisonMarkdown({ label: args.label, scenario: args.scenario, baseline, aegis })
-    : `Registrado: ${args.label} (${args.scenario}) — US$ ${aegis.realUsd.toFixed(2)} | ${aegis.wallClockSeconds}s | Cache Hit: ${aegis.cacheHitPct}% | Subagentes: ${aegis.subagents}`;
-  process.stdout.write(`${output}\n`);
+  process.stdout.write(`${persistAndFormatCliResult({ args, resolvedLabel: args.label ?? resolveCommitLabel(), aegis, baseline })}\n`);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
