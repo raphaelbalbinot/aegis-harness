@@ -554,6 +554,15 @@ function writeHookConfigFile(tplPath, destPath, { force = false } = {}) {
   fs.writeFileSync(destPath, content, 'utf8');
 }
 
+function resolveAgentDirName(targetDir) {
+  const legacyDir = path.join(targetDir, '.agent');
+  try {
+    return fs.existsSync(legacyDir) && fs.statSync(legacyDir).isDirectory() ? '.agent' : '.agents';
+  } catch {
+    return '.agents';
+  }
+}
+
 function installDocsAndConfigs(targetDir, stack, { force = false, forceHooks = force } = {}) {
   const cfgDir = path.join(HARNESS_ROOT, 'templates', 'configs');
   copyFileIfAllowed(path.join(cfgDir, 'ast-grep', 'sgconfig.yml'), path.join(targetDir, 'sgconfig.yml'), force);
@@ -563,7 +572,7 @@ function installDocsAndConfigs(targetDir, stack, { force = false, forceHooks = f
     copyFileIfAllowed(path.join(cfgDir, '.dependency-cruiser.cjs'), path.join(targetDir, '.dependency-cruiser.cjs'), force);
   }
   copyFileIfAllowed(path.join(cfgDir, 'repomix.config.json'), path.join(targetDir, 'repomix.config.json'), force);
-  const agentDir = fs.existsSync(path.join(targetDir, '.agent')) ? path.join(targetDir, '.agent') : path.join(targetDir, '.agents');
+  const agentDir = path.join(targetDir, resolveAgentDirName(targetDir));
   copyFileIfAllowed(path.join(cfgDir, 'mcp-servers.template.json'), path.join(agentDir, 'mcp-servers.template.json'), force);
   writeHookConfigFile(path.join(HARNESS_ROOT, 'templates', 'hooks.template.json'), path.join(agentDir, 'hooks.json'), { force: forceHooks });
   copyDirRecursive(path.join(HARNESS_ROOT, 'templates', 'github'), path.join(targetDir, '.github'), { force });
@@ -694,7 +703,7 @@ async function reconcileMarkdownOnUpgrade({ targetPath, relPath, templateContent
  * @param {{ force?: boolean; upgrade?: boolean; interactive?: boolean; diffs?: Array<any> }} [options]
  */
 export async function installModularRules(targetDir, { force = false, upgrade = false, interactive = false, diffs = [] } = {}) {
-  const agentDirName = fs.existsSync(path.join(targetDir, '.agent')) ? '.agent' : '.agents';
+  const agentDirName = resolveAgentDirName(targetDir);
   const rulesDest = path.join(targetDir, agentDirName, 'rules');
   const rulesSrc = path.join(HARNESS_ROOT, 'templates', 'rules');
   if (!upgrade || force) {
@@ -788,7 +797,7 @@ function reportUpgradeDiffs(targetDir, upgradeDiffs) {
     const reportPath = writeUpgradeDiffReport(targetDir, upgradeDiffs);
     cliPrint(`📝 [Smart Upgrade] ${upgradeDiffs.length} arquivo(s) customizado(s) preservado(s). Relatório salvo em ${path.relative(targetDir, reportPath)} (use --upgrade --interactive para revisar no terminal).`);
   }
-  const agentDirName = fs.existsSync(path.join(targetDir, '.agent')) ? '.agent' : '.agents';
+  const agentDirName = resolveAgentDirName(targetDir);
   const overlaps = detectCustomRuleOverlaps(path.join(targetDir, agentDirName, 'rules'));
   if (overlaps.length > 0) {
     cliPrint('⚠️  [Rule Overlap] Possível sobreposição entre rules locais e gerenciadas (nenhum arquivo alterado — peça ao agente para revisar semanticamente):');
@@ -805,7 +814,7 @@ async function runBootstrapCli() {
   const stack = detectProjectStack(opts.target);
   const manifest = JSON.parse(fs.readFileSync(path.join(HARNESS_ROOT, 'sources.manifest.json'), 'utf8'));
   const globalSkillNames = collectInstalledGlobalSkillNames();
-  const targetSkillsDir = path.join(opts.target, fs.existsSync(path.join(opts.target, '.agent')) ? '.agent' : '.agents', 'skills');
+  const targetSkillsDir = path.join(opts.target, resolveAgentDirName(opts.target), 'skills');
   fs.mkdirSync(targetSkillsDir, { recursive: true });
 
   for (const upstream of manifest.upstreams ?? []) {
