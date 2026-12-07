@@ -220,10 +220,11 @@ export function formatRoiComparisonMarkdown({ label, scenario, baseline, aegis }
 function detectTableColumnsAboveMarker(content, marker) {
   const markerIndex = content.indexOf(marker);
   if (markerIndex < 0) return 0;
+  const afterLines = content.slice(markerIndex + marker.length).replace(/^\r?\n/, '').split(/\r?\n/);
+  const belowSep = afterLines[0]?.trim().startsWith('|') && afterLines[1]?.includes('---') ? afterLines[1] : '';
   const headerLines = content.slice(0, markerIndex).trimEnd().split(/\r?\n/);
-  const separatorLine = headerLines[headerLines.length - 1] ?? '';
-  const cells = separatorLine.split('|').map((cell) => cell.trim()).filter(Boolean);
-  return cells.length;
+  const separatorLine = belowSep || (headerLines[headerLines.length - 1] ?? '');
+  return separatorLine.split('|').map((cell) => cell.trim()).filter(Boolean).length;
 }
 
 /**
@@ -278,8 +279,13 @@ function insertRowBelowMarker({ filePath, marker, row }) {
     fs.writeFileSync(filePath, `${existing.trimEnd()}\n${row}\n`, 'utf8');
     return;
   }
-  const updated = existing.replace(marker, () => `${marker}\n${row}`);
-  fs.writeFileSync(filePath, updated, 'utf8');
+  const lines = existing.split(/\r?\n/);
+  const markerIdx = lines.findIndex((line) => line.includes(marker));
+  const insertIdx = lines[markerIdx + 1]?.trim().startsWith('|') && lines[markerIdx + 2]?.includes('---')
+    ? markerIdx + 3
+    : markerIdx + 1;
+  lines.splice(insertIdx, 0, row);
+  fs.writeFileSync(filePath, lines.join('\n'), 'utf8');
 }
 
 /**

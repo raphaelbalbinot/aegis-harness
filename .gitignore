@@ -8,3 +8,4 @@ scratch/
 __pycache__/
 *.pyc
 .hallmark/
+docs/FINOPS_HISTORY.md
