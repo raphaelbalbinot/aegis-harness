@@ -228,22 +228,30 @@ function checkSubfilePointers(skillText, realRoot) {
   return violations;
 }
 
+function isBlockingOrphanSubfile(relSubfile) {
+  return relSubfile.startsWith('references/') && relSubfile.endsWith('.md');
+}
+
+function collectAllSubfiles(realRoot) {
+  return SUBFILE_ROOTS.flatMap((rootName) =>
+    collectSubfiles(realRoot, path.join(realRoot, rootName), rootName)
+  );
+}
+
 function checkSubfilesIntegrity(skillDir, skillText) {
   const realRoot = fs.realpathSync(skillDir);
   const violations = [];
+  const warnings = [];
   const markdownSubfiles = [];
-  for (const rootName of SUBFILE_ROOTS) {
-    const subfiles = collectSubfiles(realRoot, path.join(realRoot, rootName), rootName);
-    for (const relSubfile of subfiles) {
-      if (relSubfile.endsWith('.md')) markdownSubfiles.push(relSubfile);
-      if (EXEMPT_ORPHAN_RE.test(relSubfile)) continue;
-      if (!isSubfileReferenced(skillText, relSubfile)) {
-        violations.push({ code: 'ORPHAN_SUBFILE', file: relSubfile, message: `Subarquivo órfão "${relSubfile}" não é referenciado em SKILL.md.` });
-      }
-    }
+  for (const relSubfile of collectAllSubfiles(realRoot)) {
+    if (relSubfile.endsWith('.md')) markdownSubfiles.push(relSubfile);
+    if (EXEMPT_ORPHAN_RE.test(relSubfile) || isSubfileReferenced(skillText, relSubfile)) continue;
+    const finding = { code: 'ORPHAN_SUBFILE', file: relSubfile, message: `Subarquivo órfão "${relSubfile}" não é referenciado em SKILL.md.` };
+    const bucket = isBlockingOrphanSubfile(relSubfile) ? violations : warnings;
+    bucket.push(finding);
   }
   violations.push(...checkSubfilePointers(skillText, realRoot));
-  return { violations, markdownSubfiles };
+  return { violations, warnings, markdownSubfiles };
 }
 
 export function validateSkillDir(skillDir, options = {}) {
@@ -274,7 +282,7 @@ export function validateSkillDir(skillDir, options = {}) {
     textViolations.push(...checkTextPatternsInFile(mdRel, mdText));
   }
   const violations = [...fmCheck.violations, ...bodyCheck.violations, ...textViolations, ...subCheck.violations];
-  const warnings = [...fmCheck.warnings, ...bodyCheck.warnings];
+  const warnings = [...fmCheck.warnings, ...bodyCheck.warnings, ...subCheck.warnings];
   return { ok: violations.length === 0, skillDir: resolvedDir, violations, warnings };
 }
 

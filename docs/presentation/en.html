@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Aegis Engineering Harness: Presentation</title>
-  <meta name="description" content="Interactive 13-slide widescreen presentation on Aegis Engineering Harness: the 6-stage deterministic cycle, 7-block repository architecture, and live hands-on prompts.">
+  <meta name="description" content="Interactive 16-slide widescreen presentation on Aegis Engineering Harness v2.2.0: 3 proportional tiers, 6-stage deterministic cycle, 82 skills in 15 hubs, and multi-IDE FinOps.">
   <link rel="preconnect" href="https://api.fontshare.com" crossorigin>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -179,7 +179,8 @@
             <span class="tech-tag">1 Issue = 1 Cycle</span>
             <span class="tech-tag">4 Living in-place docs</span>
             <span class="tech-tag">Zero Context Bloat</span>
-            <span class="tech-tag">XS_EXPRESS without waterfall</span>
+            <span class="tech-tag">3 Tiers (DOC / XS / DAG)</span>
+            <span class="tech-tag">aegis-diagram-sources</span>
             <span class="tech-tag">Incremental brownfield</span>
           </div>
         </section>
@@ -334,14 +335,14 @@
 
           <div class="slide-header">
             <h2 class="slide-title">Implementation Planning</h2>
-            <p class="slide-lead">Before coding, the agent maps impact, locks files, writes Gherkin scenarios, and submits to a cold auditor that can veto open ambiguities.</p>
+            <p class="slide-lead">Before coding, the agent classifies into 3 proportional tiers (DOC_OR_CHORE, XS_EXPRESS with universal Gherkin, or FULL_EGM_DAG), locks files, and triggers the 1st cold auditor on complex plans.</p>
           </div>
 
           <div class="diagram-well">
             <svg class="diagram-svg" width="100%" viewBox="0 0 1200 245" role="img" aria-label="Stage 02 Planning flow: Impact and file lock, Confidence Gate 95%+ with Gherkin, 1st Cold Goldfish auditor that blocks and loops back to Stage 01 on human decision required, DAG slice allocation, and human approval">
               <rect x="12" y="30" width="210" height="104" rx="14" fill="var(--color-paper)" stroke="var(--color-rule)" stroke-width="1.5"/>
               <text x="117" y="68" text-anchor="middle" font-size="17" font-weight="500" class="svg-ink">Impact and lock</text>
-              <text x="117" y="94" text-anchor="middle" font-size="13.5" class="svg-ink2">XS vs. DAG + Mantis</text>
+              <text x="117" y="94" text-anchor="middle" font-size="13.5" class="svg-ink2">3 Tiers + Mantis + UX</text>
               <text x="117" y="116" text-anchor="middle" font-size="13" class="svg-muted">Zero parallel collisions</text>
 
               <line x1="222" y1="82" x2="258" y2="82" stroke="var(--color-accent)" stroke-width="2.5"/>
@@ -383,13 +384,13 @@
 
           <div class="tech-strip">
             <span class="tech-strip__label">Technical layer</span>
-            <span class="tech-tag">blast-radius</span>
-            <span class="tech-tag">mantis-advise</span>
+            <span class="tech-tag">blast-radius (3 Tiers)</span>
+            <span class="tech-tag">mantis-advise &amp; ux-engineering</span>
             <span class="tech-tag">plan-collision</span>
             <span class="tech-tag">Confidence Gate 95%+</span>
-            <span class="tech-tag">1:1 Slice BDD</span>
+            <span class="tech-tag">Universal Gherkin BDD</span>
             <span class="tech-tag">1 Issue = 1 Cycle</span>
-            <span class="tech-tag">1st Goldfish Gate</span>
+            <span class="tech-tag">1st Goldfish (FULL_EGM_DAG)</span>
           </div>
         </section>
 
@@ -467,7 +468,7 @@
 
           <div class="slide-header">
             <h2 class="slide-title">Automated Validation Pipeline</h2>
-            <p class="slide-lead">Machine verifies machine: 12 deterministic gates, 22 self-remediating Clean Code rules, anti-test-tampering, 0-token doc-gardening, MCP audit, and risk-driven differential mutation. Any failure loops back to Stage 03.</p>
+            <p class="slide-lead">Machine verifies machine: 12 deterministic gates, 22 Clean Code rules, reactive Hallmark UI sensor, 0-token diagram staleness sensor, MCP audit, and isolated worktree differential mutation (os.tmpdir). Any failure loops back to Stage 03.</p>
           </div>
 
           <div class="diagram-well">
@@ -512,8 +513,9 @@
           <div class="tech-strip">
             <span class="tech-strip__label">Technical layer</span>
             <span class="tech-tag">audit-verify.mjs</span>
-            <span class="tech-tag">ast-grep</span>
-            <span class="tech-tag">knip</span>
+            <span class="tech-tag">hallmark-ui-sensor.mjs</span>
+            <span class="tech-tag">aegis-diagram-sources</span>
+            <span class="tech-tag">worktree mutator</span>
             <span class="tech-tag">aegis-surface-hash</span>
             <span class="tech-tag">Threat-to-Vaccine (TM-*)</span>
           </div>
@@ -635,10 +637,10 @@
             <span class="tech-strip__label">Technical layer</span>
             <span class="tech-tag">Rule 1.1</span>
             <span class="tech-tag">aegis-hook-guard.mjs</span>
+            <span class="tech-tag">aegis-commit.mjs (--with-finops)</span>
             <span class="tech-tag">git diff --cached</span>
             <span class="tech-tag">plan-collision release</span>
             <span class="tech-tag">GitHub/GitLab Sync</span>
-            <span class="tech-tag">/compact per issue</span>
           </div>
         </section>
 
@@ -650,7 +652,7 @@
           </div>
 
           <div class="diagram-well">
-            <svg class="diagram-svg" width="100%" viewBox="0 0 1560 404" role="img" aria-label="7-block repository architecture for Aegis v2.1.0: Constitution at top connects Living Docs, Aegis Sovereign Skills (6), and Ecosystem Skills (75 across 15 Hubs), which drive Deterministic Engines, writing proofs to State and Stamps, verified by Execution Guards guided by Constitution locks">
+            <svg class="diagram-svg" width="100%" viewBox="0 0 1560 404" role="img" aria-label="7-block repository architecture for Aegis v2.2.0: Constitution at top connects Living Docs, Aegis Sovereign Skills (8), and Ecosystem Skills (74 across 15 Hubs), which drive Deterministic Engines in agentDir/scripts, writing proofs to State, Stamps and Worktree, verified by Execution Guards guided by Constitution locks">
               <rect x="530" y="12" width="500" height="84" rx="14" fill="var(--color-paper)" stroke="var(--color-rule)" stroke-width="1.5"/>
               <text x="780" y="48" text-anchor="middle" font-size="21" font-weight="500" class="svg-ink">1. Constitution</text>
               <text x="780" y="74" text-anchor="middle" font-size="15" class="svg-muted">AGENTS.md (&lt; 6 KB) + .agents/rules/ (&lt; 22 KB)</text>
@@ -672,12 +674,12 @@
               <text x="260" y="220" text-anchor="middle" font-size="15" class="svg-muted">PRD, Architecture, FinOps &amp; THREAT_MODEL</text>
 
               <rect x="580" y="154" width="400" height="88" rx="14" fill="var(--color-paper)" stroke="var(--color-rule)" stroke-width="1.5"/>
-              <text x="780" y="192" text-anchor="middle" font-size="20" font-weight="500" class="svg-ink">3. Sovereign Skills (6)</text>
-              <text x="780" y="220" text-anchor="middle" font-size="14" class="svg-muted">Goldfish, DAG, Clean Code, Skill Studio, DB, Craft</text>
+              <text x="780" y="192" text-anchor="middle" font-size="20" font-weight="500" class="svg-ink">3. Sovereign Skills (8)</text>
+              <text x="780" y="220" text-anchor="middle" font-size="13.5" class="svg-muted">Goldfish, DAG, Clean, Studio, DB, Craft, UX, Diagrams</text>
 
               <rect x="1080" y="154" width="400" height="88" rx="14" fill="var(--color-paper)" stroke="var(--color-rule)" stroke-width="1.5"/>
-              <text x="1280" y="192" text-anchor="middle" font-size="20" font-weight="500" class="svg-ink">4. Ecosystem (75 in 15 Hubs)</text>
-              <text x="1280" y="220" text-anchor="middle" font-size="14.5" class="svg-muted">Osmani, Mantis, Archify, Hallmark, DemoLab, DBs</text>
+              <text x="1280" y="192" text-anchor="middle" font-size="20" font-weight="500" class="svg-ink">4. Ecosystem (74 in 15 Hubs)</text>
+              <text x="1280" y="220" text-anchor="middle" font-size="14" class="svg-muted">Osmani, Mantis, Hallmark, Vercel/Impeccable, DBs</text>
 
               <line x1="260" y1="242" x2="260" y2="294" stroke="var(--color-accent)" stroke-width="2.5"/>
               <polygon points="260,300 253,288 267,288" fill="var(--color-accent)"/>
@@ -686,8 +688,8 @@
               <text x="520" y="261" text-anchor="middle" font-size="14" font-weight="500" class="svg-ink2">drive and feed</text>
 
               <rect x="60" y="302" width="400" height="88" rx="14" fill="var(--color-paper)" stroke="var(--color-rule)" stroke-width="1.5"/>
-              <text x="260" y="340" text-anchor="middle" font-size="20" font-weight="500" class="svg-ink">5. Deterministic Engines</text>
-              <text x="260" y="368" text-anchor="middle" font-size="15" class="svg-muted">blast-radius, plan-collision, audit-verify, review</text>
+              <text x="260" y="340" text-anchor="middle" font-size="20" font-weight="500" class="svg-ink">5. Engines (&lt;agentDir&gt;/scripts/)</text>
+              <text x="260" y="368" text-anchor="middle" font-size="14.5" class="svg-muted">blast-radius, audit-verify, hallmark-ui, review, commit</text>
 
               <line x1="460" y1="346" x2="572" y2="346" stroke="var(--color-accent)" stroke-width="2.5"/>
               <polygon points="578,346 566,339 566,353" fill="var(--color-accent)"/>
@@ -713,9 +715,9 @@
 
           <div class="tech-strip">
             <span class="tech-strip__label">Technical layer</span>
-            <span class="tech-tag">6 sovereign skills</span>
-            <span class="tech-tag">75 upstream skills (SHA-40) + offline fallback</span>
-            <span class="tech-tag">81 Skills in 15 Hubs (-81.5% context)</span>
+            <span class="tech-tag">8 sovereign skills</span>
+            <span class="tech-tag">74 upstream skills (SHA-40) · ~10.8 MB offline</span>
+            <span class="tech-tag">82 Skills in 15 Hubs (-81.7% context)</span>
             <span class="tech-tag">Zero external server</span>
           </div>
         </section>
@@ -749,8 +751,8 @@
           <div class="tech-strip">
             <span class="tech-strip__label">Technical layer</span>
             <span class="tech-tag">Section 0 Universal</span>
-            <span class="tech-tag">Unified Node.js Engine</span>
-            <span class="tech-tag">81 Skills in 15 Hubs</span>
+            <span class="tech-tag">fast / default / reasoning profiles</span>
+            <span class="tech-tag">82 Skills in 15 Hubs</span>
             <span class="tech-tag">init-harness --upgrade</span>
           </div>
         </section>
@@ -765,7 +767,7 @@
           <div class="cmd-well">
             <div>
               <code class="cmd-code" id="installCmd">node bin/init-harness.mjs --target ../my-project --agent all --commit</code>
-              <p class="slide-caption">Via npx: <code>npx github:raphaelbalbinot/aegis-harness --target . --agent all --commit</code> <em>(omit <code>--commit</code> to commit manually)</em></p>
+              <p class="slide-caption">Via npx: <code>npx github:raphaelbalbinot/aegis-harness --target . --agent all --commit</code> <em>(add <code>--with-finops</code> for opt-in multi-IDE FinOps; managed scripts live in <code>&lt;agentDir&gt;/scripts/</code>)</em></p>
             </div>
             <button class="btn btn--ghost" type="button" id="copyBtn">Copy command</button>
           </div>
@@ -796,7 +798,7 @@
         <section class="slide" role="tabpanel" id="slide-14" aria-labelledby="tab-14" data-title="Empirical ROI: Aegis vs. Pure Normal Flow (%)" hidden>
           <div class="slide-header">
             <h2 class="slide-title">Empirical ROI: Aegis vs. Pure Normal Flow (%)</h2>
-            <p class="slide-lead">Real machine measurement via open multi-provider pricing catalog + automatic post-commit watermark delta recording (0 reviews in Normal Flow; extra time is API latency): Aegis eliminates deviations in the main session and uses flash DAG slices only where it cuts cost (-37% to -41% on declarative slices).</p>
+            <p class="slide-lead">Real multi-IDE measurement (opt-in --with-finops via finops-ide-adapters + single-commit aegis-commit.mjs without --amend): Aegis eliminates deviations in the main session and uses fast-profile DAG slices where it cuts cost (-37% to -41% on declarative slices).</p>
           </div>
 
           <div class="diagram-well">

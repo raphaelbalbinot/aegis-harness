@@ -4,7 +4,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
-import { installGitPostCommitHook } from '../../bin/init-harness.mjs';
+import { copyTemplateScripts, installGitPostCommitHook, installGitPreCommitHook } from '../../bin/init-harness.mjs';
+import { recordGateStamp } from '../../templates/scripts/aegis-hook-guard.mjs';
+import { recordBlastRadiusStamp } from '../../templates/scripts/blast-radius.mjs';
 import { amendFinOpsHistoryDoc, recordFinOpsHistory } from '../../templates/scripts/compare-roi.mjs';
 import {
   discoverProjectConversations,
@@ -221,39 +223,42 @@ describe('FinOps Post-Commit Watermark Auto-Recorder (GF-01..GF-08)', () => {
     assert.ok(saved.recordedCommits.includes(hashAfter));
   });
 
-  it('installGitPostCommitHook instala hook com --amend, atualiza hook legado no --upgrade e preserva customizado (GF-07/BDD-04)', () => {
+  it('installGitPostCommitHook instala hook JSONL-only (sem --amend), resolve .agents/scripts -> .agent/scripts -> scripts -> templates/scripts, atualiza legado no --upgrade e preserva customizado (GF-07/BDD-04)', () => {
     const repo = createTempGitRepo('aegis-finops-hook-');
     createdDirs.push(repo);
     const hookPath = path.join(repo, '.git', 'hooks', 'post-commit');
 
     installGitPostCommitHook(repo, { force: false, upgrade: false });
     assert.ok(fs.existsSync(hookPath));
-    assert.match(fs.readFileSync(hookPath, 'utf8'), /compare-roi\.mjs --post-commit --amend --no-auto-sync/);
+    const initialHook = fs.readFileSync(hookPath, 'utf8');
+    assert.match(initialHook, /\.agents\/scripts\/compare-roi\.mjs --post-commit --no-auto-sync/);
+    assert.match(initialHook, /\.agent\/scripts\/compare-roi\.mjs --post-commit --no-auto-sync/);
+    assert.match(initialHook, /scripts\/compare-roi\.mjs --post-commit --no-auto-sync/);
+    assert.match(initialHook, /templates\/scripts\/compare-roi\.mjs --post-commit --no-auto-sync/);
+    assert.doesNotMatch(initialHook, /--amend/, 'Hook post-commit v2.2 não pode usar --amend');
 
-    fs.writeFileSync(hookPath, '#!/usr/bin/env sh\nnode scripts/compare-roi.mjs --post-commit --no-auto-sync || true\n', 'utf8');
+    fs.writeFileSync(hookPath, '#!/usr/bin/env sh\nnode scripts/compare-roi.mjs --post-commit --amend --no-auto-sync || true\n', 'utf8');
     installGitPostCommitHook(repo, { force: false, upgrade: true });
-    assert.match(fs.readFileSync(hookPath, 'utf8'), /compare-roi\.mjs --post-commit --amend --no-auto-sync/);
+    const upgradedHook = fs.readFileSync(hookPath, 'utf8');
+    assert.match(upgradedHook, /\.agents\/scripts\/compare-roi\.mjs --post-commit --no-auto-sync/);
+    assert.doesNotMatch(upgradedHook, /--amend/, 'Upgrade deve remover --amend do post-commit legado');
 
     fs.writeFileSync(hookPath, '#!/usr/bin/env sh\necho custom-user-hook\n', 'utf8');
     installGitPostCommitHook(repo, { force: false, upgrade: true });
     assert.match(fs.readFileSync(hookPath, 'utf8'), /custom-user-hook/);
   });
 
-  it('Hook post-commit real incorpora docs/FINOPS_HISTORY.md no HEAD, deixa árvore limpa e sem loop (BDD-01)', () => {
+  it('Hook post-commit real grava JSONL-only em scratch/finops_history.jsonl sem --amend, preservando HEAD e árvore limpa (BDD-04)', () => {
     const repo = createTempGitRepo('aegis-finops-e2e-');
     const fakeHome = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-home-e2e-'));
     createdDirs.push(repo, fakeHome);
 
-    const scriptsDir = path.join(repo, 'scripts');
     const configsDir = path.join(repo, 'configs');
-    fs.mkdirSync(scriptsDir, { recursive: true });
     fs.mkdirSync(configsDir, { recursive: true });
     const repoRootSrc = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', '..');
-    for (const file of ['compare-roi.mjs', 'finops-watermark.mjs', 'aegis-finops-telemetry.mjs', 'finops-pricing-engine.mjs', 'sync-finops-pricing.mjs']) {
-      fs.copyFileSync(path.join(repoRootSrc, 'templates', 'scripts', file), path.join(scriptsDir, file));
-    }
+    copyTemplateScripts(repo, { force: true, withFinops: true });
     fs.copyFileSync(path.join(repoRootSrc, 'templates', 'configs', 'finops-pricing.json'), path.join(configsDir, 'finops-pricing.json'));
-    execFileSync('git', ['add', 'scripts', 'configs'], { cwd: repo, stdio: 'ignore' });
+    execFileSync('git', ['add', '.agents/scripts', 'configs'], { cwd: repo, stdio: 'ignore' });
     execFileSync('git', ['commit', '-m', 'chore: install finops scripts'], { cwd: repo, stdio: 'ignore' });
 
     installGitPostCommitHook(repo, { force: true });
@@ -267,7 +272,7 @@ describe('FinOps Post-Commit Watermark Auto-Recorder (GF-01..GF-08)', () => {
 
     fs.writeFileSync(path.join(repo, 'feature.txt'), 'deliverable\n', 'utf8');
     execFileSync('git', ['add', 'feature.txt'], { cwd: repo, stdio: 'ignore' });
-    execFileSync('git', ['commit', '-m', 'feat: e2e auto amend'], {
+    execFileSync('git', ['commit', '-m', 'feat: e2e jsonl only'], {
       cwd: repo,
       stdio: 'ignore',
       env: { ...process.env, HOME: fakeHome, USERPROFILE: fakeHome, AEGIS_FINOPS_BRAIN_DIR: fakeBrainDir, AEGIS_FINOPS_OFFLINE: '1' },
@@ -277,15 +282,80 @@ describe('FinOps Post-Commit Watermark Auto-Recorder (GF-01..GF-08)', () => {
     assert.equal(porcelain, '');
     const committedFiles = execFileSync('git', ['show', '--name-only', '--pretty='], { cwd: repo, encoding: 'utf8' }).trim().split(/\r?\n/);
     assert.ok(committedFiles.includes('feature.txt'));
-    assert.ok(committedFiles.includes('docs/FINOPS_HISTORY.md'));
+    assert.equal(committedFiles.includes('docs/FINOPS_HISTORY.md'), false, 'post-commit não deve fazer --amend de docs/FINOPS_HISTORY.md');
+
+    const jsonlPath = path.join(repo, 'scratch', 'finops_history.jsonl');
+    assert.ok(fs.existsSync(jsonlPath), 'scratch/finops_history.jsonl deve ser gravado pelo post-commit');
+    const jsonlRows = fs.readFileSync(jsonlPath, 'utf8').trim().split(/\r?\n/).map((line) => JSON.parse(line));
+    assert.equal(jsonlRows.length, 1);
+    assert.equal(jsonlRows[0].label, 'feat: e2e jsonl only');
+
+    const saved = loadFinOpsWatermarkState(path.join(repo, '.git', 'aegis-finops-pending.json')).state;
+    assert.equal(saved.recordedCommits.length, 1, 'Sem --amend, apenas 1 SHA é registrado');
+    assert.equal(saved.lastCommitHash, resolveHeadCommitInfo(repo).hash);
+  });
+
+  it('E2E aegis-commit.mjs com pre-commit ativo (aegis-hook-guard.mjs) aprova linha FinOps aditiva em 1 único commit sem --amend (GF-01/BDD-04)', () => {
+    const repo = createTempGitRepo('aegis-commit-precommit-');
+    const fakeHome = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-home-commit-'));
+    createdDirs.push(repo, fakeHome);
+
+    const configsDir = path.join(repo, 'configs');
+    fs.mkdirSync(configsDir, { recursive: true });
+    fs.mkdirSync(path.join(repo, 'src'), { recursive: true });
+    const repoRootSrc = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', '..');
+    copyTemplateScripts(repo, { force: true, withFinops: true });
+    fs.copyFileSync(path.join(repoRootSrc, 'templates', 'configs', 'finops-pricing.json'), path.join(configsDir, 'finops-pricing.json'));
+    fs.writeFileSync(path.join(repo, 'src', 'feature.mjs'), 'export const value = 1;\n', 'utf8');
+    execFileSync('git', ['add', '.agents/scripts', 'configs', 'src/feature.mjs'], { cwd: repo, stdio: 'ignore' });
+    execFileSync('git', ['commit', '-m', 'chore: setup finops + feature'], { cwd: repo, stdio: 'ignore' });
+
+    installGitPreCommitHook(repo, { force: true });
+    installGitPostCommitHook(repo, { force: true });
+
+    fs.writeFileSync(path.join(repo, 'src', 'feature.mjs'), 'export const value = 2;\n', 'utf8');
+    recordBlastRadiusStamp(repo, { ceremonyTier: 'XS_EXPRESS', planGoldfishRequired: false, codeGoldfishRequired: true, evaluatedFiles: ['src/feature.mjs'] });
+    recordGateStamp(repo, 'planValidatedAt');
+    recordGateStamp(repo, 'auditVerifyPassedAt');
+    recordGateStamp(repo, 'reviewDossierGeneratedAt');
+    recordGateStamp(repo, 'goldfishApprovedAt');
+
+    const fakeBrainDir = path.join(fakeHome, '.gemini', 'antigravity', 'brain');
+    const canonicalRepo = fs.realpathSync.native(repo);
+    const t1 = new Date(Date.now() + 2000).toISOString();
+    writeTranscript(fakeBrainDir, 'conv-aegis-commit-e2e', [
+      { step_index: 0, type: 'USER_INPUT', created_at: t1, content: `Repo: ${canonicalRepo}` },
+      modelStep(1, t1, { input: 50000, output: 5000 }),
+    ]);
+
+    const commitsBefore = Number(execFileSync('git', ['rev-list', '--count', 'HEAD'], { cwd: repo, encoding: 'utf8' }).trim());
+    const out = execFileSync(
+      process.execPath,
+      [path.join(repo, '.agents', 'scripts', 'aegis-commit.mjs'), '-m', 'feat: single commit finops (#99)', '--no-auto-sync', '--', 'src/feature.mjs'],
+      {
+        cwd: repo,
+        encoding: 'utf8',
+        shell: false,
+        env: { ...process.env, HOME: fakeHome, USERPROFILE: fakeHome, AEGIS_FINOPS_BRAIN_DIR: fakeBrainDir, AEGIS_FINOPS_OFFLINE: '1' },
+      },
+    );
+    assert.match(out, /concluído/i);
+
+    const commitsAfter = Number(execFileSync('git', ['rev-list', '--count', 'HEAD'], { cwd: repo, encoding: 'utf8' }).trim());
+    assert.equal(commitsAfter, commitsBefore + 1, 'Deve concluir em exatamente 1 único commit sem --amend');
+    assert.equal(execFileSync('git', ['status', '--porcelain'], { cwd: repo, encoding: 'utf8' }).trim(), '');
+
+    const committedFiles = execFileSync('git', ['show', '--name-only', '--pretty='], { cwd: repo, encoding: 'utf8' }).trim().split(/\r?\n/);
+    assert.ok(committedFiles.includes('src/feature.mjs'));
+    assert.ok(committedFiles.includes('docs/FINOPS_HISTORY.md'), 'Linha aditiva FinOps deve entrar no mesmo commit único');
 
     const docRows = fs.readFileSync(path.join(repo, 'docs', 'FINOPS_HISTORY.md'), 'utf8')
       .split(/\r?\n/)
-      .filter((line) => line.includes('feat: e2e auto amend'));
+      .filter((line) => line.includes('feat: single commit finops (#99)'));
     assert.equal(docRows.length, 1);
 
     const saved = loadFinOpsWatermarkState(path.join(repo, '.git', 'aegis-finops-pending.json')).state;
-    assert.equal(saved.recordedCommits.length, 2);
+    assert.equal(saved.recordedCommits.length, 1);
     assert.equal(saved.lastCommitHash, resolveHeadCommitInfo(repo).hash);
   });
 

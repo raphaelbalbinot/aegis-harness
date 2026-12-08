@@ -1,66 +1,68 @@
 <!-- aegis:managed — NÃO edite; customizações e /learn em .agents/rules/project-*.md -->
 # 📜 Constituição de Governança & Skills — {{PROJECT_NAME}} (Aegis Harness v2)
 
-Antes de planejar, refatorar ou codificar, obedeça a este hub (`AGENTS.md`), `.agents/rules/` e `docs/` (`PRD.md`, `ARCHITECTURE.md`, `DIRETRIZES_DOMINIO.md`).
+Antes de planejar, refatorar ou codificar, obedeça a `AGENTS.md`, `.agents/rules/` e `docs/` (`PRD.md`, `ARCHITECTURE.md`, `DIRETRIZES_DOMINIO.md`).
 
 ---
 
-## 🧭 0. Roteamento Modular (`.agents/rules/` — `< 6 KB` / Arquivo)
+## 🧭 0. Roteamento Modular (`.agents/rules/` — `< 6 KB`/arq)
 
-**Arquivos `<!-- aegis:managed -->` são imutáveis** (`--upgrade`); **customizações vão em `.agents/rules/project-*.md`**:
+**`<!-- aegis:managed -->` é imutável** (`--upgrade`); customizações em `.agents/rules/project-*.md`:
 
-| Escopo / Domínio | Módulo | Quando Carregar |
+| Domínio | Módulo | Quando Carregar |
 | :--- | :--- | :--- |
-| **Issues, Épicos & GitHub/GitLab** | `.agents/rules/issue-workflow.md` | Sob demanda (`model_decision`): espelhe plano, feche no `SHIP`, `e2e:checkpoint` e **1 `self` limpo/issue** em filas/épicos. |
-| **Infra, Runtime & Persistência** | `.agents/rules/runtime-infra.md` | APIs, workers, subprocessos, banco/storage, containers/serverless. |
-| **Segurança & Threat Model** | `.agents/rules/security-threat-model.md` | Sempre que `blast-radius` marcar `securitySurfaceTouched: true`. |
-| **IA, LLMs & FinOps** | `.agents/rules/ai-finops.md` | Pipelines de IA, prompts, context caching ou telemetria de custo. |
-| **Frontend & Qualidade Web** | `.agents/rules/web-frontend.md` | HTML/CSS/DOM/JS client-side, acessibilidade, CWV ou SEO. |
-| **Debugging & Ferramentas** | `.agents/rules/debugging-tools-research.md` | Bugs (Anti-Guessing), `ast-grep`/`knip`/`Repomix`, pesquisa web. |
+| **Issues & GitHub/GitLab** | `.agents/rules/issue-workflow.md` | `model_decision`: espelhe plano, feche no `SHIP`, `e2e:checkpoint`, 1 `self` limpo/issue. |
+| **Infra & Persistência** | `.agents/rules/runtime-infra.md` | APIs, workers, subprocessos, DB/storage, containers/serverless. |
+| **Segurança & Threat** | `.agents/rules/security-threat-model.md` | `blast-radius` com `securitySurfaceTouched: true`. |
+| **IA, LLMs & FinOps** | `.agents/rules/ai-finops.md` | Pipelines de IA, prompts, context caching ou custo. |
+| **Frontend & UX Web** | `.agents/rules/web-frontend.md` | HTML/CSS/DOM/JS, `ux-engineering`, a11y, CWV, SEO. |
+| **Debugging & Pesquisa** | `.agents/rules/debugging-tools-research.md` | Bugs (Anti-Guessing), `ast-grep`/`knip`/`Repomix`, web. |
 
 ---
 
-## 🛑 1. Invariantes Universais de Governança
+## 🛑 1. Invariantes Universais (motor em `.agents/scripts/`)
 
 ### 1.1 Sem Commit Proativo & Staging Cirúrgico
-- **NUNCA** execute `git commit`/`git push` sem ordem expressa do usuário.
-- **Proibido `git add .`/`-A` e `commit -a`:** staging cirúrgico (`<type>(<scope>): <desc> (#<ID>)`), `plan-collision release --issue <ID>` e FinOps automático (`.git/hooks/post-commit`).
+- **NUNCA** rode `git commit`/`git push` sem ordem expressa. Proibido `git add .`/`-A` e `commit -a`.
+- Staging cirúrgico (`<type>(<scope>): <desc> (#<ID>)`) + `.agents/scripts/plan-collision.mjs release --issue <ID>`.
+- **FinOps (`--with-finops`):** use `node .agents/scripts/aegis-commit.mjs` (pré-commit, sem reescrever `HEAD`); `post-commit` grava JSONL.
 
 ### 1.2 Alinhamento, Confidence Gate (≥ 95%) & Gherkin
-- **NUNCA** inicie `BUILD` sem autorização expressa do usuário.
-- **Confidence Gate (≥ 95%):** antes de `RequestFeedback: true` (incl. `XS_EXPRESS`), arquitetura, escopo, contrato e UX exigem **≥ 95%**; `< 95%` exige `interview-me`.
-- Todo `implementation_plan.md` (`<appDataDir>/brain/<conversation-id>/`) **DEVE** abrir com **`## 💡 Objetivo`** (2–3 frases), `## 🎯 Confidence Gate (≥ 95%)` e **BDD Gherkin (`Dado / Quando / Então`)**. Nunca em `tasks/todo.md`.
-- **`idea-refine` condicional:** só em feature nova (`PRD.md`), pós-`interview-me` ou pedido exploratório (off em bugfix/refactor/`XS_EXPRESS`).
-- **Tríade Viva & Acervo Documental:** atualize `PRD.md`, `ARCHITECTURE.md` e `DIRETRIZES_DOMINIO.md` **in-place** (sem append); todo plano deve avaliar o **Acervo Documental**.
-- **Veto Humano (1º Goldfish):** `❓ Requer decisão humana` bloqueia auto-resolução — consulte o usuário (`ask_question`) antes de `RequestFeedback: true`.
+- **NUNCA** inicie `BUILD` sem autorização expressa.
+- **Confidence Gate (≥ 95%):** antes de `RequestFeedback: true` (incl. `XS_EXPRESS`), exige **≥ 95%** (`< 95%` → `interview-me`).
+- Todo `implementation_plan.md` (`<appDataDir>/brain/<conversation-id>/`) abre com **`## 💡 Objetivo`**, `## 🎯 Confidence Gate (≥ 95%)` e **BDD Gherkin (`Dado / Quando / Então`)**. Nunca em `tasks/todo.md`.
+- **`idea-refine`:** só em feature nova (`PRD.md`), pós-`interview-me` ou exploratório (off em bugfix/refactor/`XS_EXPRESS`).
+- **Tríade Viva & Acervo:** atualize `docs/` **in-place**; todo plano avalia o **Acervo Documental**.
+- **Veto Humano (1º Goldfish):** `❓ Requer decisão humana` exige `ask_question` antes de `RequestFeedback: true`.
 
-### 1.3 Duplo Portão 🐠 Goldfish Universal & Proporcionalidade (`blast-radius`)
-- **1 Issue = 1 Ciclo** (não empilhe issues). Rode `blast-radius` 1x no `PLAN`. Todo plano exige **1º e 2º 🐠 Goldfish**:
-  - **Passo 1 (`PLAN`):** rascunho (`RequestFeedback: false`) + **BDD 1:1/fatia** + **`## 🕸️ Grafo de Dependências`** (Mermaid + `Onda | depends_on | Model` se `≥ 2` fatias) → **1º Goldfish** → `GF-01..N` → `RequestFeedback: true`.
-  - **Execução (`BUILD`):** local se `XS_EXPRESS` ou `< 10` arqs coesos; `slice-executor` se `≥ 10` arqs ou fronteira (`flash` declarativas/`≤ 4` arqs; `inherit` lógica; `pro` `HIGH`/Retry).
-  - **Passo 2 (`REVIEW`):** `audit-verify` + `review` + UI Smoke (se UI) + **2º Goldfish** (`APROVADO`) + **`review --verify-goldfish`** (obrigatório no `pre-commit`).
+### 1.3 Proporcionalidade (3 Tiers) & Duplo Portão 🐠 Goldfish
+- **1 Issue = 1 Ciclo.** Rode `node .agents/scripts/blast-radius.mjs <arqs> --json` 1x no `PLAN`:
+  - **`DOC_OR_CHORE`:** docs/chores → só `.agents/scripts/audit-verify.mjs`.
+  - **`XS_EXPRESS`:** **Gherkin + TDD + `audit-verify` + 2º Goldfish** (dispensa 1º Goldfish e semáforo de 2 passos).
+  - **`FULL_EGM_DAG`:** **1º e 2º 🐠 Goldfish + BDD 1:1 + DAG**:
+    - **Passo 1 (`PLAN`):** rascunho (`RequestFeedback: false`) + **BDD 1:1/fatia** + **`## 🕸️ Grafo de Dependências`** (Mermaid + `Onda | depends_on | Profile` se `≥ 2` fatias) → **1º Goldfish** → `GF-01..N` → `RequestFeedback: true`.
+    - **Execução (`BUILD`):** local (`< 10` arqs) ou `slice-executor` (perfis: `fast` declarativas/`≤ 4` arqs; `default` lógica; `reasoning` `HIGH`/Retry/Goldfish).
+    - **Passo 2 (`REVIEW`):** `audit-verify.mjs` + `review.mjs` + UI Smoke (se UI) + **2º Goldfish** (`APROVADO`) + `review.mjs --verify-goldfish` (`pre-commit`).
 
-### 1.4 TDD, Refactor de Qualidade & Escopo Cirúrgico
-- **🔴 RED → 🟢 GREEN → 🔵 REFACTOR:** teste falhando primeiro (`test-driven-development`), implemente o mínimo e refatore (`code-review-and-quality` + `code-simplification` + `clean-code-audit`, 22 regras, `CRAP < 10`).
-- **Outer Loop Único:** workers rodam apenas o micro-gate unitário e `scan-clean-code.mjs` da fatia; Coordenador roda `audit-verify` global 1x.
+### 1.4 TDD, Refactor & Outer Loop Único
+- **🔴 RED → 🟢 GREEN → 🔵 REFACTOR:** `test-driven-development`, mínimo e refactor (`code-review-and-quality` + `code-simplification` + `clean-code-audit`, 22 regras, `CRAP < 10`).
+- Workers rodam micro-gate unitário + `.agents/scripts/scan-clean-code.mjs`; Coordenador roda `.agents/scripts/audit-verify.mjs` 1x.
 
-### 1.5 Segurança Básica Universal
-- Em JS/TS, use `??` em vez de `||` para defaults.
-- Subprocessos com lista de args (`execFileSync`/`shell=False`), zero shell interpolation (`CWE-78`). Zero segredos em logs.
+### 1.5 Segurança Universal
+- JS/TS: `??` em vez de `||`. Subprocessos com array (`execFileSync`/`shell=False`, zero `CWE-78`). Zero segredos em logs.
 
-### 1.6 Mapa de Fases & Skills Consolidadas em Hubs (`.agents/skills/`)
+### 1.6 Mapa de Fases & Hubs (`.agents/skills/`)
 - **`DEFINE`:** `using-agent-skills/references/{interview-me,idea-refine,spec-driven-development,constraint-driven-development}.md`
-- **`PLAN`:** `egm-goldfish-review` + `using-agent-skills/references/planning-and-task-breakdown.md` + `dag-slice-orchestrator` + `mantis-advise` + `engineering-craft` (`codebase-design`)
-- **`BUILD` (TDD):** `using-agent-skills/references/{test-driven-development,incremental-implementation,code-simplification}.md` + `clean-code-audit`
-- **`VERIFY / REVIEW`:** `using-agent-skills/references/code-review-and-quality.md` + `web-quality-audit` (UI) + `egm-goldfish-review` | Profunda/Arq: `mantis-meta-agent` + `engineering-craft` (`improve-codebase-architecture`)
-- **`SHIP`, Dados & Skills:** `using-agent-skills/references/{git-workflow-and-versioning,shipping-and-launch}.md` + `engineering-craft` (`retro` pré-commit: sugira em 1 linha se houve fricção, sem editar skills; `prototype`/`writing`) | `archify` | `database-hub` | `skill-studio`
+- **`PLAN`:** `egm-goldfish-review` + `using-agent-skills/references/planning-and-task-breakdown.md` + `dag-slice-orchestrator` + `mantis-advise` + `engineering-craft` (`codebase-design`) + `ux-engineering` (UI)
+- **`BUILD`:** `using-agent-skills/references/{test-driven-development,incremental-implementation,code-simplification}.md` + `clean-code-audit` + `ux-engineering` (UI)
+- **`VERIFY / REVIEW`:** `using-agent-skills/references/code-review-and-quality.md` + `ux-engineering` (UI) + `web-quality-audit` (UI) + `egm-goldfish-review` | Profunda/Arq: `mantis-meta-agent` + `engineering-craft` (`improve-codebase-architecture`)
+- **`ARCHITECTURE` & `SHIP`, Dados & Skills:** `using-agent-skills/references/{git-workflow-and-versioning,shipping-and-launch}.md` + `architecture-diagrams` + `engineering-craft` (`retro` pré-commit: sugira em 1 linha se houve fricção, sem editar skills; `prototype`/`writing`) | `database-hub` | `skill-studio`
 
-### 1.7 Transparência Enxuta no Chat
-Ao concluir, entregue **resumo executivo compacto (3–5 linhas)** com mudanças e micro-gate verde.
+### 1.7 Transparência
+Ao concluir, entregue **resumo executivo (3–5 linhas)** com mudanças e micro-gate verde.
 
 ---
 
-## 🤝 2. Metadados do Repositório
+## 🤝 2. Metadados
 - **Projeto:** `{{PROJECT_NAME}}` | **Linguagem:** `{{LANGUAGE}}` | **Stack:** `{{STACK_SUMMARY}}`
-- **Domínios Semânticos de Teste:** `{{TEST_DOMAINS}}`
-- **Esteira Determinística:** configurada em `harness.config.json` e executada via `audit-verify`.
+- **Testes:** `{{TEST_DOMAINS}}` | **Esteira:** `harness.config.json` via `node .agents/scripts/audit-verify.mjs`.

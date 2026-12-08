@@ -147,19 +147,21 @@ function readJsonFileSafe(filePath) {
 }
 
 /**
- * Resolve o caminho do catálogo base (`configs/finops-pricing.json` ou `templates/configs/finops-pricing.json`).
+ * Resolve o caminho do catálogo base (`configs/finops-pricing.json` ou `templates/configs/finops-pricing.json`),
+ * suportando scripts instalados em `scripts/`, `templates/scripts/`, `.agents/scripts/` e `.agent/scripts/` (GF-02, GF-11).
  * @param {string} [rootDir]
+ * @param {string} [scriptDir]
  * @returns {string | null}
  */
-export function resolveDefaultCatalogPath(rootDir) {
-  const parentDir = path.resolve(__dirname, '..');
-  const candidates = [
-    rootDir ? path.join(rootDir, 'configs', 'finops-pricing.json') : null,
-    rootDir ? path.join(rootDir, 'templates', 'configs', 'finops-pricing.json') : null,
-    path.join(parentDir, 'configs', 'finops-pricing.json'),
-    path.join(parentDir, 'templates', 'configs', 'finops-pricing.json'),
-  ].filter(Boolean);
-  return candidates.find((p) => fs.existsSync(p)) ?? null;
+export function resolveDefaultCatalogPath(rootDir, scriptDir = __dirname) {
+  const parentDir = path.resolve(scriptDir, '..');
+  const grandParentDir = path.resolve(scriptDir, '..', '..');
+  const searchRoots = [rootDir, parentDir, grandParentDir].filter(Boolean);
+  const candidates = searchRoots.flatMap((dir) => [
+    path.join(dir, 'configs', 'finops-pricing.json'),
+    path.join(dir, 'templates', 'configs', 'finops-pricing.json'),
+  ]);
+  return candidates.find((candidate) => fs.existsSync(candidate)) ?? null;
 }
 
 function mergeModelsInto(targetModels, rawModels, { respectLocked = false } = {}) {

@@ -6,10 +6,13 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 
 import {
+  WEB_FRONTEND_SKILLS,
   buildGraph,
   calculateBlastRadius,
   calculateMultiTargetBlastRadius,
   computeCeremonyTier,
+  computeRecommendedSkills,
+  isSecuritySurfaceFile,
   resolveDefaultRootDir,
 } from '../../templates/scripts/blast-radius.mjs';
 
@@ -41,13 +44,18 @@ describe('blast-radius.mjs — Motor Políglota Universal & Fast-Track XS_EXPRES
     assert.equal(singleReport.securitySurfaceTouched, false);
     assert.deepEqual(singleReport.relatedDocs, []);
     assert.equal(singleReport.ceremonyTier, 'XS_EXPRESS');
-    assert.equal(singleReport.goldfishRequired, true, 'Goldfish deve ser sempre obrigatório (GF-07)');
+    assert.equal(singleReport.planGoldfishRequired, false, 'BDD-05: XS_EXPRESS dispensa 1º Goldfish no plano');
+    assert.equal(singleReport.codeGoldfishRequired, true, 'BDD-05: XS_EXPRESS mantém 2º Goldfish obrigatório');
+    assert.equal(singleReport.goldfishRequired, true, 'Goldfish de código deve ser obrigatório em XS_EXPRESS');
 
     const multiReport = calculateMultiTargetBlastRadius(['src/utils/math-helper.ts'], fileMap);
     assert.equal(multiReport.securitySurfaceTouched, false);
     assert.deepEqual(multiReport.relatedDocs, []);
     assert.equal(multiReport.ceremonyTier, 'XS_EXPRESS');
-    assert.equal(multiReport.goldfishRequired, true, 'Goldfish deve ser sempre obrigatório no multiReport (GF-07)');
+    assert.equal(multiReport.planGoldfishRequired, false);
+    assert.equal(multiReport.codeGoldfishRequired, true);
+    assert.equal(multiReport.goldfishRequired, true);
+    fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
   it('1b. não gera falso positivo de superfície de segurança para src/utils/author-profile.ts (GF-02)', () => {
@@ -82,15 +90,31 @@ describe('blast-radius.mjs — Motor Políglota Universal & Fast-Track XS_EXPRES
     assert.equal(multiReport.ceremonyTier, 'XS_EXPRESS');
   });
 
-  it('3. classifica 2 arquivos de produção como FULL_EGM_DAG', () => {
+  it('3. classifica <= 3 arquivos de produção isolados no mesmo eixo como XS_EXPRESS e > 3 ou multi-eixo como FULL_EGM_DAG (BDD-05)', () => {
     const tmpDir = createTempRepo({
       'src/a.ts': 'export const A = 1;\n',
       'src/b.ts': 'export const B = 2;\n',
+      'src/c.ts': 'export const C = 3;\n',
+      'src/d.ts': 'export const D = 4;\n',
+      'src/services/domain.ts': 'export const S = 5;\n',
     });
-    const fileMap = buildGraph(tmpDir);
-    const multiReport = calculateMultiTargetBlastRadius(['src/a.ts', 'src/b.ts'], fileMap);
+    try {
+      const fileMap = buildGraph(tmpDir);
+      const threeSameAxis = calculateMultiTargetBlastRadius(['src/a.ts', 'src/b.ts', 'src/c.ts'], fileMap);
+      assert.equal(threeSameAxis.ceremonyTier, 'XS_EXPRESS');
+      assert.equal(threeSameAxis.planGoldfishRequired, false);
+      assert.equal(threeSameAxis.codeGoldfishRequired, true);
 
-    assert.equal(multiReport.ceremonyTier, 'FULL_EGM_DAG');
+      const fourProdFiles = calculateMultiTargetBlastRadius(['src/a.ts', 'src/b.ts', 'src/c.ts', 'src/d.ts'], fileMap);
+      assert.equal(fourProdFiles.ceremonyTier, 'FULL_EGM_DAG');
+      assert.equal(fourProdFiles.planGoldfishRequired, true);
+      assert.equal(fourProdFiles.codeGoldfishRequired, true);
+
+      const twoAxes = calculateMultiTargetBlastRadius(['src/a.ts', 'src/services/domain.ts'], fileMap);
+      assert.equal(twoAxes.ceremonyTier, 'FULL_EGM_DAG', 'Mais de 1 eixo deve promover para FULL_EGM_DAG');
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 
   it('4. classifica 1 arquivo com consumidores reversos (totalConsumers > 0) como FULL_EGM_DAG', () => {
@@ -159,10 +183,76 @@ describe('blast-radius.mjs — Motor Políglota Universal & Fast-Track XS_EXPRES
     assert.equal(computeCeremonyTier([], { stopAndWarnTriggered: false }), 'FULL_EGM_DAG');
   });
 
-  it('7. resolveDefaultRootDir() resolve a raiz do repositório mesmo quando o script reside em templates/scripts/ (GF-04)', () => {
+  it('7. resolveDefaultRootDir() resolve a raiz do repositório a partir de templates/scripts, .agents/scripts, .agent/scripts e scripts/ (GF-02)', () => {
     const resolvedRoot = resolveDefaultRootDir();
     assert.equal(path.basename(resolvedRoot), 'aegis-harness');
+    const fakeBase = path.resolve('/tmp/demo-project');
+    assert.equal(resolveDefaultRootDir(path.join(fakeBase, 'templates', 'scripts')), fakeBase);
+    assert.equal(resolveDefaultRootDir(path.join(fakeBase, '.agents', 'scripts')), fakeBase);
+    assert.equal(resolveDefaultRootDir(path.join(fakeBase, '.agent', 'scripts')), fakeBase);
+    assert.equal(resolveDefaultRootDir(path.join(fakeBase, 'scripts')), fakeBase);
+
     const report = calculateBlastRadius('bin/init-harness.mjs');
     assert.equal(report.error, undefined, 'Deve encontrar bin/init-harness.mjs no grafo padrão sem erro');
+  });
+
+  it('8. classifica tier DOC_OR_CHORE com goldfishRequired=false e mantém superfície de governança blindada sem falso positivo em scripts/ do usuário (BDD-05)', () => {
+    const tmpDir = createTempRepo({
+      'docs/PRD.md': '# PRD\n',
+      'README.md': '# Demo\n',
+      'CHANGELOG.md': '# Changelog\n',
+      '.agents/rules/project-notes.md': '# Rule\n',
+      'AGENTS.md': '# Constitution\n',
+      'scripts/seed-db.mjs': 'export const seed = 1;\n',
+      'scripts/aegis-hook-guard.mjs': 'export const guard = 1;\n',
+      '.agents/scripts/review.mjs': 'export const rev = 1;\n',
+    });
+    try {
+      const fileMap = buildGraph(tmpDir);
+      const docReport = calculateMultiTargetBlastRadius(['docs/PRD.md', 'README.md', 'CHANGELOG.md', '.agents/rules/project-notes.md'], fileMap);
+      assert.equal(docReport.ceremonyTier, 'DOC_OR_CHORE');
+      assert.equal(docReport.planGoldfishRequired, false);
+      assert.equal(docReport.codeGoldfishRequired, false);
+      assert.equal(docReport.goldfishRequired, false);
+      assert.equal(docReport.securitySurfaceTouched, false);
+
+      const agentsReport = calculateBlastRadius('AGENTS.md', fileMap);
+      assert.equal(agentsReport.securitySurfaceTouched, true);
+      assert.equal(agentsReport.ceremonyTier, 'FULL_EGM_DAG');
+
+      assert.equal(isSecuritySurfaceFile('scripts/seed-db.mjs', tmpDir), false, 'Script comum do usuário em scripts/ não deve disparar falso alarme');
+      assert.equal(isSecuritySurfaceFile('scripts/aegis-hook-guard.mjs', tmpDir), true, 'Legado scripts/aegis-* continua protegido');
+      assert.equal(isSecuritySurfaceFile('.agents/scripts/review.mjs', tmpDir), true, '.agents/scripts/* continua protegido');
+      assert.equal(isSecuritySurfaceFile('.agent/scripts/audit-verify.mjs', tmpDir), true, '.agent/scripts/* continua protegido');
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('9. BDD-06 / BDD-06b: computeRecommendedSkills injeta 100% das skills web-frontend + ux-engineering em arquivos UI e nunca em arquivos não-UI', () => {
+    const tmpDir = createTempRepo({
+      'src/components/Button.tsx': 'export function Button() { return null; }\n',
+      'src/utils/calc.ts': 'export function calc(x: number) { return x * 2; }\n',
+      'docs/PRD.md': '# PRD\n',
+    });
+    try {
+      const fileMap = buildGraph(tmpDir);
+      const uiReport = calculateBlastRadius('src/components/Button.tsx', fileMap);
+      for (const expectedSkill of WEB_FRONTEND_SKILLS) {
+        assert.ok(uiReport.recommendedSkills.includes(expectedSkill), `Deve recomendar skill UI/UX ${expectedSkill}`);
+      }
+
+      const backendReport = calculateBlastRadius('src/utils/calc.ts', fileMap);
+      for (const webSkill of WEB_FRONTEND_SKILLS) {
+        assert.ok(!backendReport.recommendedSkills.includes(webSkill), `Não deve injetar ${webSkill} para arquivo não-UI`);
+      }
+
+      const docSkills = computeRecommendedSkills([{ target: 'docs/PRD.md', securitySurfaceTouched: false, ceremonyTier: 'DOC_OR_CHORE' }]);
+      for (const webSkill of WEB_FRONTEND_SKILLS) {
+        assert.ok(!docSkills.includes(webSkill), `Não deve injetar ${webSkill} para arquivo doc`);
+      }
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 });

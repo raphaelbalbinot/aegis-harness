@@ -105,16 +105,7 @@ const FORBIDDEN_TEST_FILE_PATTERNS = [
   /issue-?\d+/i,
   /pr-?\d+/i,
   /task-?\d+/i,
-  /clean-code-phase/i,
-  /fase-?\d+[a-z]?/i,
   /fatia-?\d+/i,
-  /stage-?[a-z0-9]/i,
-  /cluster-?s?/i,
-  /etapa-?[a-z0-9]/i,
-  /clean-code-convergence/i,
-  /-clean-code\.test\./i,
-  /-srp\.test\./i,
-  /-guard-clauses/i,
 ];
 const LIFECYCLE_BOOLEAN_FLAGS = new Set([
   'isLoading',

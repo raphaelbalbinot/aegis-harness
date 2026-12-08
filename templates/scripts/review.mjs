@@ -12,9 +12,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { execFile, execFileSync } from 'node:child_process';
-import { computeIssueFinOpsMarkdown } from './aegis-finops-telemetry.mjs';
 import { recordGateStamp } from './aegis-hook-guard.mjs';
-import { buildLivingDocsAuditSection } from './living-docs-check.mjs';
+import { buildLivingDocsAuditSection, checkDiagramSourcesStaleness } from './living-docs-check.mjs';
 import { buildReviewContextSignalsSection } from './review-context-signals.mjs';
 import {
   buildWiringAndUiAuditSection,
@@ -22,6 +21,8 @@ import {
   detectUiFilesTouched,
   verifyGoldfishVerdict,
 } from './goldfish-verifier.mjs';
+
+const finopsTelemetryMod = await import('./aegis-finops-telemetry.mjs').catch(() => null);
 
 export { detectTestOnlyExports, detectUiFilesTouched, verifyGoldfishVerdict };
 
@@ -178,12 +179,14 @@ function collectGitStatusAndDiff(root, fileArray) {
 }
 
 /**
- * Localiza o script `scan-clean-code.mjs` no projeto ou nos templates do harness.
+ * Localiza o script `scan-clean-code.mjs` priorizando `.agents/scripts/` e `.agent/scripts/` antes de `scripts/` (GF-02).
  * @param {string} root
  * @returns {string | undefined}
  */
-function findCleanCodeScannerPath(root) {
+export function findCleanCodeScannerPath(root) {
   const candidates = [
+    path.join(root, '.agents', 'scripts', 'scan-clean-code.mjs'),
+    path.join(root, '.agent', 'scripts', 'scan-clean-code.mjs'),
     path.join(root, 'scripts', 'scan-clean-code.mjs'),
     path.join(root, 'templates', 'scripts', 'scan-clean-code.mjs'),
     path.join(root, 'skills', 'sovereign', 'clean-code-audit', 'scripts', 'scan-clean-code.mjs'),
@@ -335,14 +338,30 @@ function writeReviewScratchFiles({ root, prompt, issueId, planPath }) {
 }
 
 const ARCH_MANIFEST_RE = /(?:^|\/)(?:package\.json|pyproject\.toml|requirements\.txt|go\.mod|Cargo\.toml|Dockerfile(?:\.[^/]+)?|docker-compose[^/]*\.ya?ml|schema[^/]*\.prisma)$/i;
+const UI_UX_MANDATORY_SKILLS = [
+  'hallmark',
+  'modern-web-guidance',
+  'frontend-ui-engineering',
+  'accessibility-engineering',
+  'performance-optimization',
+  'core-web-vitals',
+  'seo',
+  'web-quality-audit',
+  'browser-testing-with-devtools',
+  'ux-engineering',
+];
 
-function buildArchitecturalDriftSignal(root, statusContent) {
-  if (!fs.existsSync(path.join(root, 'docs', 'ARCHITECTURE.md'))) return '';
-  const touched = String(statusContent ?? '')
+function extractTouchedPathsFromStatus(statusContent) {
+  return String(statusContent ?? '')
     .split(/\r?\n/)
     .map((line) => line.replace(/^\s*[A-Z?!]{1,2}\s+/, '').trim().replace(/^"+|"+$/g, ''))
     .filter(Boolean)
     .map((p) => (p.includes(' -> ') ? p.split(' -> ').pop().trim() : p).replace(/\\/g, '/'));
+}
+
+function buildArchitecturalDriftSignal(root, statusContent) {
+  if (!fs.existsSync(path.join(root, 'docs', 'ARCHITECTURE.md'))) return '';
+  const touched = extractTouchedPathsFromStatus(statusContent);
   const manifests = touched.filter((p) => ARCH_MANIFEST_RE.test(p));
   if (manifests.length === 0) return '';
   const docsUpdated = touched.some((p) => p === 'docs/ARCHITECTURE.md' || p === 'docs/PRD.md');
@@ -350,12 +369,35 @@ function buildArchitecturalDriftSignal(root, statusContent) {
   return `### ⚠️ LIVING_DOCS_DRIFT_CHECK\n- Manifestos/schemas alterados sem atualização em \`docs/ARCHITECTURE.md\` ou \`docs/PRD.md\`: ${manifests.map((m) => `\`${m}\``).join(', ')}.\n- **Ação para o 2º Auditor Goldfish:** verifique se houve mudança arquitetural ou de stack que exige sincronia in-place na Tríade Viva.`;
 }
 
+function buildDiagramStalenessSection(root, statusContent) {
+  const touchedFiles = extractTouchedPathsFromStatus(statusContent);
+  const { warnings } = checkDiagramSourcesStaleness(root, { touchedFiles });
+  if (warnings.length === 0) return '';
+  return [
+    '### 🗺️ DIAGRAM_STALENESS_CHECK (`<!-- aegis-diagram-sources -->`)',
+    ...warnings.map((w) => `- ⚠️ ${w}`),
+  ].join('\n');
+}
+
+function buildUiUxSkillsChecklistSection(statusContent, diffContent) {
+  const uiFiles = detectUiFilesTouched(statusContent, diffContent);
+  if (uiFiles.length === 0) return '';
+  return [
+    '### 🎨 CHECKLIST OBRIGATÓRIO DE SKILLS UI/UX (`web-frontend.md` + `ux-engineering`)',
+    `- Arquivos de UI tocados (${uiFiles.length}): ${uiFiles.map((f) => `\`${f}\``).join(', ')}`,
+    `- Skills obrigatórias para verificação: ${UI_UX_MANDATORY_SKILLS.map((s) => `\`${s}\``).join(', ')}`,
+    '- Verificar conformidade: ergonomia/microcopy/estados vazios e de erro (`ux-engineering`), acessibilidade WCAG (`accessibility-engineering`), performance/CWV/SEO (`performance-optimization`, `core-web-vitals`, `seo`, `web-quality-audit`), padrões modernos (`modern-web-guidance`), estética (`hallmark`) e validação visual real (`browser-testing-with-devtools`).',
+  ].join('\n');
+}
+
 function assembleAuditSections({ root, statusContent, diffContent, planContent }) {
   const wiringBase = buildWiringAndUiAuditSection(root, statusContent, diffContent);
+  const uiUxChecklist = buildUiUxSkillsChecklistSection(statusContent, diffContent);
   const contextSignals = buildReviewContextSignalsSection({ root, statusContent, diffContent, planContent });
   const livingDocsSection = buildLivingDocsAuditSection(root, statusContent);
+  const diagramStaleness = buildDiagramStalenessSection(root, statusContent);
   const driftSignal = buildArchitecturalDriftSignal(root, statusContent);
-  return [wiringBase, contextSignals, livingDocsSection, driftSignal].filter(Boolean).join('\n\n');
+  return [wiringBase, uiUxChecklist, contextSignals, livingDocsSection, diagramStaleness, driftSignal].filter(Boolean).join('\n\n');
 }
 
 function finalizeReviewDossier({ root, issueId, planPath, issueContent, planContent, bddChecklistContent, openIssuesContent, statusContent, diffContent, telemetryContent }) {
@@ -366,7 +408,7 @@ function finalizeReviewDossier({ root, issueId, planPath, issueContent, planCont
       : '- Contexto da Alteração Pontual (Sem Issue/Plano):';
 
   const wiringAuditContent = assembleAuditSections({ root, statusContent, diffContent, planContent: planContent || issueContent });
-  const prompt = `${buildReviewPromptText({
+  const basePrompt = buildReviewPromptText({
     issueOrPlanHeader,
     issueOrPlanContent: issueId ? issueContent : planContent,
     bddChecklistContent,
@@ -376,7 +418,11 @@ function finalizeReviewDossier({ root, issueId, planPath, issueContent, planCont
     diffContent,
     wiringAuditContent,
     telemetryContent,
-  })}\n\n${computeIssueFinOpsMarkdown(undefined, { rootDir: root })}`;
+  });
+  const finopsSection = typeof finopsTelemetryMod?.computeIssueFinOpsMarkdown === 'function'
+    ? finopsTelemetryMod.computeIssueFinOpsMarkdown(undefined, { rootDir: root })
+    : '';
+  const prompt = finopsSection ? `${basePrompt}\n\n${finopsSection}` : basePrompt;
 
   writeReviewScratchFiles({ root, prompt, issueId, planPath });
   recordReviewGateStamp(root);

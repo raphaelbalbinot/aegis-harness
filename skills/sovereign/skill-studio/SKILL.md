@@ -32,10 +32,11 @@ When asked to create or update a local skill for the repository's business domai
 
 ### Goal
 
-Decide whether an AI agent skill is safe to install, keep installed, or submit for review using two independent review lines:
+Decide whether an AI agent skill is safe to install, keep installed, or submit for review using three independent review lines:
 
-1. **SkillSpector static evidence:** deterministic scanning for known risk patterns.
-2. **Agent semantic review:** source-aware judgment about intent, permission fit, hidden behavior, and user control.
+1. **Line 0 deterministic structural linter (`scripts/validate-skill.mjs`):** validates frontmatter, trigger cue, budget, placeholders, absolute path leaks, orphan subfiles, and broken/traversal pointers (`0` tokens).
+2. **SkillSpector static evidence:** deterministic scanning for known risk patterns.
+3. **Agent semantic review:** source-aware judgment about intent, permission fit, hidden behavior, and user control.
 
 Do not rely on the numeric score alone. A low score can miss semantic risk, and a high score can be justified when sensitive behavior is clearly documented, necessary, and bounded.
 
@@ -69,8 +70,8 @@ Do not rely on the numeric score alone. A low score can miss semantic risk, and 
    skillspector scan "$TARGET" --no-llm --format json > "$env:TEMP\skill-studio-report.json"
    ```
    If the command exits non-zero, times out on oversized artifact trees, or `skillspector` is absent, inspect any partial report, record that the static line was incomplete, and continue with manual source review.
-3. **Read the target source:** Always inspect `SKILL.md`, executable scripts, dependency files, MCP manifests/server code, tool declarations, and files cited by HIGH/CRITICAL/MEDIUM findings.
-4. **Apply 10-axis semantic review:**
+4. **Read the target source:** Always inspect `SKILL.md`, executable scripts, dependency files, MCP manifests/server code, tool declarations, and files cited by HIGH/CRITICAL/MEDIUM findings.
+5. **Apply 10-axis semantic review:**
    - **Purpose fit:** Does the implementation do only what the description promises?
    - **Permission fit:** Do requested tools and permissions match actual behavior?
    - **Sensitive access:** Does it read tokens, credentials, home directories, config files, or agent memory?
@@ -81,7 +82,7 @@ Do not rely on the numeric score alone. A low score can miss semantic risk, and 
    - **Trigger risk:** Are trigger phrases broad enough to hijack unrelated requests?
    - **Supply chain:** Unpinned installs, suspicious packages, or remote scripts executed directly?
    - **User control:** Does sensitive or destructive behavior require clear user consent?
-5. **Produce the combined verdict:**
+6. **Produce the combined verdict:**
    - `APPROVE`: no HIGH/CRITICAL findings, no unexplained sensitive behavior, source matches stated purpose.
    - `CAUTION`: sensitive behavior exists, but is documented, necessary, bounded, and user-controlled.
    - `REJECT`: malicious/deceptive behavior, unexplained HIGH/CRITICAL findings, prompt injection, credential theft, unknown exfiltration, persistence, or purpose mismatch.

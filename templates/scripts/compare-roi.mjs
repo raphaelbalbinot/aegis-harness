@@ -21,8 +21,28 @@ export { runPostCommitFinOpsRecorder };
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const PARENT_DIR = path.resolve(__dirname, '..');
-const REPO_ROOT = path.basename(PARENT_DIR) === 'templates' ? path.resolve(PARENT_DIR, '..') : PARENT_DIR;
+const NESTED_SCRIPT_PARENTS = new Set(['templates', '.agents', '.agent']);
+
+/**
+ * Resolve a raiz do repositório suportando scripts em `scripts/`, `templates/scripts/`, `.agents/scripts/` e `.agent/scripts/` (GF-02, GF-11).
+ * @param {string} [scriptDir]
+ * @returns {string}
+ */
+export function resolveRepoRootFromScriptDir(scriptDir = __dirname) {
+  const parentDir = path.resolve(scriptDir, '..');
+  return NESTED_SCRIPT_PARENTS.has(path.basename(parentDir))
+    ? path.resolve(parentDir, '..')
+    : parentDir;
+}
+
+const REPO_ROOT = resolveRepoRootFromScriptDir(__dirname);
+const DEFAULT_HISTORY_TABLE_HEADER = [
+  '# 💰 Histórico FinOps (`docs/FINOPS_HISTORY.md`)',
+  '',
+  '<!-- FINOPS-HISTORY:ROWS -->',
+  '| Data | Cenário | Entrega / Issue / Épico | Chamadas | Subagentes | Input Novo | Cache Hit % | Output | Custo Real (US$) | Defeitos | Tempo (s) | Desvios (%) | Testes |',
+  '| :--- | :---: | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |',
+].join('\n');
 const PERCENT_SCALE = 100;
 const ENRICHED_AB_MIN_COLS = 10;
 const ENRICHED_PASSIVE_MIN_COLS = 13;
@@ -298,14 +318,15 @@ function insertRowBelowMarker({ filePath, marker, row }) {
 }
 
 /**
- * Persiste o registro de telemetria em `scratch/finops_history.jsonl` e insere a linha em `docs/FINOPS_HISTORY.md`.
- * @param {{ historyDocPath?: string; jsonlPath?: string; record: Record<string, any> }} options
+ * Persiste o registro de telemetria em `scratch/finops_history.jsonl` e opcionalmente insere a linha em `docs/FINOPS_HISTORY.md`.
+ * @param {{ historyDocPath?: string; jsonlPath?: string; record: Record<string, any>; writeDoc?: boolean }} options
  */
-export function recordFinOpsHistory({ historyDocPath, jsonlPath, record }) {
+export function recordFinOpsHistory({ historyDocPath, jsonlPath, record, writeDoc = true }) {
   const targetDoc = historyDocPath ?? path.join(REPO_ROOT, 'docs', 'FINOPS_HISTORY.md');
   const targetJsonl = jsonlPath ?? path.join(REPO_ROOT, 'scratch', 'finops_history.jsonl');
   fs.mkdirSync(path.dirname(targetJsonl), { recursive: true });
   fs.appendFileSync(targetJsonl, `${JSON.stringify(record)}\n`, 'utf8');
+  if (!writeDoc) return;
 
   const dateStr = String(record.date ?? new Date().toISOString().slice(0, 10));
   const existingDoc = fs.existsSync(targetDoc) ? fs.readFileSync(targetDoc, 'utf8') : '';
@@ -316,6 +337,44 @@ export function recordFinOpsHistory({ historyDocPath, jsonlPath, record }) {
     ? buildAbHistoryRow({ dateStr, record, columnsCount })
     : buildPassiveHistoryRow({ dateStr, record, columnsCount });
   insertRowBelowMarker({ filePath: targetDoc, marker, row });
+}
+
+function deduplicatePassiveRows(records, columnsCount) {
+  const seenKeys = new Set();
+  const renderedRows = [];
+  for (const record of [...records].reverse()) {
+    if (record.mode === 'ab' || !record.aegis) continue;
+    const dateStr = String(record.date ?? new Date().toISOString().slice(0, 10));
+    const row = buildPassiveHistoryRow({ dateStr, record, columnsCount });
+    const dedupKey = record.commitHash ? `sha:${record.commitHash}` : `row:${row}`;
+    if (seenKeys.has(dedupKey)) continue;
+    seenKeys.add(dedupKey);
+    renderedRows.push(row);
+  }
+  return renderedRows;
+}
+
+/**
+ * Re-renderiza a tabela `<!-- FINOPS-HISTORY:ROWS -->` em `docs/FINOPS_HISTORY.md` a partir de `scratch/finops_history.jsonl` de forma idempotente (GF-11).
+ * @param {{ historyDocPath?: string; jsonlPath?: string }} [options]
+ */
+export function renderFinOpsReport({ historyDocPath, jsonlPath } = {}) {
+  const targetDoc = historyDocPath ?? path.join(REPO_ROOT, 'docs', 'FINOPS_HISTORY.md');
+  const targetJsonl = jsonlPath ?? path.join(REPO_ROOT, 'scratch', 'finops_history.jsonl');
+  const records = parseTranscriptLines(targetJsonl);
+  fs.mkdirSync(path.dirname(targetDoc), { recursive: true });
+  const existing = fs.existsSync(targetDoc) ? fs.readFileSync(targetDoc, 'utf8') : `${DEFAULT_HISTORY_TABLE_HEADER}\n`;
+  const docContent = existing.includes(HISTORY_MARKER) ? existing : `${existing.trimEnd()}\n\n${DEFAULT_HISTORY_TABLE_HEADER}\n`;
+  const columnsCount = detectTableColumnsAboveMarker(docContent, HISTORY_MARKER) || ENRICHED_PASSIVE_MIN_COLS;
+  const rows = deduplicatePassiveRows(records, columnsCount);
+  const lines = docContent.split(/\r?\n/);
+  const markerIdx = lines.findIndex((line) => line.includes(HISTORY_MARKER));
+  const dataStart = lines[markerIdx + 1]?.trim().startsWith('|') && lines[markerIdx + 2]?.includes('---') ? markerIdx + 3 : markerIdx + 1;
+  let dataEnd = dataStart;
+  while (dataEnd < lines.length && lines[dataEnd].trim().startsWith('|')) dataEnd += 1;
+  lines.splice(dataStart, dataEnd - dataStart, ...rows);
+  fs.writeFileSync(targetDoc, `${lines.join('\n').replace(/\n*$/, '\n')}`, 'utf8');
+  return { rendered: rows.length, historyDocPath: targetDoc, jsonlPath: targetJsonl };
 }
 
 /**
@@ -346,6 +405,9 @@ const CLI_VALUE_HANDLERS = new Map([
   ['--tests-count', (args, raw) => { args.testsCount = parseBoundedMetric({ flagName: '--tests-count', rawValue: raw, min: 0, max: Number.MAX_SAFE_INTEGER, integer: true }); }],
   ['--state-file', (args, raw) => { args.stateFile = path.resolve(raw); }],
   ['--brain-dir', (args, raw) => { args.brainDir = path.resolve(raw); }],
+  ['--host', (args, raw) => { args.host = raw; }],
+  ['--history-doc', (args, raw) => { args.historyDoc = path.resolve(raw); }],
+  ['--jsonl-path', (args, raw) => { args.jsonlPath = path.resolve(raw); }],
 ]);
 
 const CLI_BOOL_FLAGS = new Map([
@@ -353,6 +415,7 @@ const CLI_BOOL_FLAGS = new Map([
   ['--json', 'json'],
   ['--amend', 'amend'],
   ['--post-commit', 'postCommit'],
+  ['--render-report', 'renderReport'],
   ['--strict-pricing', 'strictPricing'],
   ['--no-auto-sync', 'noAutoSync'],
 ]);
@@ -360,7 +423,7 @@ const CLI_BOOL_FLAGS = new Map([
 /** Resolve o título do commit HEAD como rótulo padrão quando `--label` não é informado. */
 export function resolveCommitLabel(repoRoot = REPO_ROOT) {
   try {
-    return execFileSync('git', ['log', '-1', '--pretty=%s'], { cwd: repoRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() || 'Entrega sem rótulo';
+    return execFileSync('git', ['log', '-1', '--pretty=%s'], { cwd: repoRoot, shell: false, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() || 'Entrega sem rótulo';
   } catch {
     return 'Entrega sem rótulo';
   }
@@ -368,7 +431,7 @@ export function resolveCommitLabel(repoRoot = REPO_ROOT) {
 
 /** Inclui `docs/FINOPS_HISTORY.md` no commit HEAD via `git commit --amend --no-edit --no-verify` com guarda anti-loop e rollback de index (GF-01). */
 export function amendFinOpsHistoryDoc(docPath, repoRoot = REPO_ROOT) {
-  const opts = { cwd: repoRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, AEGIS_POST_COMMIT_ACTIVE: '1' } };
+  const opts = { cwd: repoRoot, shell: false, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, AEGIS_POST_COMMIT_ACTIVE: '1' } };
   execFileSync('git', ['add', '--', docPath], opts);
   try {
     execFileSync('git', ['commit', '--amend', '--no-edit', '--no-verify'], opts);
@@ -383,7 +446,7 @@ export function amendFinOpsHistoryDoc(docPath, repoRoot = REPO_ROOT) {
  * @param {string[]} argv
  */
 export function parseCliArguments(argv) {
-  const args = { baseline: [], aegis: [], scenario: 'issue', label: null, stateFile: null, brainDir: null, record: false, json: false, amend: false, postCommit: false, strictPricing: false, noAutoSync: false, defects: 0, deviationsPct: null, specDriftPct: null, testsCount: null };
+  const args = { baseline: [], aegis: [], scenario: 'issue', label: null, host: null, stateFile: null, brainDir: null, historyDoc: null, jsonlPath: null, record: false, json: false, amend: false, postCommit: false, renderReport: false, strictPricing: false, noAutoSync: false, defects: 0, deviationsPct: null, specDriftPct: null, testsCount: null };
   for (let idx = 0; idx < argv.length; idx += 1) {
     const token = argv[idx];
     const boolKey = CLI_BOOL_FLAGS.get(token);
@@ -418,27 +481,35 @@ function persistAndFormatCliResult({ args, resolvedLabel, aegis, baseline }) {
     : `Registrado: ${resolvedLabel} (${args.scenario}) — US$ ${aegis.realUsd.toFixed(2)} | ${aegis.wallClockSeconds}s | Cache Hit: ${aegis.cacheHitPct}% | Subagentes: ${aegis.subagents}${amendSuffix}`;
 }
 
+async function handlePostCommitCli(args) {
+  const outcome = await runPostCommitFinOpsRecorder({
+    repoRoot: REPO_ROOT, host: args.host ?? undefined, brainDir: args.brainDir ?? undefined,
+    statePath: args.stateFile ?? undefined, conversationIds: args.aegis, scenario: args.scenario,
+    label: args.label, amend: args.amend, noAutoSync: args.noAutoSync, strictPricing: args.strictPricing,
+    recordFn: recordFinOpsHistory, amendFn: amendFinOpsHistoryDoc,
+  });
+  if (args.json) { process.stdout.write(`${JSON.stringify(outcome, null, 2)}\n`); return; }
+  if (outcome.skipped) return;
+  const suffix = outcome.amended ? ' [amended em HEAD]' : '';
+  process.stdout.write(`FinOps pós-commit: ${outcome.label} — US$ ${outcome.metrics.realUsd.toFixed(2)} | ${outcome.metrics.calls} calls | Cache Hit: ${outcome.metrics.cacheHitPct}%${suffix}\n`);
+  if (outcome.amendError) process.stderr.write(`Aviso FinOps (--amend ignorado, watermark preservado): ${outcome.amendError}\n`);
+}
+
 async function runCli() {
   let args;
-  try {
-    args = parseCliArguments(process.argv.slice(2));
-  } catch (err) {
+  try { args = parseCliArguments(process.argv.slice(2)); } catch (err) {
     process.stderr.write(`${err instanceof Error ? err.message : String(err)}\n`);
     process.exitCode = 1;
     return;
   }
-  if (args.postCommit) {
-    const outcome = await runPostCommitFinOpsRecorder({ repoRoot: REPO_ROOT, brainDir: args.brainDir ?? undefined, statePath: args.stateFile ?? undefined, conversationIds: args.aegis, scenario: args.scenario, label: args.label, amend: args.amend, noAutoSync: args.noAutoSync, strictPricing: args.strictPricing, recordFn: recordFinOpsHistory, amendFn: amendFinOpsHistoryDoc });
-    if (args.json) { process.stdout.write(`${JSON.stringify(outcome, null, 2)}\n`); return; }
-    if (!outcome.skipped) {
-      const suffix = outcome.amended ? ' [amended em HEAD]' : '';
-      process.stdout.write(`FinOps pós-commit: ${outcome.label} — US$ ${outcome.metrics.realUsd.toFixed(2)} | ${outcome.metrics.calls} calls | Cache Hit: ${outcome.metrics.cacheHitPct}%${suffix}\n`);
-      if (outcome.amendError) process.stderr.write(`Aviso FinOps (--amend ignorado, watermark preservado): ${outcome.amendError}\n`);
-    }
+  if (args.renderReport) {
+    const result = renderFinOpsReport({ historyDocPath: args.historyDoc ?? undefined, jsonlPath: args.jsonlPath ?? undefined });
+    process.stdout.write(args.json ? `${JSON.stringify(result, null, 2)}\n` : `Relatório FinOps atualizado: ${result.rendered} entrega(s) -> ${result.historyDocPath}\n`);
     return;
   }
+  if (args.postCommit) { await handlePostCommitCli(args); return; }
   if (args.aegis.length === 0) {
-    process.stderr.write('Uso: node scripts/compare-roi.mjs --aegis <id1,id2> [--baseline <id3,id4>] [--scenario issue|epic] [--label "..."] [--post-commit] [--strict-pricing] [--no-auto-sync] [--record] [--amend] [--json]\n');
+    process.stderr.write('Uso: node scripts/compare-roi.mjs --aegis <id1,id2> [--baseline <id3,id4>] [--scenario issue|epic] [--label "..."] [--post-commit] [--render-report] [--strict-pricing] [--no-auto-sync] [--record] [--amend] [--json]\n');
     process.exitCode = 1;
     return;
   }

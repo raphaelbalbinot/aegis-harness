@@ -1,5 +1,5 @@
 KB_SNAPSHOT: UNPINNED
-<!-- aegis-surface-hash: 010f08ec16ac0efd -->
+<!-- aegis-surface-hash: 11a9fe2ea9465784 -->
 # 🛡️ Modelo de Ameaças Vivo (Living Threat Model) — Aegis Harness
 
 - **Projeto:** `aegis-harness`
@@ -12,7 +12,7 @@ Intent: PRODUCTION
 ## Fronteiras de Confiança (Trust Boundaries)
 - **TB-01 (Agente LLM -> Repositório Git & Hooks):** Agentes probabilísticos tentando burlar portões (`--no-verify`, `git commit -a`, edição fora da fatia DAG ou autoaprovação sem auditor a frio).
 - **TB-02 (Motor Determinístico -> Subprocessos do SO):** Execução de comandos de portões em `harness.config.json` sem interpolação de *shell* (`CWE-78`).
-- **TB-03 (Instalador -> Cadeia de Suprimentos de Skills *Upstream*):** Sincronização de 70 *skills* externas (`sources.manifest.json`) com fixação `SHA-40`, *fallback* offline e auditoria via `skill-studio`.
+- **TB-03 (Instalador -> Cadeia de Suprimentos de Skills *Upstream*):** Sincronização de 74 *skills* externas (`sources.manifest.json`) com fixação `SHA-40`, *fallback* offline compacto (`~10,8 MB`) e auditoria via `skill-studio`.
 - **TB-04 (Constituição & Regras -> Janela de Contexto):** Proteção contra *Context Rot* e *Prompt Injection* indireto em `.agents/rules/` (`< 22 KB`).
 
 ## Atores de Ameaça (Threat Actors)
@@ -21,7 +21,7 @@ Intent: PRODUCTION
 - **TA-03:** Comando malformado ou entrada não confiável em `harness.config.json` / argumentos CLI tentando injeção de comandos no *host* (`CWE-78`).
 
 ## Ativos de Alto Risco (Risk Tiers)
-- **`CRITICAL`:** `templates/scripts/aegis-hook-guard.mjs`, `templates/scripts/audit-verify.mjs`, `templates/scripts/review.mjs`, `templates/scripts/plan-collision.mjs`, `bin/init-harness.mjs` e `sources.manifest.json`.
+- **`CRITICAL`:** `templates/scripts/aegis-hook-guard.mjs`, `templates/scripts/audit-verify.mjs`, `templates/scripts/review.mjs`, `templates/scripts/plan-collision.mjs`, `templates/scripts/aegis-diff-mutator.mjs`, `bin/init-harness.mjs`, `bin/lib/skill-sync.mjs`, `<agentDir>/scripts/` e `sources.manifest.json`.
 - **`STANDARD`:** `templates/AGENTS.template.md`, `templates/rules/*.md`, `skills/sovereign/*` e `templates/scripts/compare-roi.mjs`.
 - **`LOW_CRITICALITY`:** `docs/presentation/*`, `README*.md` e *fixtures* de teste.
 

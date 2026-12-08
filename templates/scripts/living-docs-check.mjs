@@ -24,12 +24,16 @@ const SKIP_SCHEME_RE = /^(?:https?:|mailto:|mdc:|conversation:|data:|javascript:
 const EXEMPT_PREFIX_RE = /^(?:scratch|workspace|\.git)\//i;
 
 const APPEND_HEADING_PATTERNS = [
-  /^#{2,3}\s+(?:Atualiza[cç][aã]o|Atualiza[cç][oõ]es|Changelog|Fase\s+\d+|Sprint\s+\d+)\b/i,
+  /^#{2,3}\s+(?:Atualiza[cç][aã]o|Atualiza[cç][oõ]es|Changelog)\b/i,
   /^#{2,3}\s+Hist[oó]rico\s+(?:de\s+)?(?:Mudan[cç]as|Altera[cç][oõ]es|Vers[oõ]es|Atualiza[cç][oõ]es)\b/i,
   /^#{2,3}\s+Update\s+(?:\d{4}-\d{2}-\d{2}|\d{2}\/\d{2}\/\d{4}|#\d+|v\d|[-–—:])/i,
   /^#{2,3}\s+(?:Fix|Hotfix|Issue|PR)\s*#\d+\b/i,
   /^#{2,3}\s+(?:\d{4}-\d{2}-\d{2}|\d{2}\/\d{2}\/\d{4})\b/,
 ];
+const ADVISORY_HEADING_PATTERN = /^#{2,3}\s+(?:Fase|Sprint)\s+\d+\b/i;
+const DIAGRAM_FILE_EXT_RE = /\.(?:md|mmd|html|excalidraw)$/i;
+const DIAGRAM_SOURCES_RE = /<!--\s*aegis-diagram-sources:\s*([^>]+?)\s*-->/gi;
+const WINDOWS_DRIVE_PREFIX_RE = /^[A-Za-z]:/;
 
 const HARNESS_META_RE = /^(?:(?:\.agents?|\.claude|\.cursor|\.opencode|\.kiro|\.github|docs|rules|scratch|workspace|tests)\/|AGENTS\.md$|CLAUDE\.md$|README[^/]*\.md$|CHANGELOG\.md$|\.gitignore$|harness\.config\.json$)/i;
 
@@ -39,6 +43,7 @@ function isAppendOnlyHeading(line) {
 
 function scanDocForAppendHeadings(relPath, content) {
   const violations = [];
+  const warnings = [];
   const lines = content.split(/\r?\n/);
   let inFence = false;
   for (let i = 0; i < lines.length; i += 1) {
@@ -47,7 +52,12 @@ function scanDocForAppendHeadings(relPath, content) {
       inFence = !inFence;
       continue;
     }
-    if (inFence || !isAppendOnlyHeading(trimmed)) continue;
+    if (inFence) continue;
+    if (ADVISORY_HEADING_PATTERN.test(trimmed)) {
+      warnings.push(`Cabeçalho temporal "${trimmed}" em ${relPath}:${i + 1} — sugestão consultiva: avalie consolidar in-place.`);
+      continue;
+    }
+    if (!isAppendOnlyHeading(trimmed)) continue;
     const remediation = `Edite a seção correspondente de ${relPath} in-place mantendo apenas o estado atual e remova o cabeçalho cronológico.`;
     violations.push({
       file: relPath,
@@ -57,7 +67,7 @@ function scanDocForAppendHeadings(relPath, content) {
       remediation,
     });
   }
-  return { violations, lineCount: lines.length };
+  return { violations, warnings, lineCount: lines.length };
 }
 
 function buildSizeWarning(relPath, byteSize, lineCount) {
@@ -150,8 +160,106 @@ function scanMarkdownLinksInDoc({ repoRoot, docRelPath, content, isTouched }) {
   return { violations, warnings };
 }
 
+function walkDiagramFiles(absDir, repoRoot, acc = []) {
+  if (!fs.existsSync(absDir)) return acc;
+  for (const entry of fs.readdirSync(absDir, { withFileTypes: true })) {
+    const fullPath = path.join(absDir, entry.name);
+    if (entry.isDirectory()) {
+      walkDiagramFiles(fullPath, repoRoot, acc);
+    } else if (entry.isFile() && DIAGRAM_FILE_EXT_RE.test(entry.name)) {
+      acc.push(path.relative(repoRoot, fullPath).replace(/\\/g, '/'));
+    }
+  }
+  return acc;
+}
+
+function collectDiagramCandidateFiles(repoRoot) {
+  const candidates = [];
+  if (fs.existsSync(path.join(repoRoot, 'docs', 'ARCHITECTURE.md'))) {
+    candidates.push('docs/ARCHITECTURE.md');
+  }
+  walkDiagramFiles(path.join(repoRoot, 'docs', 'diagrams'), repoRoot, candidates);
+  return candidates;
+}
+
+function parseSafeDiagramSourceToken(repoRoot, rawToken) {
+  const clean = rawToken.trim().replace(/^['"`]|['"`]$/g, '').replace(/\\/g, '/').replace(/^\.\//, '');
+  if (!clean || clean.startsWith('/') || WINDOWS_DRIVE_PREFIX_RE.test(clean) || clean.includes('..')) {
+    return null;
+  }
+  const normRoot = path.resolve(repoRoot);
+  const resolvedAbs = path.resolve(normRoot, clean);
+  if (resolvedAbs !== normRoot && !resolvedAbs.startsWith(`${normRoot}${path.sep}`)) return null;
+  return clean.replace(/\/+$/, '');
+}
+
+function extractDeclaredDiagramSources(repoRoot, content) {
+  const sources = new Set();
+  for (const match of content.matchAll(DIAGRAM_SOURCES_RE)) {
+    for (const token of match[1].split(',')) {
+      const safe = parseSafeDiagramSourceToken(repoRoot, token);
+      if (safe) sources.add(safe);
+    }
+  }
+  return Array.from(sources);
+}
+
+function findMatchedTouchedFiles(touchedFiles, sources) {
+  const matchedFiles = [];
+  for (const touched of touchedFiles) {
+    const norm = touched.replace(/\\/g, '/').replace(/^\.\//, '');
+    if (sources.some((src) => norm === src || norm.startsWith(`${src}/`))) {
+      matchedFiles.push(norm);
+    }
+  }
+  return matchedFiles;
+}
+
 /**
- * Audita a Tríade Viva contra append cronológico (bloqueante) e executa Doc-Gardening 0-token de links Markdown.
+ * Sensor 0-token que detecta diagramas (`docs/ARCHITECTURE.md` e `docs/diagrams/*`) potencialmente desatualizados
+ * com base na anotação `<!-- aegis-diagram-sources: path1/, path2/ -->` (BDD-06, BDD-06b).
+ * @param {string} repoRoot
+ * @param {{ touchedFiles?: string[] }} [options]
+ */
+export function checkDiagramSourcesStaleness(repoRoot, options = {}) {
+  const touchedSet = resolveGitTouchedSet(repoRoot, options.touchedFiles);
+  const touchedFiles = Array.from(touchedSet);
+  const warnings = [];
+  const staleDiagrams = [];
+  if (touchedFiles.length === 0) return { ok: true, warnings, staleDiagrams };
+
+  for (const diagramRel of collectDiagramCandidateFiles(repoRoot)) {
+    if (touchedSet.has(diagramRel)) continue;
+    const content = fs.readFileSync(path.join(repoRoot, diagramRel), 'utf8');
+    const sources = extractDeclaredDiagramSources(repoRoot, content);
+    if (sources.length === 0) continue;
+    const matchedFiles = findMatchedTouchedFiles(touchedFiles, sources);
+    if (matchedFiles.length === 0) continue;
+    staleDiagrams.push({ diagram: diagramRel, sources, matchedFiles });
+    warnings.push(
+      `DIAGRAM_STALE: \`${diagramRel}\` declara fontes [${sources.join(', ')}], mas arquivos alterados (${matchedFiles.join(', ')}) não atualizaram o diagrama.`
+    );
+  }
+  return { ok: true, warnings, staleDiagrams };
+}
+
+function auditSingleLivingDoc({ repoRoot, relPath, touchedSet, checkedFiles, violations, warnings }) {
+  const absPath = path.join(repoRoot, relPath);
+  if (!fs.existsSync(absPath)) return;
+  checkedFiles.push(relPath);
+  const content = fs.readFileSync(absPath, 'utf8');
+  const { violations: appendViolations, warnings: appendWarnings, lineCount } = scanDocForAppendHeadings(relPath, content);
+  violations.push(...appendViolations);
+  warnings.push(...appendWarnings);
+  const linkRes = scanMarkdownLinksInDoc({ repoRoot, docRelPath: relPath, content, isTouched: touchedSet.has(relPath) });
+  violations.push(...linkRes.violations);
+  warnings.push(...linkRes.warnings);
+  const warn = buildSizeWarning(relPath, Buffer.byteLength(content, 'utf8'), lineCount);
+  if (warn) warnings.push(warn);
+}
+
+/**
+ * Audita a Tríade Viva contra append cronológico (bloqueante), Doc-Gardening 0-token de links Markdown e staleness de diagramas.
  * @param {string} repoRoot
  * @param {{ touchedFiles?: string[] }} [options]
  */
@@ -162,30 +270,24 @@ export function checkLivingDocsHealth(repoRoot, options = {}) {
   const touchedSet = resolveGitTouchedSet(repoRoot, options.touchedFiles);
 
   for (const relPath of LIVING_DOC_PATHS) {
-    const absPath = path.join(repoRoot, relPath);
-    if (!fs.existsSync(absPath)) continue;
-    checkedFiles.push(relPath);
-    const content = fs.readFileSync(absPath, 'utf8');
-    const { violations: appendViolations, lineCount } = scanDocForAppendHeadings(relPath, content);
-    violations.push(...appendViolations);
-    const linkRes = scanMarkdownLinksInDoc({ repoRoot, docRelPath: relPath, content, isTouched: touchedSet.has(relPath) });
-    violations.push(...linkRes.violations);
-    warnings.push(...linkRes.warnings);
-    const warn = buildSizeWarning(relPath, Buffer.byteLength(content, 'utf8'), lineCount);
-    if (warn) warnings.push(warn);
+    auditSingleLivingDoc({ repoRoot, relPath, touchedSet, checkedFiles, violations, warnings });
   }
   for (const extraRel of EXTRA_ACERVO_CANDIDATES) {
     const absExtra = path.join(repoRoot, extraRel);
     if (!fs.existsSync(absExtra)) continue;
-    const content = fs.readFileSync(absExtra, 'utf8');
-    const linkRes = scanMarkdownLinksInDoc({ repoRoot, docRelPath: extraRel, content, isTouched: touchedSet.has(extraRel) });
+    const linkRes = scanMarkdownLinksInDoc({
+      repoRoot,
+      docRelPath: extraRel,
+      content: fs.readFileSync(absExtra, 'utf8'),
+      isTouched: touchedSet.has(extraRel),
+    });
     violations.push(...linkRes.violations);
     warnings.push(...linkRes.warnings);
   }
-  if (checkedFiles.length === 0 && violations.length === 0 && warnings.length === 0) {
-    return { ok: true, skipped: true, checkedFiles, violations, warnings };
-  }
-  return { ok: violations.length === 0, skipped: false, checkedFiles, violations, warnings };
+  const diagramCheck = checkDiagramSourcesStaleness(repoRoot, { touchedFiles: Array.from(touchedSet) });
+  warnings.push(...diagramCheck.warnings);
+  const skipped = checkedFiles.length === 0 && violations.length === 0 && warnings.length === 0;
+  return { ok: violations.length === 0, skipped, checkedFiles, violations, warnings, diagramStaleWarnings: diagramCheck.warnings };
 }
 
 function isStructuralChangeCode(code) {

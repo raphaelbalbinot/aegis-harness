@@ -63,23 +63,40 @@
       "pinnedCommit": "583b65a74d801452949eee62242c1e432b804b1e",
       "fallbackDir": "skills/fallback-cache/googlechrome-modern-web-guidance",
       "skills": [
-        "chrome-extensions",
         "modern-web-guidance"
       ]
     },
     {
-      "id": "archify",
-      "repo": "https://github.com/tt-a1i/archify.git",
+      "id": "vercel-web-interface-guidelines",
+      "repo": "https://github.com/vercel-labs/web-interface-guidelines.git",
       "branch": "main",
       "remoteSubdir": "",
-      "fallbackDir": "skills/fallback-cache/archify",
-      "skills": [
-        "archify",
-        "archify-pr"
+      "fallbackDir": "skills/fallback-cache/vercel-web-interface-guidelines",
+      "pinnedCommit": "434b7f91364665f2f733b310ec54809bf8f37937",
+      "includeFiles": [
+        "command.md",
+        "LICENSE"
       ],
-      "pinnedCommit": "686cfe363487bfa7814840eba0a1f44f06b2c4c5",
-      "excludeDirs": [
-        "modules/code-analysis/test"
+      "skills": [
+        "web-interface-guidelines"
+      ]
+    },
+    {
+      "id": "impeccable-ux",
+      "repo": "https://github.com/pbakaus/impeccable.git",
+      "branch": "main",
+      "remoteSubdir": ".agents/skills/impeccable/reference",
+      "fallbackDir": "skills/fallback-cache/impeccable-ux",
+      "pinnedCommit": "ad1290b19b57d041fdf090c9bee0cdfd4fce32a3",
+      "includeFiles": [
+        "clarify.md",
+        "critique.md",
+        "critique-rubric.md",
+        "harden.md",
+        "onboard.md"
+      ],
+      "skills": [
+        "impeccable-ux"
       ]
     },
     {
@@ -258,12 +275,14 @@
       "repo": null,
       "fallbackDir": "skills/sovereign",
       "skills": [
+        "architecture-diagrams",
         "clean-code-audit",
         "dag-slice-orchestrator",
         "database-hub",
         "egm-goldfish-review",
         "engineering-craft",
-        "skill-studio"
+        "skill-studio",
+        "ux-engineering"
       ]
     }
   ]

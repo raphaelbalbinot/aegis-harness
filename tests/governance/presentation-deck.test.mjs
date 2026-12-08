@@ -66,4 +66,18 @@ describe('Apresentação Interativa Aegis (16 Slides Bilíngue Hallmark Kiln)', 
       }
     }
   });
+
+  it('Cenário 5: fidelidade estrutural v2.2.0 — 82 Skills em 15 Hubs, 8 soberanas, FinOps/UI/Diagramas e zero referências aposentadas (BDD-09b)', () => {
+    const retired = [/archify/i, /chrome-extensions/i, /81 Skills/i, /6 skills soberanas/i, /6 sovereign skills/i, /75 (?:skills )?upstream/i];
+    const required = [/82 Skills/i, /15 Hubs/i, /ux-engineering/i, /hallmark-ui-sensor\.mjs/i, /aegis-diagram-sources/i, /aegis-commit\.mjs/i];
+    for (const fileName of DECK_FILES) {
+      const html = fs.readFileSync(path.join(PRESENTATION_DIR, fileName), 'utf8');
+      for (const rx of retired) {
+        assert.doesNotMatch(html, rx, `${fileName} não deve manter referência aposentada ${rx}`);
+      }
+      for (const rx of required) {
+        assert.match(html, rx, `${fileName} deve refletir recurso v2.2.0 ${rx}`);
+      }
+    }
+  });
 });

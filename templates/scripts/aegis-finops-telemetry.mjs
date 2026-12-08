@@ -20,6 +20,8 @@ import {
 } from './finops-pricing-engine.mjs';
 import { ensurePricingSyncedAsync } from './sync-finops-pricing.mjs';
 
+const ideAdapters = await import('./finops-ide-adapters.mjs').catch(() => null);
+
 export { loadPricingCatalog, normalizeCanonicalModelId, resolveModelPricing };
 
 const TOKENS_PER_MILLION = 1000000;
@@ -145,12 +147,8 @@ function formatModelTableRow(bucket) {
   return `| \`${safeLabel}\` | ${bucket.tierLabel} | \`${bucket.calls}\` | \`${formatTokensCompact(bucket.inputTokens)}\` | \`${formatTokensCompact(bucket.cacheReadTokens)}\` | \`${outLabel}\` | ${costText} |`;
 }
 
-/**
- * Localiza o `transcript.jsonl` mais recente em `~/.gemini/antigravity/brain/` quando `steps` não é fornecido.
- * @returns {Array<Record<string, any>>}
- */
-export function loadLatestConversationSteps() {
-  const brainDir = path.join(os.homedir(), '.gemini', 'antigravity', 'brain');
+function loadLatestAntigravityFallback(brainDirOverride) {
+  const brainDir = brainDirOverride ?? path.join(os.homedir(), '.gemini', 'antigravity', 'brain');
   if (!fs.existsSync(brainDir)) return [];
   const candidates = [];
   for (const entry of fs.readdirSync(brainDir)) {
@@ -165,13 +163,22 @@ export function loadLatestConversationSteps() {
     .split(/\r?\n/)
     .filter(Boolean)
     .map((line) => {
-      try {
-        return JSON.parse(line);
-      } catch {
-        return null;
-      }
+      try { return JSON.parse(line); } catch { return null; }
     })
     .filter(Boolean);
+}
+
+/**
+ * Localiza a sessão mais recente do host de IDE ativo (ou Antigravity) quando `steps` não é fornecido (GF-07b).
+ * @param {{ host?: string; brainDir?: string; claudeDir?: string; codexDir?: string; opencodeDir?: string; repoRoot?: string }} [options]
+ * @returns {Array<Record<string, any>>}
+ */
+export function loadLatestConversationSteps(options = {}) {
+  if (!ideAdapters) return loadLatestAntigravityFallback(options.brainDir);
+  const discovered = ideAdapters.discoverIdeSessions(options);
+  if (!discovered.supported || discovered.conversations.length === 0) return [];
+  const latest = discovered.conversations[0];
+  return ideAdapters.parseIdeSessionSteps({ host: discovered.host, filePath: latest.filePath });
 }
 
 function parseSingleToolMediaCall(toolCall, stepDate, trackedChildIds) {
@@ -278,7 +285,7 @@ function buildMarkdownWarnings(unmappedModels, staleness) {
  * @returns {string}
  */
 export function computeIssueFinOpsMarkdown(rawSteps, options = {}) {
-  const steps = Array.isArray(rawSteps) ? rawSteps : loadLatestConversationSteps();
+  const steps = Array.isArray(rawSteps) ? rawSteps : loadLatestConversationSteps(options);
   const { phaseMap, modelMap, totalBucket, unmappedModels, catalog } = aggregateStepsIntoBuckets(steps, options);
   const usedModels = Array.from(modelMap.values()).filter((row) => row.calls > 0);
   const savedUsd = Math.max(0, totalBucket.noCacheUsd - totalBucket.realUsd);
@@ -302,9 +309,15 @@ export function computeIssueFinOpsMarkdown(rawSteps, options = {}) {
   return lines.join('\n');
 }
 
+function extractCliFlagValue(argv, flag) {
+  const idx = argv.indexOf(flag);
+  return idx >= 0 && argv[idx + 1] && !argv[idx + 1].startsWith('--') ? argv[idx + 1] : undefined;
+}
+
 async function runCli() {
   const argv = process.argv.slice(2);
-  const steps = loadLatestConversationSteps();
+  const host = extractCliFlagValue(argv, '--host');
+  const steps = loadLatestConversationSteps({ host });
   const candidateModels = steps.map((s) => s?.model).filter(Boolean);
   await ensurePricingSyncedAsync({
     rootDir: process.cwd(),

@@ -193,7 +193,7 @@ describe('aegis-hook-guard.mjs — Guardrail Determinístico Nativo (GF-01, GF-0
     const tplText = fs.readFileSync(path.join(REPO_ROOT, 'templates', 'AGENTS.template.md'), 'utf8');
     assert.match(tplText, /interview-me/i, 'AGENTS.template.md deve acionar interview-me para dúvidas de requisito');
     assert.match(tplText, /BDD Gherkin/i, 'AGENTS.template.md deve exigir Gherkin em 100% dos planos');
-    assert.match(tplText, /resumo executivo compacto/i, 'AGENTS.template.md deve exigir resumo compacto no chat');
+    assert.match(tplText, /resumo executivo/i, 'AGENTS.template.md deve exigir resumo executivo no chat');
     assert.match(tplText, /Confidence Gate.*95%/i, 'AGENTS.template.md deve exigir Confidence Gate >= 95%');
 
     const tmpDir = createTempWorkspace();
@@ -228,7 +228,7 @@ describe('aegis-hook-guard.mjs — Guardrail Determinístico Nativo (GF-01, GF-0
           },
         },
       });
-      assert.equal(fastPathWithoutGf.decision, 'deny', 'I-01: XS_EXPRESS agora exige 1º Portão Goldfish universal (GF-01)');
+      assert.equal(fastPathWithoutGf.decision, 'allow', 'BDD-05: XS_EXPRESS com Confidence >= 95% + Gherkin dispensa 1º Goldfish');
 
       const missingGherkinDeny = evaluatePreToolUseHook({
         cwd: tmpDir,
@@ -241,7 +241,7 @@ describe('aegis-hook-guard.mjs — Guardrail Determinístico Nativo (GF-01, GF-0
           },
         },
       });
-      assert.equal(missingGherkinDeny.decision, 'deny', 'Deve bloquear RequestFeedback: true sem cláusulas Dado/Quando/Então');
+      assert.equal(missingGherkinDeny.decision, 'deny', 'Deve bloquear RequestFeedback: true sem cláusulas Dado/Quando/Então mesmo em XS_EXPRESS');
       assert.match(missingGherkinDeny.reason ?? '', /Gherkin/i);
 
       const fastPathWithGf = evaluatePreToolUseHook({
@@ -255,7 +255,7 @@ describe('aegis-hook-guard.mjs — Guardrail Determinístico Nativo (GF-01, GF-0
           },
         },
       });
-      assert.equal(fastPathWithGf.decision, 'allow', 'XS_EXPRESS com Confidence Gate >= 95% + Gherkin + GF-01 deve liberar RequestFeedback: true');
+      assert.equal(fastPathWithGf.decision, 'allow', 'XS_EXPRESS com Confidence Gate >= 95% + Gherkin deve liberar RequestFeedback: true');
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
@@ -529,7 +529,7 @@ describe('aegis-hook-guard.mjs — Guardrail Determinístico Nativo (GF-01, GF-0
     const tplText = fs.readFileSync(path.join(REPO_ROOT, 'templates', 'AGENTS.template.md'), 'utf8');
     const skillText = fs.readFileSync(path.join(REPO_ROOT, 'skills', 'sovereign', 'egm-goldfish-review', 'SKILL.md'), 'utf8');
     assert.match(tplText, /idea-refine/);
-    assert.match(skillText, /❓ Requer decisão humana/);
+    assert.match(skillText, /Requer decisão humana/);
   });
 
   it('Cenário 12: Dogfooding — harness.config.json, package.json e .git/hooks/pre-commit ativos na raiz', () => {
@@ -768,5 +768,160 @@ describe('aegis-hook-guard.mjs — Guardrail Determinístico Nativo (GF-01, GF-0
       },
     });
     assert.equal(allowXsExpress.decision, 'allow');
+  });
+
+  it('Cenário 17: BDD-05 / BDD-05b — títulos bilíngues/emoji-agnósticos, Cold Spec APROVADO/APPROVED, DOC_OR_CHORE commit sem Goldfish e proteção .agents/scripts/', () => {
+    // 1. Proteção de .agents/scripts/ e .agent/scripts/ (caminhos absolutos e relativos)
+    const denyAgentsScript = evaluatePreToolUseHook({
+      cwd: REPO_ROOT,
+      toolCall: { name: 'write_file', args: { Path: '.agents/scripts/review.mjs', Content: '// tampered' } },
+    });
+    assert.equal(denyAgentsScript.decision, 'deny');
+    const denyAgentScript = evaluatePreToolUseHook({
+      cwd: REPO_ROOT,
+      toolCall: { name: 'write_file', args: { Path: 'C:/proj/.agent/scripts/aegis-hook-guard.mjs', Content: '// tampered' } },
+    });
+    assert.equal(denyAgentScript.decision, 'deny');
+
+    // 2. Plano bilíngue sem emojis com Cold Spec APPROVED (0 findings) + Dependency Graph em inglês
+    const englishCleanPlan = [
+      '# Implementation Plan (FULL_EGM_DAG)',
+      '## Confidence Gate',
+      '- Architecture & Scope: 98%',
+      '## BDD Scenarios',
+      'Given a clean spec When evaluated Then it passes (BDD-01, BDD-02)',
+      '## Dependency Graph',
+      '```mermaid',
+      'flowchart LR',
+      '  S1 --> S2',
+      '```',
+      '| Slice | Wave | depends_on |',
+      '| Slice 1 | Wave 1 | [] |',
+      '| Slice 2 | Wave 2 | [Slice 1] |',
+      '## Cold Spec Review',
+      'Result: APPROVED (0 findings).',
+      '## Acervo Documental',
+      '- Checked docs/',
+    ].join('\n');
+    const allowEnPlan = evaluatePreToolUseHook({
+      cwd: REPO_ROOT,
+      toolCall: {
+        name: 'write_file',
+        args: { Path: 'C:/tmp/brain/en/implementation_plan.md', Content: englishCleanPlan, ArtifactMetadata: { RequestFeedback: true, Summary: 'EN', UserFacing: true } },
+      },
+    });
+    assert.equal(allowEnPlan.decision, 'allow', 'BDD-05b: plano bilíngue sem emojis e Cold Spec APPROVED deve ser aceito');
+
+    // 3. Bloqueio bilíngue de "Requires human decision"
+    const enHumanDecisionPlan = englishCleanPlan.replace('Result: APPROVED (0 findings).', 'GF-01: Ambiguous UX — Requires human decision.');
+    const denyEnHuman = evaluatePreToolUseHook({
+      cwd: REPO_ROOT,
+      toolCall: {
+        name: 'write_file',
+        args: { Path: 'C:/tmp/brain/en/implementation_plan.md', Content: enHumanDecisionPlan, ArtifactMetadata: { RequestFeedback: true, Summary: 'EN-HD', UserFacing: true } },
+      },
+    });
+    assert.equal(denyEnHuman.decision, 'deny', 'BDD-05b: Requires human decision deve continuar bloqueando');
+
+    // 4. Commit DOC_OR_CHORE (apenas docs/rules/README) com auditVerifyPassedAt passa SEM planValidatedAt / review / goldfish
+    const tmpRepo = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-doc-chore-'));
+    try {
+      execFileSync('git', ['init'], { cwd: tmpRepo, stdio: 'ignore' });
+      execFileSync('git', ['config', 'user.email', 't@aegis.local'], { cwd: tmpRepo, stdio: 'ignore' });
+      execFileSync('git', ['config', 'user.name', 'Test'], { cwd: tmpRepo, stdio: 'ignore' });
+      fs.mkdirSync(path.join(tmpRepo, 'docs'), { recursive: true });
+      fs.writeFileSync(path.join(tmpRepo, 'docs', 'PRD.md'), '# PRD v1\n', 'utf8');
+      execFileSync('git', ['add', '.'], { cwd: tmpRepo, stdio: 'ignore' });
+      execFileSync('git', ['commit', '-m', 'init'], { cwd: tmpRepo, stdio: 'ignore' });
+
+      fs.writeFileSync(path.join(tmpRepo, 'docs', 'PRD.md'), '# PRD v2\n', 'utf8');
+      fs.writeFileSync(path.join(tmpRepo, 'README.md'), '# Readme\n', 'utf8');
+      execFileSync('git', ['add', 'docs/PRD.md', 'README.md'], { cwd: tmpRepo, stdio: 'ignore' });
+      recordGateStamp(tmpRepo, 'auditVerifyPassedAt');
+
+      const allowDocCommit = evaluatePreToolUseHook({
+        cwd: tmpRepo,
+        toolCall: { name: 'run_command', args: { CommandLine: 'git commit -m "docs: update prd and readme"' } },
+      });
+      assert.equal(allowDocCommit.decision, 'allow', 'BDD-05: commit 100% DOC_OR_CHORE com auditVerifyPassedAt deve passar sem Goldfish');
+
+      // Misturar arquivo de produção exige 2º Goldfish
+      fs.mkdirSync(path.join(tmpRepo, 'src'), { recursive: true });
+      fs.writeFileSync(path.join(tmpRepo, 'src', 'app.ts'), 'export const app = 1;\n', 'utf8');
+      execFileSync('git', ['add', 'src/app.ts'], { cwd: tmpRepo, stdio: 'ignore' });
+      recordGateStamp(tmpRepo, 'auditVerifyPassedAt');
+      const denyMixedCommit = evaluatePreToolUseHook({
+        cwd: tmpRepo,
+        toolCall: { name: 'run_command', args: { CommandLine: 'git commit -m "feat: mixed"' } },
+      });
+      assert.equal(denyMixedCommit.decision, 'deny', 'Commit misto com código de produção deve exigir review + 2º Goldfish');
+    } finally {
+      fs.rmSync(tmpRepo, { recursive: true, force: true });
+    }
+  });
+
+  it('Cenário 18: GF-01 — exceção estritamente aditiva em docs/FINOPS_HISTORY.md libera append válido e bloqueia deleção/edição arbitrária', () => {
+    const tmpRepo = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-finops-gf01-'));
+    try {
+      execFileSync('git', ['init'], { cwd: tmpRepo, stdio: 'ignore' });
+      execFileSync('git', ['config', 'user.email', 't@aegis.local'], { cwd: tmpRepo, stdio: 'ignore' });
+      execFileSync('git', ['config', 'user.name', 'Test'], { cwd: tmpRepo, stdio: 'ignore' });
+      fs.mkdirSync(path.join(tmpRepo, 'docs'), { recursive: true });
+      fs.mkdirSync(path.join(tmpRepo, 'src'), { recursive: true });
+      const finopsPath = path.join(tmpRepo, 'docs', 'FINOPS_HISTORY.md');
+      fs.writeFileSync(
+        finopsPath,
+        '# FinOps History\n| Data | Issue | Custo |\n|---|---|---|\n| 2026-12-07 | #1 | $0.10 |\n',
+        'utf8'
+      );
+      fs.writeFileSync(path.join(tmpRepo, 'src', 'mod.ts'), 'export const v = 1;\n', 'utf8');
+      execFileSync('git', ['add', '.'], { cwd: tmpRepo, stdio: 'ignore' });
+      execFileSync('git', ['commit', '-m', 'init'], { cwd: tmpRepo, stdio: 'ignore' });
+
+      // Altera src/mod.ts e grava todos os carimbos ANTES de apendar linha FinOps
+      fs.writeFileSync(path.join(tmpRepo, 'src', 'mod.ts'), 'export const v = 2;\n', 'utf8');
+      execFileSync('git', ['add', 'src/mod.ts'], { cwd: tmpRepo, stdio: 'ignore' });
+      recordGateStamp(tmpRepo, 'planValidatedAt');
+      recordGateStamp(tmpRepo, 'auditVerifyPassedAt');
+      recordGateStamp(tmpRepo, 'reviewDossierGeneratedAt');
+      recordGateStamp(tmpRepo, 'goldfishApprovedAt');
+
+      // 1. Append estritamente aditivo de linha FinOps -> ALLOW
+      fs.appendFileSync(finopsPath, '| 2026-12-08 | #2 | $0.14 |\n', 'utf8');
+      execFileSync('git', ['add', 'docs/FINOPS_HISTORY.md'], { cwd: tmpRepo, stdio: 'ignore' });
+      const allowAdditive = evaluatePreToolUseHook({
+        cwd: tmpRepo,
+        toolCall: { name: 'run_command', args: { CommandLine: 'git commit -m "feat: finops additive"' } },
+      });
+      assert.equal(allowAdditive.decision, 'allow', 'GF-01: append estritamente aditivo em docs/FINOPS_HISTORY.md deve ser permitido');
+
+      // 2. Edição destrutiva (remove linha anterior) -> DENY
+      fs.writeFileSync(
+        finopsPath,
+        '# FinOps History\n| Data | Issue | Custo |\n|---|---|---|\n| 2026-12-08 | #2 | $0.14 |\n',
+        'utf8'
+      );
+      execFileSync('git', ['add', 'docs/FINOPS_HISTORY.md'], { cwd: tmpRepo, stdio: 'ignore' });
+      const denyDestructive = evaluatePreToolUseHook({
+        cwd: tmpRepo,
+        toolCall: { name: 'run_command', args: { CommandLine: 'git commit -m "feat: finops delete"' } },
+      });
+      assert.equal(denyDestructive.decision, 'deny', 'GF-01: deleção de linha em docs/FINOPS_HISTORY.md deve ser bloqueada');
+
+      // 3. Texto arbitrário não-tabela FinOps -> DENY
+      fs.writeFileSync(
+        finopsPath,
+        '# FinOps History\n| Data | Issue | Custo |\n|---|---|---|\n| 2026-12-07 | #1 | $0.10 |\narbitrary injected text\n',
+        'utf8'
+      );
+      execFileSync('git', ['add', 'docs/FINOPS_HISTORY.md'], { cwd: tmpRepo, stdio: 'ignore' });
+      const denyArbitrary = evaluatePreToolUseHook({
+        cwd: tmpRepo,
+        toolCall: { name: 'run_command', args: { CommandLine: 'git commit -m "feat: finops arbitrary"' } },
+      });
+      assert.equal(denyArbitrary.decision, 'deny', 'GF-01: adição arbitrária fora do formato FinOps deve ser bloqueada');
+    } finally {
+      fs.rmSync(tmpRepo, { recursive: true, force: true });
+    }
   });
 });

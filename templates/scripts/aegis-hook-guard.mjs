@@ -28,6 +28,8 @@ const PROTECTED_GUARDRAIL_SUFFIXES = [
   '.git/hooks/',
   '.agents/hooks.json',
   '.agent/hooks.json',
+  '.agents/scripts/',
+  '.agent/scripts/',
   '.claude/settings.json',
   '.cursor/hooks.json',
   'harness.config.json',
@@ -42,6 +44,15 @@ const PROTECTED_GUARDRAIL_SUFFIXES = [
   'scripts/aegis-diff-mutator.',
   'scripts/review-context-signals.',
 ];
+const CONFIDENCE_GATE_HEADING_RE = /^##\s+(?:[^\p{L}\p{N}]*\s*)?(?:Confidence Gate|Grau de Confian[cç]a)/imu;
+const COLD_SPEC_HEADING_RE = /^##\s+(?:[^\p{L}\p{N}]*\s*)?(?:Relat[oó]rio\s+)?Cold Spec Review/imu;
+const DEPENDENCY_GRAPH_HEADING_RE = /^##\s+(?:[^\p{L}\p{N}]*\s*)?(?:Grafo de Depend[eê]ncias|Dependency Graph)/imu;
+const COLD_SPEC_EVIDENCE_RE = /GF-01|\b(?:APROVADO|APPROVED)\b/i;
+const HUMAN_DECISION_BLOCKER_RE = /(?:❓\s*)?Requer decis[aã]o humana|Requires human decision/i;
+const FINOPS_HISTORY_REL_PATH = 'docs/FINOPS_HISTORY.md';
+const FINOPS_ADDED_ROW_RE = /^\+\|\s*\d{4}-\d{2}-\d{2}\s*\|/;
+const DOC_OR_CHORE_STAGED_RE = /^(?:docs\/.+|\.agents?\/rules\/.+|README[^/]*\.md|CHANGELOG\.md|LICENSE(?:\.[^/]+)?|\.gitignore|\.editorconfig|.*\.md)$/i;
+const GOVERNANCE_STAGED_RE = /^(?:AGENTS\.md|CLAUDE\.md|harness\.config\.json|\.github\/workflows\/.*|\.agents?\/(?:hooks\.json|scripts\/.*)|\.claude\/settings\.json|\.cursor\/hooks\.json|scripts\/.*)$/i;
 const WRITE_TOOL_NAMES = new Set([
   'write_file',
   'edit_file',
@@ -434,7 +445,9 @@ function isProtectedGuardrailPath(filePath) {
   if (process.env.AEGIS_ALLOW_GUARDRAIL_EDIT === '1') return false;
   const norm = filePath.replace(/\\/g, '/');
   if (norm.includes('/templates/') || norm.startsWith('templates/')) return false;
-  return PROTECTED_GUARDRAIL_SUFFIXES.some((suffix) => norm === suffix || norm.endsWith(`/${suffix}`) || norm.includes(`/${suffix}`));
+  return PROTECTED_GUARDRAIL_SUFFIXES.some(
+    (suffix) => norm === suffix || norm.startsWith(suffix) || norm.endsWith(`/${suffix}`) || norm.includes(`/${suffix}`)
+  );
 }
 
 function simulatePlanContent(normReq) {
@@ -465,30 +478,26 @@ function hasBddGherkinClauses(planText) {
   return hasPt || hasEn;
 }
 
+function extractMarkdownSection(planText, headingRegex) {
+  const match = headingRegex.exec(planText);
+  if (!match || match.index === undefined) return null;
+  const rest = planText.slice(match.index);
+  const nextHeading = rest.slice(match[0].length).search(/\r?\n##\s/);
+  return nextHeading === -1 ? rest : rest.slice(0, match[0].length + nextHeading);
+}
+
 function validateDagStructure(dagSection) {
   if (!/```mermaid\b/i.test(dagSection)) {
-    return { ok: false, reason: 'Seção "## 🕸️ Grafo de Dependências" exige diagrama ```mermaid de Ondas paralelas (dag-slice-orchestrator).' };
+    return { ok: false, reason: 'Seção de Grafo de Dependências exige diagrama ```mermaid de Ondas paralelas (dag-slice-orchestrator).' };
   }
   if (!/\b(?:Onda|Wave)\b/i.test(dagSection) || !/\bdepends_on\b/i.test(dagSection)) {
-    return { ok: false, reason: 'Tabela DAG exige colunas "Onda" e "depends_on" para habilitar despacho paralelo por onda.' };
+    return { ok: false, reason: 'Tabela DAG exige colunas "Onda"/"Wave" e "depends_on" para habilitar despacho paralelo por onda.' };
   }
   return { ok: true, reason: '' };
 }
 
-function validateDagBddCoverage(planText) {
-  const dagMatch = planText.match(/## 🕸️ Grafo de Depend[eê]ncias[\s\S]*?(?=\r?\n##\s|$)/);
-  const sliceHeadings = planText.match(/^#{2,4}\s+(?:(?:Fatia|Slice)\s+\d+|S\d+[A-Z]?)\b/gim) ?? [];
-  const requiresDag = Boolean(dagMatch) || /\bFULL_EGM_DAG\b/.test(planText) || sliceHeadings.length >= MIN_MULTI_SLICE_COUNT;
-  if (!requiresDag) return { ok: true, reason: '' };
-  if (!dagMatch) {
-    return {
-      ok: false,
-      reason: 'Plano multi-fatia (FULL_EGM_DAG) exige seção "## 🕸️ Grafo de Dependências" com diagrama Mermaid de Ondas e tabela DAG (Onda | depends_on | BDD-IDs | Model).',
-    };
-  }
-  const structCheck = validateDagStructure(dagMatch[0]);
-  if (!structCheck.ok) return structCheck;
-  const sliceRows = dagMatch[0].match(/^\|\s*(?:\*\*|__)?(?:Fatia\s+\d+|Slice\s+\d+|S\d+[A-Z]?)\b/gim) ?? [];
+function validateDagSliceBddRatio(dagSection, planText) {
+  const sliceRows = dagSection.match(/^\|\s*(?:\*\*|__)?(?:Fatia\s+\d+|Slice\s+\d+|S\d+[A-Z]?)\b/gim) ?? [];
   if (sliceRows.length < MIN_DAG_SLICES_FOR_BDD_CHECK) return { ok: true, reason: '' };
   const bddIds = new Set((planText.match(/\bBDD-\d+\b/gi) ?? []).map((id) => id.toUpperCase()));
   const scenarioHeaders = planText.match(/^\s*(?:#{1,6}\s+|[-*]\s+)?(?:\*\*|__)?(?:Cen[aá]rio|Scenario)\b/gim) ?? [];
@@ -502,21 +511,41 @@ function validateDagBddCoverage(planText) {
   return { ok: true, reason: '' };
 }
 
+function validateDagBddCoverage(planText) {
+  const dagSection = extractMarkdownSection(planText, DEPENDENCY_GRAPH_HEADING_RE);
+  const sliceHeadings = planText.match(/^#{2,4}\s+(?:(?:Fatia|Slice)\s+\d+|S\d+[A-Z]?)\b/gim) ?? [];
+  const requiresDag = Boolean(dagSection) || /\bFULL_EGM_DAG\b/.test(planText) || sliceHeadings.length >= MIN_MULTI_SLICE_COUNT;
+  if (!requiresDag) return { ok: true, reason: '' };
+  if (!dagSection) {
+    return {
+      ok: false,
+      reason: 'Plano multi-fatia (FULL_EGM_DAG) exige seção "## Grafo de Dependências" / "## Dependency Graph" com diagrama Mermaid de Ondas e tabela DAG (Onda | depends_on | BDD-IDs | Model).',
+    };
+  }
+  const structCheck = validateDagStructure(dagSection);
+  return structCheck.ok ? validateDagSliceBddRatio(dagSection, planText) : structCheck;
+}
+
 function validateAcervoDocumentalStep(planText) {
   if (/\bXS_EXPRESS\b/.test(planText)) return { ok: true, reason: '' };
-  if (/Acervo Documental/i.test(planText)) return { ok: true, reason: '' };
+  if (/Acervo Documental|Document(?:ation)? Inventory/i.test(planText)) return { ok: true, reason: '' };
   return {
     ok: false,
     reason: 'Plano (fora XS_EXPRESS) exige avaliação explícita do "Acervo Documental" antes de RequestFeedback: true.',
   };
 }
 
-function validateFinalPlanContent(planText) {
-  const gateMatch = planText.match(/## 🎯 Confidence Gate[\s\S]*?(?=\r?\n##\s|$)/);
-  if (!gateMatch) {
-    return { ok: false, reason: 'Plano requer 🎯 Confidence Gate (>= 95%), cenários BDD Gherkin e 🐠 Relatório Cold Spec Review (GF-01).' };
+function isXsExpressPlan(planText, stamp) {
+  if (/\bFULL_EGM_DAG\b/.test(planText)) return false;
+  if (stamp?.blastRadiusEvaluation?.ceremonyTier === 'XS_EXPRESS') return true;
+  return /\bXS_EXPRESS\b/.test(planText);
+}
+
+function validateConfidenceGateSection(planText) {
+  const section = extractMarkdownSection(planText, CONFIDENCE_GATE_HEADING_RE);
+  if (!section) {
+    return { ok: false, reason: 'Plano requer Confidence Gate (>= 95%), cenários BDD Gherkin e validação de Cold Spec Review (em FULL_EGM_DAG).' };
   }
-  const section = gateMatch[0];
   if (section.includes('< 95%')) return { ok: false, reason: 'Confidence Gate bloqueado: contém item explícito < 95%.' };
   const percentages = section.match(/\b(\d{1,3})%/g) ?? [];
   for (const token of percentages) {
@@ -524,21 +553,34 @@ function validateFinalPlanContent(planText) {
       return { ok: false, reason: `Confidence Gate bloqueado: item abaixo de 95% (${token}).` };
     }
   }
-  if (!hasBddGherkinClauses(planText)) {
-    return { ok: false, reason: 'Plano requer cenários BDD Gherkin completos (Dado / Quando / Então).' };
+  return { ok: true, reason: '' };
+}
+
+function validateColdSpecSection(planText) {
+  const coldSpec = extractMarkdownSection(planText, COLD_SPEC_HEADING_RE);
+  if (!coldSpec || !COLD_SPEC_EVIDENCE_RE.test(coldSpec)) {
+    return { ok: false, reason: '1º Portão Goldfish (FULL_EGM_DAG): plano requer seção Cold Spec Review (GF-01 ou APROVADO/APPROVED).' };
   }
-  const dagBddCheck = validateDagBddCoverage(planText);
-  if (!dagBddCheck.ok) return dagBddCheck;
-  const coldSpecMatch = planText.match(/## 🐠 Relatório Cold Spec Review[\s\S]*?(?=\r?\n##\s|$)/);
-  if (!coldSpecMatch || !coldSpecMatch[0].includes('GF-01')) {
-    return { ok: false, reason: '1º Portão Goldfish universal (I-01): plano requer 🐠 Relatório Cold Spec Review (GF-01).' };
-  }
-  if (coldSpecMatch[0].includes('❓ Requer decisão humana')) {
+  if (HUMAN_DECISION_BLOCKER_RE.test(coldSpec)) {
     return {
       ok: false,
-      reason: '1º Portão Goldfish bloqueado: há item marcado como "❓ Requer decisão humana". Rode interview-me com o usuário antes de submeter o plano.',
+      reason: '1º Portão Goldfish bloqueado: há item marcado como "❓ Requer decisão humana" / "Requires human decision". Rode interview-me com o usuário antes de submeter o plano.',
     };
   }
+  return { ok: true, reason: '' };
+}
+
+function validateFinalPlanContent(planText, stamp = null) {
+  const gateCheck = validateConfidenceGateSection(planText);
+  if (!gateCheck.ok) return gateCheck;
+  if (!hasBddGherkinClauses(planText)) {
+    return { ok: false, reason: 'Plano requer cenários BDD Gherkin completos (Dado / Quando / Então ou Given / When / Then).' };
+  }
+  if (isXsExpressPlan(planText, stamp)) return { ok: true, reason: '' };
+  const dagBddCheck = validateDagBddCoverage(planText);
+  if (!dagBddCheck.ok) return dagBddCheck;
+  const coldSpecCheck = validateColdSpecSection(planText);
+  if (!coldSpecCheck.ok) return coldSpecCheck;
   return validateAcervoDocumentalStep(planText);
 }
 
@@ -582,10 +624,21 @@ function recordPlanStampIfGitRepo(cwd) {
   }
 }
 
+function readStampSafe(cwd) {
+  const repoRoot = resolveRepoRoot(cwd);
+  if (!fs.existsSync(path.join(repoRoot, '.git'))) return null;
+  try {
+    return readJsonOrNull(path.join(resolveGitDir(repoRoot), 'aegis-gate-stamp.json'));
+  } catch {
+    return null;
+  }
+}
+
 function evaluatePlanSubmission(normReq) {
   const finalContent = simulatePlanContent(normReq);
+  const stamp = readStampSafe(normReq.cwd);
   const isFinalSubmission = normReq.host === 'antigravity' ? normReq.requestFeedback === true : !isDraftPlanHeader(finalContent);
-  const validation = validateFinalPlanContent(finalContent);
+  const validation = validateFinalPlanContent(finalContent, stamp);
   if (!isFinalSubmission) {
     if (validation.ok) recordPlanStampIfGitRepo(normReq.cwd);
     return buildAllowDecision();
@@ -627,39 +680,89 @@ function hasBannedCommitFlags(rawCommand) {
 
 const HARNESS_META_COMMIT_RE = /^(?:(?:\.agents?|\.claude|\.cursor|\.opencode|\.kiro|\.github|docs|rules|scripts|workspace)\/|AGENTS\.md$|CLAUDE\.md$|harness\.config\.json$|knip\.jsonc?$|\.dependency-cruiser\.c?js$|sgconfig\.yml$)/;
 
-function validateStagedEntry({ relFile, stagedSha, stamp, allowedScope, verifiedBlobs }) {
-  const isHarnessMeta = HARNESS_META_COMMIT_RE.test(relFile);
-  if (!isHarnessMeta && allowedScope.length === 0 && !stamp.planValidatedAt) {
+function isDocOrChoreStagedFile(relFile) {
+  if (!relFile || GOVERNANCE_STAGED_RE.test(relFile)) return false;
+  const isGuardrail = PROTECTED_GUARDRAIL_SUFFIXES.some(
+    (suffix) => relFile === suffix || relFile.startsWith(suffix) || relFile.includes(`/${suffix}`)
+  );
+  return !isGuardrail && DOC_OR_CHORE_STAGED_RE.test(relFile);
+}
+
+function isStrictlyAdditiveFinOpsDiff(repoRoot) {
+  let diffOut = '';
+  try {
+    diffOut = runGitSafe(['diff', '--cached', '--unified=0', '--', FINOPS_HISTORY_REL_PATH], repoRoot);
+  } catch {
+    return false;
+  }
+  let addedCount = 0;
+  for (const line of diffOut.split(/\r?\n/)) {
+    if (line.startsWith('-') && !line.startsWith('--- ')) return false;
+    if (line.startsWith('+') && !line.startsWith('+++ ')) {
+      if (!FINOPS_ADDED_ROW_RE.test(line)) return false;
+      addedCount += 1;
+    }
+  }
+  return addedCount >= 1;
+}
+
+function validateStagedEntry({ repoRoot, relFile, stagedSha, stamp, allowedScope, verifiedBlobs }) {
+  const isExemptMeta = HARNESS_META_COMMIT_RE.test(relFile) || isDocOrChoreStagedFile(relFile);
+  if (!isExemptMeta && allowedScope.length === 0 && !stamp.planValidatedAt) {
     return { ok: false, reason: `Anti-Burla: commit de código-fonte ("${relFile}") sem planValidatedAt ou blastRadiusEvaluation.` };
   }
-  if (!isHarnessMeta && allowedScope.length > 0 && !allowedScope.includes(relFile)) {
+  if (!isExemptMeta && allowedScope.length > 0 && !allowedScope.includes(relFile)) {
     return { ok: false, reason: `Anti-Burla: arquivo "${relFile}" fora do escopo avaliado no blast-radius.` };
   }
   if (!verifiedBlobs[relFile] || verifiedBlobs[relFile] !== stagedSha) {
+    if (relFile === FINOPS_HISTORY_REL_PATH && stagedSha !== DELETED_BLOB_SHA && isStrictlyAdditiveFinOpsDiff(repoRoot)) {
+      return { ok: true, reason: '' };
+    }
     return { ok: false, reason: `Anti-Burla: blob staged de "${relFile}" diverge do carimbo verificado.` };
   }
   return { ok: true, reason: '' };
 }
 
-function verifyStagedBlobsAgainstStamp(repoRoot, stamp) {
+function readStagedEntries(repoRoot) {
   const gitDir = resolveGitDir(repoRoot);
-  if (!fs.existsSync(path.join(gitDir, 'HEAD'))) return { ok: true, reason: '' };
+  if (!fs.existsSync(path.join(gitDir, 'HEAD'))) return { ok: true, entries: [], reason: '' };
   let diffRaw = '';
   try {
     diffRaw = runGitSafe(['diff', '--cached', '--raw', '--no-abbrev', '--no-renames'], repoRoot);
   } catch (err) {
-    return { ok: false, reason: `Falha ao inspecionar git diff --cached: ${err instanceof Error ? err.message : String(err)}` };
+    return { ok: false, entries: [], reason: `Falha ao inspecionar git diff --cached: ${err instanceof Error ? err.message : String(err)}` };
   }
-  const allowedScope = stamp.blastRadiusEvaluation?.evaluatedFiles ?? [];
-  const verifiedBlobs = stamp.verifiedBlobs ?? {};
+  const entries = [];
   for (const line of diffRaw.split(/\r?\n/)) {
     const [meta, rawFile] = line.split('\t');
     if (!meta || !rawFile) continue;
-    const relFile = rawFile.replace(/\\/g, '/');
     const trimmedMeta = meta.trim();
     const stagedSha = trimmedMeta.endsWith('D') ? DELETED_BLOB_SHA : (trimmedMeta.split(/\s+/)[3] ?? '');
-    const check = validateStagedEntry({ relFile, stagedSha, stamp, allowedScope, verifiedBlobs });
+    entries.push({ relFile: rawFile.replace(/\\/g, '/'), stagedSha });
+  }
+  return { ok: true, entries, reason: '' };
+}
+
+function verifyStagedEntriesAgainstStamp(repoRoot, stamp, entries) {
+  const allowedScope = stamp.blastRadiusEvaluation?.evaluatedFiles ?? [];
+  const verifiedBlobs = stamp.verifiedBlobs ?? {};
+  for (const entry of entries) {
+    const check = validateStagedEntry({ repoRoot, relFile: entry.relFile, stagedSha: entry.stagedSha, stamp, allowedScope, verifiedBlobs });
     if (!check.ok) return check;
+  }
+  return { ok: true, reason: '' };
+}
+
+function validateCommitStamps(stamp, isDocOrChoreCommit) {
+  if (!stamp || !stamp.auditVerifyPassedAt) {
+    return { ok: false, reason: 'Commit bloqueado: execute audit-verify antes do git commit (carimbos ausentes).' };
+  }
+  if (isDocOrChoreCommit) return { ok: true, reason: '' };
+  if (!stamp.reviewDossierGeneratedAt) {
+    return { ok: false, reason: 'Commit bloqueado: execute audit-verify e review antes do git commit (carimbos ausentes).' };
+  }
+  if (!stamp.goldfishApprovedAt) {
+    return { ok: false, reason: 'Commit bloqueado: 2º Portão Goldfish não verificado (goldfishApprovedAt ausente). Execute o subagente frio e rode review --verify-goldfish.' };
   }
   return { ok: true, reason: '' };
 }
@@ -671,18 +774,16 @@ function evaluateGitCommitGuard(rawCommand, cwd) {
   const repoRoot = resolveRepoRoot(cwd);
   const budget = checkRuleFilesBudget(repoRoot);
   if (!budget.ok) return buildDenyDecision(budget.error ?? 'Rule files exceed budget');
-
+  const staged = readStagedEntries(repoRoot);
+  if (!staged.ok) return buildDenyDecision(staged.reason);
+  const isDocOrChoreCommit = staged.entries.length > 0 && staged.entries.every((e) => isDocOrChoreStagedFile(e.relFile));
   const stamp = readJsonOrNull(path.join(resolveGitDir(repoRoot), 'aegis-gate-stamp.json'));
-  if (!stamp || !stamp.auditVerifyPassedAt || !stamp.reviewDossierGeneratedAt) {
-    return buildDenyDecision('Commit bloqueado: execute audit-verify e review antes do git commit (carimbos ausentes).');
-  }
-  if (!stamp.goldfishApprovedAt) {
-    return buildDenyDecision('Commit bloqueado: 2º Portão Goldfish não verificado (goldfishApprovedAt ausente). Execute o subagente frio e rode review --verify-goldfish.');
-  }
+  const stampCheck = validateCommitStamps(stamp, isDocOrChoreCommit);
+  if (!stampCheck.ok) return buildDenyDecision(stampCheck.reason);
   if (stamp.headSha !== readHeadShaOrUnborn(repoRoot)) {
     return buildDenyDecision('Commit bloqueado: HEAD mudou desde o último carimbo de verificação.');
   }
-  const blobCheck = verifyStagedBlobsAgainstStamp(repoRoot, stamp);
+  const blobCheck = verifyStagedEntriesAgainstStamp(repoRoot, stamp, staged.entries);
   return blobCheck.ok ? buildAllowDecision() : buildDenyDecision(blobCheck.reason);
 }
 

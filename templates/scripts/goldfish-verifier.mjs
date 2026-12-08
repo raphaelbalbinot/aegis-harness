@@ -243,7 +243,7 @@ function verifySubagentTranscript(subagentId, brainDir, dossierTs) {
   const { readDossier, lastModel, verdictText } = inspectTranscriptEntries(transcriptPath);
   if (!readDossier) return { ok: false, reason: 'Subagente Goldfish não leu scratch/review_prompt.md.' };
   if (lastModel && FAST_TIER_MODEL_REGEX.test(lastModel)) {
-    return { ok: false, reason: `2º Goldfish bloqueado em modelo rápido (${lastModel}). Use inherit ou pro (Carbon).` };
+    return { ok: false, reason: `2º Goldfish bloqueado em modelo rápido (${lastModel}). Use perfil reasoning (pro/inherit).` };
   }
   if (!hasCleanApprovedVerdict(verdictText)) {
     return { ok: false, reason: 'Veredito final do subagente Goldfish não está APROVADO (ou contém REPROVADO).' };

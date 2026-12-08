@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Aegis Engineering Harness: Apresentação</title>
-  <meta name="description" content="Apresentação interativa em 12 slides (Teams-ready) sobre o Aegis Engineering Harness: ciclo completo em 6 etapas com zoom progressivo em diagramas SVG.">
+  <meta name="description" content="Apresentação interativa em 16 slides (Teams-ready) sobre o Aegis Engineering Harness v2.2.0: 3 tiers proporcionais, ciclo completo em 6 etapas, 82 skills em 15 hubs e FinOps multi-IDE.">
   <link rel="preconnect" href="https://api.fontshare.com" crossorigin>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -183,7 +183,8 @@
             <span class="tech-tag">1 Issue = 1 Ciclo</span>
             <span class="tech-tag">4 Docs vivos in-place</span>
             <span class="tech-tag">Zero Context Bloat</span>
-            <span class="tech-tag">XS_EXPRESS sem waterfall</span>
+            <span class="tech-tag">3 Tiers (DOC / XS / DAG)</span>
+            <span class="tech-tag">aegis-diagram-sources</span>
             <span class="tech-tag">Brownfield incremental</span>
           </div>
         </section>
@@ -338,14 +339,14 @@
 
           <div class="slide-header">
             <h2 class="slide-title">Planejamento de Implementação</h2>
-            <p class="slide-lead">Antes de codar, a IA mede o impacto, reserva arquivos, escreve cenários Gherkin e passa por um auditor a frio que pode vetar ambiguidades.</p>
+            <p class="slide-lead">Antes de codar, a IA classifica em 3 tiers proporcionais (DOC_OR_CHORE, XS_EXPRESS com Gherkin universal ou FULL_EGM_DAG), reserva arquivos e aciona o 1º auditor a frio em planos complexos.</p>
           </div>
 
           <div class="diagram-well">
             <svg class="diagram-svg" width="100%" viewBox="0 0 1200 245" role="img" aria-label="Fluxo interno da Etapa 02 Planejamento: Mapa de impacto e reserva, Mapa de confiança maior ou igual a 95%, Plano com Gherkin, 1º Auditor a frio Goldfish que bloqueia e volta para Etapa 01 se houver decisão humana pendente, e aprovação final com fatias DAG">
               <rect x="12" y="30" width="210" height="104" rx="14" fill="var(--color-paper)" stroke="var(--color-rule)" stroke-width="1.5"/>
               <text x="117" y="68" text-anchor="middle" font-size="17" font-weight="500" class="svg-ink">Impacto e reserva</text>
-              <text x="117" y="94" text-anchor="middle" font-size="13.5" class="svg-ink2">XS vs. DAG + Mantis</text>
+              <text x="117" y="94" text-anchor="middle" font-size="13.5" class="svg-ink2">3 Tiers + Mantis + UX</text>
               <text x="117" y="116" text-anchor="middle" font-size="13" class="svg-muted">Zero colisão paralela</text>
 
               <line x1="222" y1="82" x2="258" y2="82" stroke="var(--color-accent)" stroke-width="2.5"/>
@@ -388,13 +389,13 @@
 
           <div class="tech-strip">
             <span class="tech-strip__label">Camada técnica</span>
-            <span class="tech-tag">blast-radius</span>
-            <span class="tech-tag">mantis-advise</span>
+            <span class="tech-tag">blast-radius (3 Tiers)</span>
+            <span class="tech-tag">mantis-advise &amp; ux-engineering</span>
             <span class="tech-tag">plan-collision</span>
             <span class="tech-tag">Confidence Gate 95%+</span>
-            <span class="tech-tag">BDD 1:1/fatia</span>
+            <span class="tech-tag">BDD Gherkin universal</span>
             <span class="tech-tag">1 Issue = 1 Ciclo</span>
-            <span class="tech-tag">1º Portão Goldfish</span>
+            <span class="tech-tag">1º Goldfish (FULL_EGM_DAG)</span>
           </div>
         </section>
 
@@ -472,7 +473,7 @@
 
           <div class="slide-header">
             <h2 class="slide-title">Validação na Esteira Automática</h2>
-            <p class="slide-lead">Máquina valida máquina: 12 portões, 22 regras limpas auto-remediáveis, anti-test-tampering, doc-gardening 0-token, auditoria MCP e mutação diferencial em módulos críticos. Se falhar, volta para a Etapa 03.</p>
+            <p class="slide-lead">Máquina valida máquina: 12 portões, 22 regras limpas, sensor reativo Hallmark UI, sensor 0-token de diagramas, auditoria MCP e mutação diferencial em worktree isolado (os.tmpdir). Se falhar, volta para a Etapa 03.</p>
           </div>
 
           <div class="diagram-well">
@@ -517,8 +518,9 @@
           <div class="tech-strip">
             <span class="tech-strip__label">Camada técnica</span>
             <span class="tech-tag">audit-verify.mjs</span>
-            <span class="tech-tag">ast-grep</span>
-            <span class="tech-tag">knip</span>
+            <span class="tech-tag">hallmark-ui-sensor.mjs</span>
+            <span class="tech-tag">aegis-diagram-sources</span>
+            <span class="tech-tag">worktree mutator</span>
             <span class="tech-tag">aegis-surface-hash</span>
             <span class="tech-tag">Threat-to-Vaccine (TM-*)</span>
           </div>
@@ -640,10 +642,10 @@
             <span class="tech-strip__label">Camada técnica</span>
             <span class="tech-tag">Regra 1.1</span>
             <span class="tech-tag">aegis-hook-guard.mjs</span>
+            <span class="tech-tag">aegis-commit.mjs (--with-finops)</span>
             <span class="tech-tag">git diff --cached</span>
             <span class="tech-tag">plan-collision release</span>
             <span class="tech-tag">GitHub/GitLab Sync</span>
-            <span class="tech-tag">/compact por issue</span>
           </div>
         </section>
 
@@ -655,7 +657,7 @@
           </div>
 
           <div class="diagram-well">
-            <svg class="diagram-svg" width="100%" viewBox="0 0 1560 404" role="img" aria-label="Arquitetura de 7 blocos do Aegis v2.1.0 no repositório: Constituição no topo conecta Docs Vivos, Skills Soberanas Aegis (6) e Ecossistema (75 em 15 Hubs), que disparam Motores Determinísticos, que gravam provas em Estado e Carimbos, validados por Fiscais de Execução guiados pelas travas da Constituição">
+            <svg class="diagram-svg" width="100%" viewBox="0 0 1560 404" role="img" aria-label="Arquitetura de 7 blocos do Aegis v2.2.0 no repositório: Constituição no topo conecta Docs Vivos, Skills Soberanas Aegis (8) e Ecossistema (74 em 15 Hubs), que disparam Motores Determinísticos em agentDir/scripts, gravando provas em Estado, Carimbos e Worktree, validados por Fiscais de Execução guiados pelas travas da Constituição">
               <!-- Nível 1: Hub Central (1. Constituição) -->
               <rect x="530" y="12" width="500" height="84" rx="14" fill="var(--color-paper)" stroke="var(--color-rule)" stroke-width="1.5"/>
               <text x="780" y="48" text-anchor="middle" font-size="21" font-weight="500" class="svg-ink">1. Constituição</text>
@@ -680,12 +682,12 @@
               <text x="260" y="220" text-anchor="middle" font-size="15" class="svg-muted">PRD, Arquitetura, FinOps e THREAT_MODEL</text>
 
               <rect x="580" y="154" width="400" height="88" rx="14" fill="var(--color-paper)" stroke="var(--color-rule)" stroke-width="1.5"/>
-              <text x="780" y="192" text-anchor="middle" font-size="20" font-weight="500" class="svg-ink">3. Skills Soberanas (6)</text>
-              <text x="780" y="220" text-anchor="middle" font-size="14" class="svg-muted">Goldfish, DAG, Clean Code, Skill Studio, DB, Craft</text>
+              <text x="780" y="192" text-anchor="middle" font-size="20" font-weight="500" class="svg-ink">3. Skills Soberanas (8)</text>
+              <text x="780" y="220" text-anchor="middle" font-size="13.5" class="svg-muted">Goldfish, DAG, Clean, Studio, DB, Craft, UX, Diagrams</text>
 
               <rect x="1080" y="154" width="400" height="88" rx="14" fill="var(--color-paper)" stroke="var(--color-rule)" stroke-width="1.5"/>
-              <text x="1280" y="192" text-anchor="middle" font-size="20" font-weight="500" class="svg-ink">4. Ecossistema (75 em 15 Hubs)</text>
-              <text x="1280" y="220" text-anchor="middle" font-size="14.5" class="svg-muted">Osmani, Mantis, Archify, Hallmark, DemoLab, DBs</text>
+              <text x="1280" y="192" text-anchor="middle" font-size="20" font-weight="500" class="svg-ink">4. Ecossistema (74 em 15 Hubs)</text>
+              <text x="1280" y="220" text-anchor="middle" font-size="14" class="svg-muted">Osmani, Mantis, Hallmark, Vercel/Impeccable, DBs</text>
 
               <!-- Setas Nível 2 -> 5. Motores Determinísticos -->
               <line x1="260" y1="242" x2="260" y2="294" stroke="var(--color-accent)" stroke-width="2.5"/>
@@ -696,8 +698,8 @@
 
               <!-- Nível 3: 3 blocos (Motores -> Estado -> Fiscais) -->
               <rect x="60" y="302" width="400" height="88" rx="14" fill="var(--color-paper)" stroke="var(--color-rule)" stroke-width="1.5"/>
-              <text x="260" y="340" text-anchor="middle" font-size="20" font-weight="500" class="svg-ink">5. Motores Determinísticos</text>
-              <text x="260" y="368" text-anchor="middle" font-size="15" class="svg-muted">blast-radius, plan-collision, audit-verify, review</text>
+              <text x="260" y="340" text-anchor="middle" font-size="20" font-weight="500" class="svg-ink">5. Motores (&lt;agentDir&gt;/scripts/)</text>
+              <text x="260" y="368" text-anchor="middle" font-size="14.5" class="svg-muted">blast-radius, audit-verify, hallmark-ui, review, commit</text>
 
               <line x1="460" y1="346" x2="572" y2="346" stroke="var(--color-accent)" stroke-width="2.5"/>
               <polygon points="578,346 566,339 566,353" fill="var(--color-accent)"/>
@@ -724,9 +726,9 @@
 
           <div class="tech-strip">
             <span class="tech-strip__label">Camada técnica</span>
-            <span class="tech-tag">6 skills soberanas</span>
-            <span class="tech-tag">75 skills upstream (SHA-40) + fallback offline</span>
-            <span class="tech-tag">81 Skills em 15 Hubs (-81,5% contexto)</span>
+            <span class="tech-tag">8 skills soberanas</span>
+            <span class="tech-tag">74 skills upstream (SHA-40) · ~10,8 MB offline</span>
+            <span class="tech-tag">82 Skills em 15 Hubs (-81,7% contexto)</span>
             <span class="tech-tag">Zero servidor externo</span>
           </div>
         </section>
@@ -760,8 +762,8 @@
           <div class="tech-strip">
             <span class="tech-strip__label">Camada técnica</span>
             <span class="tech-tag">Seção 0 Universal</span>
-            <span class="tech-tag">Motor Unificado Node.js</span>
-            <span class="tech-tag">81 Skills em 15 Hubs</span>
+            <span class="tech-tag">Perfis fast / default / reasoning</span>
+            <span class="tech-tag">82 Skills em 15 Hubs</span>
             <span class="tech-tag">init-harness --upgrade</span>
           </div>
         </section>
@@ -776,7 +778,7 @@
           <div class="cmd-well">
             <div>
               <code class="cmd-code" id="installCmd">node bin/init-harness.mjs --target ../meu-projeto --agent all --commit</code>
-              <p class="slide-caption">Via npx: <code>npx github:raphaelbalbinot/aegis-harness --target . --agent all --commit</code> <em>(remova <code>--commit</code> se preferir commitar manualmente)</em></p>
+              <p class="slide-caption">Via npx: <code>npx github:raphaelbalbinot/aegis-harness --target . --agent all --commit</code> <em>(adicione <code>--with-finops</code> para FinOps multi-IDE opt-in; scripts isolados em <code>&lt;agentDir&gt;/scripts/</code>)</em></p>
             </div>
             <button class="btn btn--ghost" type="button" id="copyBtn">Copiar comando</button>
           </div>
@@ -807,7 +809,7 @@
         <section class="slide" role="tabpanel" id="slide-14" aria-labelledby="tab-14" data-title="ROI Empírico: Aegis vs. Fluxo Normal Puro (%)" hidden>
           <div class="slide-header">
             <h2 class="slide-title">ROI Empírico: Aegis vs. Fluxo Normal Puro (%)</h2>
-            <p class="slide-lead">Medição real de máquina via catálogo aberto multi-provedor + registro automático pós-commit por delta de watermark (0 revisões no Fluxo Normal; tempo extra é latência de API): o Aegis zera desvios na sessão principal e usa fatias DAG com flash apenas onde reduz custo (-37% a -41% em declarativas).</p>
+            <p class="slide-lead">Medição real multi-IDE (opt-in --with-finops via finops-ide-adapters + aegis-commit.mjs em 1 único commit sem --amend): o Aegis zera desvios na sessão principal e usa fatias DAG com perfil fast onde reduz custo (-37% a -41% em declarativas).</p>
           </div>
 
           <div class="diagram-well">

@@ -12,9 +12,6 @@ on:
 permissions:
   contents: read
 
-env:
-  ARCHIFY_UPDATE_CHECK_DISABLED: "1"
-
 jobs:
   audit-verify:
     name: "Auditoria Determinística (Aegis Harness)"
@@ -35,4 +32,14 @@ jobs:
           if [ -f package-lock.json ]; then npm ci; elif [ -f package.json ]; then npm install; fi
 
       - name: "Executar Esteira Determinística Aegis (audit-verify)"
-        run: node scripts/audit-verify.mjs
+        run: |
+          if [ -f .agents/scripts/audit-verify.mjs ]; then
+            node .agents/scripts/audit-verify.mjs
+          elif [ -f .agent/scripts/audit-verify.mjs ]; then
+            node .agent/scripts/audit-verify.mjs
+          elif [ -f scripts/audit-verify.mjs ]; then
+            node scripts/audit-verify.mjs
+          else
+            echo "Erro fail-closed: audit-verify.mjs não encontrado em .agents/scripts/, .agent/scripts/ ou scripts/." >&2
+            exit 1
+          fi

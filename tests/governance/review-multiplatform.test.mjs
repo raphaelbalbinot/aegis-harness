@@ -3,8 +3,7 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { generateReviewDossier } from '../../templates/scripts/review.mjs';
-import { generateRepoAuditDossier } from '../../templates/scripts/audit-repo.mjs';
+import { findCleanCodeScannerPath, generateReviewDossier } from '../../templates/scripts/review.mjs';
 
 const MAX_COMPACT_CONSTITUTION_BYTES = 6000;
 
@@ -76,16 +75,66 @@ test('GF-02 / Clean Code Telemetry Cache by mtimeMs in review.mjs', () => {
     }
 });
 
-test('GF-07 / Repo Audit Agnostic', () => {
-    const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-audit-repo-'));
-    try {
-        generateRepoAuditDossier({ root: rootDir });
+test('GF-08 / Obsolete legacy scripts removed (audit-repo.mjs & run-mcp-e2e-scenario.mjs)', () => {
+    assert.equal(fs.existsSync(path.resolve(process.cwd(), 'templates/scripts/audit-repo.mjs')), false);
+    assert.equal(fs.existsSync(path.resolve(process.cwd(), 'templates/scripts/run-mcp-e2e-scenario.mjs')), false);
+});
 
-        const prompt = fs.readFileSync(path.join(rootDir, 'scratch', 'repo_audit_prompt.md'), 'utf8');
-        assert.doesNotMatch(prompt, /Heldora/i);
-        assert.match(prompt, /Aegis Engineering Harness/);
+test('GF-02 / findCleanCodeScannerPath prioritizes .agents/scripts and .agent/scripts before scripts/', () => {
+    const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-scanner-prio-'));
+    try {
+        const legacyPath = path.join(rootDir, 'scripts', 'scan-clean-code.mjs');
+        const dotAgentPath = path.join(rootDir, '.agent', 'scripts', 'scan-clean-code.mjs');
+        const dotAgentsPath = path.join(rootDir, '.agents', 'scripts', 'scan-clean-code.mjs');
+
+        fs.mkdirSync(path.dirname(legacyPath), { recursive: true });
+        fs.writeFileSync(legacyPath, '// legacy\n', 'utf8');
+        assert.equal(findCleanCodeScannerPath(rootDir), legacyPath);
+
+        fs.mkdirSync(path.dirname(dotAgentPath), { recursive: true });
+        fs.writeFileSync(dotAgentPath, '// .agent\n', 'utf8');
+        assert.equal(findCleanCodeScannerPath(rootDir), dotAgentPath);
+
+        fs.mkdirSync(path.dirname(dotAgentsPath), { recursive: true });
+        fs.writeFileSync(dotAgentsPath, '// .agents\n', 'utf8');
+        assert.equal(findCleanCodeScannerPath(rootDir), dotAgentsPath);
     } finally {
         fs.rmSync(rootDir, { recursive: true, force: true });
+    }
+});
+
+test('BDD-06 / BDD-06b — review.mjs injeta DIAGRAM_STALENESS_CHECK e checklist obrigatório UI/UX apenas quando aplicável', async () => {
+    const { execFileSync } = await import('node:child_process');
+    const tmpRepo = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-review-ui-diag-'));
+    try {
+        execFileSync('git', ['init'], { cwd: tmpRepo, stdio: 'ignore' });
+        execFileSync('git', ['config', 'user.email', 'test@aegis.local'], { cwd: tmpRepo, stdio: 'ignore' });
+        execFileSync('git', ['config', 'user.name', 'Aegis Test'], { cwd: tmpRepo, stdio: 'ignore' });
+        fs.mkdirSync(path.join(tmpRepo, 'docs', 'diagrams'), { recursive: true });
+        fs.mkdirSync(path.join(tmpRepo, 'src', 'auth'), { recursive: true });
+        fs.mkdirSync(path.join(tmpRepo, 'src', 'ui'), { recursive: true });
+        fs.writeFileSync(path.join(tmpRepo, '.gitignore'), 'scratch/\n', 'utf8');
+        fs.writeFileSync(path.join(tmpRepo, 'docs', 'diagrams', 'auth.mmd'), '<!-- aegis-diagram-sources: src/auth/ -->\nflowchart LR\n  A-->B\n', 'utf8');
+        fs.writeFileSync(path.join(tmpRepo, 'src', 'auth', 'login.ts'), 'export const ok = 1;\n', 'utf8');
+        execFileSync('git', ['add', '.'], { cwd: tmpRepo, stdio: 'ignore' });
+        execFileSync('git', ['commit', '-m', 'init'], { cwd: tmpRepo, stdio: 'ignore' });
+
+        // 1. Apenas backend (src/auth/login.ts) alterado -> injeta DIAGRAM_STALENESS_CHECK, NÃO injeta checklist UI/UX
+        fs.writeFileSync(path.join(tmpRepo, 'src', 'auth', 'login.ts'), 'export const ok = 2;\n', 'utf8');
+        const backendDossier = generateReviewDossier({ context: 'Backend auth change', rootDir: tmpRepo });
+        assert.match(backendDossier, /DIAGRAM_STALENESS_CHECK/);
+        assert.match(backendDossier, /docs\/diagrams\/auth\.mmd/);
+        assert.doesNotMatch(backendDossier, /CHECKLIST OBRIGATÓRIO DE SKILLS UI\/UX/);
+
+        // 2. Toca arquivo de UI (.tsx) -> injeta checklist obrigatório com web-frontend.md + ux-engineering + hallmark
+        fs.writeFileSync(path.join(tmpRepo, 'src', 'ui', 'Card.tsx'), 'export function Card() { return null; }\n', 'utf8');
+        const uiDossier = generateReviewDossier({ context: 'UI change', rootDir: tmpRepo });
+        assert.match(uiDossier, /CHECKLIST OBRIGATÓRIO DE SKILLS UI\/UX/);
+        assert.match(uiDossier, /ux-engineering/);
+        assert.match(uiDossier, /hallmark/);
+        assert.match(uiDossier, /browser-testing-with-devtools/);
+    } finally {
+        fs.rmSync(tmpRepo, { recursive: true, force: true });
     }
 });
 
@@ -158,18 +207,12 @@ test('Mantis F-01 / F-12 / GF-07 — audit-verify.mjs bloqueia CWE-78, eval inli
     }
 });
 
-test('Mantis F-21 / F-22 / F-23 / F-34 / GF-01 / GF-08 — MCP declarativo sem eval, Lockfile Poliglota, Porcelain XY e PHP', async () => {
+test('Mantis F-21 / F-22 / F-34 / GF-01 / GF-08 — Lockfile Poliglota, Porcelain XY e PHP', async () => {
     const { execFileSync } = await import('node:child_process');
-    const { parseDeclarativeScenarioText } = await import('../../templates/scripts/run-mcp-e2e-scenario.mjs');
     const { checkLockfileSync } = await import('../../templates/scripts/check-lockfile-sync.mjs');
     const { resolveChangedFiles, scanCodeQuality } = await import('../../skills/sovereign/clean-code-audit/scripts/scan-clean-code.mjs');
 
-    // 1. F-23: extrator estático sem new Function
-    const parsedScenario = parseDeclarativeScenarioText("export const loginFlow: McpScenarioDefinition = { id: 'login', title: 'Login', route: '/auth', steps: [] };");
-    assert.equal(parsedScenario.id, 'login');
-    assert.throws(() => parseDeclarativeScenarioText('export const pwn = (() => { process.exit(99); })();'));
-
-    // 2. F-21: check-lockfile-sync tolera composer.lock e valida node_modules/<dep>
+    // 1. F-21: check-lockfile-sync tolera composer.lock e valida node_modules/<dep>
     const lockTmp = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-lock-'));
     try {
         fs.writeFileSync(path.join(lockTmp, 'package.json'), JSON.stringify({ name: 'x', dependencies: { zod: '^3.0.0' } }), 'utf8');

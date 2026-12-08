@@ -1,15 +1,17 @@
 #!/usr/bin/env node
 // @ts-check
 /**
- * scripts/finops-watermark.mjs — Registro FinOps determinístico pós-commit via Watermark Delta (GF-01..GF-09)
+ * scripts/finops-watermark.mjs — Registro FinOps determinístico via Watermark Delta (GF-01..GF-13)
  */
 
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { aggregateStepsIntoBuckets } from './aegis-finops-telemetry.mjs';
+import { aggregateStepsIntoBuckets, formatTokensCompact } from './aegis-finops-telemetry.mjs';
 import { ensurePricingSyncedAsync } from './sync-finops-pricing.mjs';
+
+const ideAdapters = await import('./finops-ide-adapters.mjs').catch(() => null);
 
 const SCHEMA_VERSION = 1;
 const DEFAULT_LOOKBACK_HOURS = 24;
@@ -18,6 +20,8 @@ const CLOCK_SKEW_MS = 2000;
 const MS_PER_SECOND = 1000;
 const PERCENT_SCALE = 100;
 const MAX_RECORDED_COMMITS = 500;
+const ENRICHED_PASSIVE_MIN_COLS = 13;
+const HISTORY_MARKER = '<!-- FINOPS-HISTORY:ROWS -->';
 const CONVERSATION_ID_REGEX = /^[0-9a-zA-Z_-]+$/;
 const RESERVED_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const UUID_SUBAGENT_REGEX = /\\*"conversationId\\*"\s*:\s*\\*"([0-9a-f-]{8,64})\\*"/gi;
@@ -75,14 +79,14 @@ export function saveFinOpsWatermarkState(statePath, state) {
     watermarks: { ...state.watermarks },
     recordedCommits: state.recordedCommits.slice(-MAX_RECORDED_COMMITS),
   };
-  const tmpPath = `${statePath}.${process.pid}.tmp`;
-  fs.writeFileSync(tmpPath, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
-  fs.renameSync(tmpPath, statePath);
+  const stagingPath = `${statePath}.${process.pid}.staging`;
+  fs.writeFileSync(stagingPath, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
+  fs.renameSync(stagingPath, statePath);
 }
 
 function runGitQuiet(repoRoot, gitArgs) {
   try {
-    const stdout = execFileSync('git', gitArgs, { cwd: repoRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    const stdout = execFileSync('git', gitArgs, { cwd: repoRoot, shell: false, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
     return { ok: true, stdout: stdout.trim() };
   } catch {
     return { ok: false, stdout: '' };
@@ -118,15 +122,16 @@ export function isSafeToAmend(repoRoot) {
   return stagedRes.ok && stagedRes.stdout.length === 0;
 }
 
-function normalizePathForMatch(rawPath) {
+function normalizePathFallback(rawPath) {
   const unified = rawPath.replace(/\\+/g, '/').replace(/\/+$/, '');
   return process.platform === 'win32' ? unified.toLowerCase() : unified;
 }
 
-function buildRepoPathPatterns(repoRoot) {
-  const candidates = new Set([normalizePathForMatch(path.resolve(repoRoot))]);
-  try { candidates.add(normalizePathForMatch(fs.realpathSync(repoRoot))); } catch { /* fallback */ }
-  try { candidates.add(normalizePathForMatch(fs.realpathSync.native(repoRoot))); } catch { /* fallback */ }
+function buildRepoPatternsFallback(repoRoot) {
+  if (ideAdapters?.buildRepoPathPatterns) return ideAdapters.buildRepoPathPatterns(repoRoot);
+  const candidates = new Set([normalizePathFallback(path.resolve(repoRoot))]);
+  try { candidates.add(normalizePathFallback(fs.realpathSync(repoRoot))); } catch { /* fallback */ }
+  try { candidates.add(normalizePathFallback(fs.realpathSync.native(repoRoot))); } catch { /* fallback */ }
   const flags = process.platform === 'win32' ? 'i' : '';
   return Array.from(candidates)
     .filter(Boolean)
@@ -146,10 +151,9 @@ function resolveTranscriptFile(brainDir, convId) {
   return path.join(brainDir, path.basename(convId), '.system_generated', 'logs', 'transcript.jsonl');
 }
 
-/** Descobre conversas do projeto atual em `brainDir` em 2 estágios (mtime -> conteúdo, GF-03/GF-04/GF-06). */
-export function discoverProjectConversations({ brainDir = DEFAULT_BRAIN_DIR, repoRoot, cutoffMs, knownIds = [] }) {
+function discoverAntigravityFallback({ brainDir, repoRoot, cutoffMs, knownIds }) {
   if (!fs.existsSync(brainDir)) return [];
-  const patterns = buildRepoPathPatterns(repoRoot);
+  const patterns = buildRepoPatternsFallback(repoRoot);
   const knownSet = new Set(knownIds);
   const effectiveCutoff = Math.max(0, cutoffMs - CLOCK_SKEW_MS);
   const discovered = [];
@@ -162,6 +166,18 @@ export function discoverProjectConversations({ brainDir = DEFAULT_BRAIN_DIR, rep
     if (knownSet.has(entry) || transcriptMatchesRepo(transcriptFile, patterns)) discovered.push(entry);
   }
   return discovered;
+}
+
+/** Descobre conversas do projeto atual no IDE ativo (ou Antigravity via `brainDir`, GF-03/GF-07b). */
+export function discoverProjectConversations({ brainDir = DEFAULT_BRAIN_DIR, claudeDir, codexDir, opencodeDir, host, repoRoot, cutoffMs = 0, knownIds = [] }) {
+  if (ideAdapters) {
+    const result = ideAdapters.discoverIdeSessions({
+      host, brainDir: host || claudeDir || codexDir || opencodeDir ? undefined : brainDir,
+      claudeDir, codexDir, opencodeDir, repoRoot, cutoffMs, knownIds,
+    });
+    return result.supported ? result.conversations.map((item) => item.id) : [];
+  }
+  return discoverAntigravityFallback({ brainDir, repoRoot, cutoffMs, knownIds });
 }
 
 function parseTranscriptSafe(transcriptFile) {
@@ -248,23 +264,102 @@ function walkDeltaQueue({ conversationIds, brainDir, watermarks, initialCutoffMs
   return { allDeltaSteps, trackedChildConversationIds, nextWatermarks };
 }
 
-/** Coleta exclusivamente os passos delta (pai + subagentes) com `visited` compartilhado (GF-03/GF-05). */
-export function collectDeltaMetrics({ conversationIds, brainDir = DEFAULT_BRAIN_DIR, watermarks, rootDir, strict = false, initialCutoffMs = 0 }) {
-  const { allDeltaSteps, trackedChildConversationIds, nextWatermarks } = walkDeltaQueue({ conversationIds, brainDir, watermarks, initialCutoffMs });
-  const { totalBucket, modelMap, unmappedModels } = aggregateStepsIntoBuckets(allDeltaSteps, { rootDir, strict, trackedChildConversationIds });
-  const metrics = buildFinOpsMetricsSummary({ totalBucket, modelMap, unmappedModels, subagentsCount: trackedChildConversationIds.size, steps: allDeltaSteps });
-  return { metrics, nextWatermarks, deltaStepCount: allDeltaSteps.length };
+function walkAdapterSessions({ sessions, host, watermarks, initialCutoffMs }) {
+  const nextWatermarks = Object.assign(Object.create(null), watermarks);
+  const allDeltaSteps = [];
+  const nowIso = new Date().toISOString();
+  for (const session of sessions) {
+    const fullSteps = ideAdapters ? ideAdapters.parseIdeSessionSteps({ host, filePath: session.filePath }) : [];
+    const prevIdx = Number.isInteger(watermarks[session.id]?.lastStepIndex) ? watermarks[session.id].lastStepIndex : -1;
+    const { deltaSteps, maxStepIndex } = filterDeltaSteps({ steps: fullSteps, prevWatermark: prevIdx, initialCutoffMs });
+    if (maxStepIndex >= 0) nextWatermarks[session.id] = { lastStepIndex: maxStepIndex, updatedAt: nowIso };
+    allDeltaSteps.push(...deltaSteps);
+  }
+  return { allDeltaSteps, trackedChildConversationIds: new Set(), nextWatermarks };
 }
 
-function computeDiscoveryCutoffs({ exists, state, repoRoot }) {
+/** Coleta exclusivamente os passos delta (pai + subagentes ou sessões multi-IDE) com watermark (GF-03/GF-07b). */
+export function collectDeltaMetrics({ conversationIds = [], sessions = [], host = 'antigravity', brainDir = DEFAULT_BRAIN_DIR, watermarks, rootDir, strict = false, initialCutoffMs = 0 }) {
+  const walkResult = host !== 'antigravity' && sessions.length > 0
+    ? walkAdapterSessions({ sessions, host, watermarks, initialCutoffMs })
+    : walkDeltaQueue({ conversationIds, brainDir, watermarks, initialCutoffMs });
+  const { totalBucket, modelMap, unmappedModels } = aggregateStepsIntoBuckets(walkResult.allDeltaSteps, {
+    rootDir, strict, trackedChildConversationIds: walkResult.trackedChildConversationIds,
+  });
+  const metrics = buildFinOpsMetricsSummary({
+    totalBucket, modelMap, unmappedModels, subagentsCount: walkResult.trackedChildConversationIds.size, steps: walkResult.allDeltaSteps,
+  });
+  return { metrics, nextWatermarks: walkResult.nextWatermarks, deltaStepCount: walkResult.allDeltaSteps.length };
+}
+
+function computeDiscoveryCutoffs({ exists, state, repoRoot, preCommit = false }) {
   const defaultLookbackMs = Date.now() - DEFAULT_LOOKBACK_HOURS * MS_PER_HOUR;
   if (exists && state.lastCommitAt) {
     const lastMs = Date.parse(state.lastCommitAt);
     return { discoveryCutoffMs: Number.isFinite(lastMs) ? lastMs : defaultLookbackMs, initialStepCutoffMs: 0 };
   }
+  if (preCommit) return { discoveryCutoffMs: defaultLookbackMs, initialStepCutoffMs: 0 };
   const prevCommitMs = resolvePreviousCommitMs(repoRoot);
   const cutoffMs = prevCommitMs > 0 ? Math.max(defaultLookbackMs, prevCommitMs) : defaultLookbackMs;
   return { discoveryCutoffMs: cutoffMs, initialStepCutoffMs: prevCommitMs > 0 ? cutoffMs : 0 };
+}
+
+function discoverActiveSessions({ options, repoRoot, cutoffMs, knownIds }) {
+  if (options.conversationIds?.length > 0) {
+    return { supported: true, host: options.host ?? 'antigravity', conversationIds: options.conversationIds, sessions: [] };
+  }
+  if (!ideAdapters) {
+    const ids = discoverAntigravityFallback({ brainDir: options.brainDir ?? DEFAULT_BRAIN_DIR, repoRoot, cutoffMs, knownIds });
+    return { supported: true, host: 'antigravity', conversationIds: ids, sessions: [] };
+  }
+  const discovered = ideAdapters.discoverIdeSessions({
+    host: options.host, brainDir: options.brainDir, claudeDir: options.claudeDir,
+    codexDir: options.codexDir, opencodeDir: options.opencodeDir, repoRoot, cutoffMs, knownIds,
+  });
+  return {
+    supported: discovered.supported,
+    reason: discovered.reason,
+    host: discovered.host,
+    conversationIds: discovered.conversations.map((item) => item.id),
+    sessions: discovered.conversations,
+  };
+}
+
+function sanitizeCellInline(rawValue) {
+  return String(rawValue ?? '').replace(/[\r\n]+/g, ' ').replace(/\|/g, '\\|').replace(/</g, '&lt;').replace(/>/g, '&gt;').trim();
+}
+
+function formatPassiveRowInline(record, existingDoc) {
+  const dateStr = String(record.date ?? new Date().toISOString().slice(0, 10));
+  const metrics = record.aegis;
+  const warn = (metrics?.unmappedModels?.length ?? 0) > 0 ? ' ⚠️' : '';
+  const usdText = `US$ ${Number(metrics?.realUsd ?? 0).toFixed(2)}${warn}`;
+  const base = `| ${dateStr} | \`${sanitizeCellInline(record.scenario)}\` | ${sanitizeCellInline(record.label)} | \`${metrics.calls}\` | \`${metrics.subagents}\` | \`${formatTokensCompact(metrics.inputTokens)}\` | \`${metrics.cacheHitPct}%\` | \`${formatTokensCompact(metrics.outputTokens)}\` | **\`${usdText}\`** | \`${record.defects ?? 0}\``;
+  const markerIdx = existingDoc.indexOf(HISTORY_MARKER);
+  let headerProbe = '';
+  if (markerIdx >= 0) {
+    headerProbe = existingDoc.slice(markerIdx).split(/\r?\n/)[2] ?? '';
+  }
+  const cols = headerProbe.split('|').map((c) => c.trim()).filter(Boolean).length;
+  if (cols > 0 && cols < ENRICHED_PASSIVE_MIN_COLS) return `${base} |`;
+  return `${base} | \`${metrics.wallClockSeconds}s\` | - | - |`;
+}
+
+function persistPassiveRecordDefault({ historyDocPath, jsonlPath, record, writeDoc }) {
+  fs.mkdirSync(path.dirname(jsonlPath), { recursive: true });
+  fs.appendFileSync(jsonlPath, `${JSON.stringify(record)}\n`, 'utf8');
+  if (!writeDoc || !fs.existsSync(historyDocPath)) return;
+  const existing = fs.readFileSync(historyDocPath, 'utf8');
+  const row = formatPassiveRowInline(record, existing);
+  if (!existing.includes(HISTORY_MARKER)) {
+    fs.writeFileSync(historyDocPath, `${existing.trimEnd()}\n${row}\n`, 'utf8');
+    return;
+  }
+  const lines = existing.split(/\r?\n/);
+  const markerIdx = lines.findIndex((line) => line.includes(HISTORY_MARKER));
+  const insertIdx = lines[markerIdx + 1]?.trim().startsWith('|') && lines[markerIdx + 2]?.includes('---') ? markerIdx + 3 : markerIdx + 1;
+  lines.splice(insertIdx, 0, row);
+  fs.writeFileSync(historyDocPath, lines.join('\n'), 'utf8');
 }
 
 function hasUnstagedDocDiff(repoRoot, relDoc) {
@@ -283,7 +378,7 @@ function tryAmendHistoryDoc({ canAmend, amendFn, targetDoc, repoRoot }) {
 }
 
 function shouldAutoAmend({ options, repoRoot, relDoc, hasPreExistingDocDiff }) {
-  if (!options.amend || !options.amendFn) return false;
+  if (options.amend !== true || !options.amendFn) return false;
   if (process.env.AEGIS_FINOPS_NO_AMEND === '1' || hasPreExistingDocDiff) return false;
   return !isPathGitIgnored(repoRoot, relDoc) && isSafeToAmend(repoRoot);
 }
@@ -295,8 +390,10 @@ function persistDeltaOutcome({ options, repoRoot, statePath, targetDoc, targetJs
   const scenario = options.scenario ?? 'issue';
   const relDoc = path.relative(repoRoot, targetDoc).replace(/\\/g, '/');
   const hasPreExistingDocDiff = hasUnstagedDocDiff(repoRoot, relDoc);
-  options.recordFn({
-    historyDocPath: targetDoc, jsonlPath: targetJsonl,
+  const shouldWriteDoc = options.amend === true || options.writeDoc === true;
+  const recordWriter = options.recordFn ?? persistPassiveRecordDefault;
+  recordWriter({
+    historyDocPath: targetDoc, jsonlPath: targetJsonl, writeDoc: shouldWriteDoc,
     record: { date: nowIso.slice(0, 10), mode: 'passive', scenario, label, commitHash: head.hash, defects: 0, deviationsPct: null, testsCount: null, specDriftPct: null, baseline: null, aegis: metrics },
   });
   const canAmend = shouldAutoAmend({ options, repoRoot, relDoc, hasPreExistingDocDiff });
@@ -316,7 +413,71 @@ export function resolveDefaultWatermarkPath(repoRoot) {
   return path.join(path.resolve(repoRoot), 'scratch', 'finops_pending.json');
 }
 
-/** Orquestra o registro FinOps determinístico pós-commit (watermark delta + anti-loop + amend seguro). */
+/** Carimba o hash de commit HEAD no arquivo de watermark sem tocar no histórico Git (GF-10). */
+export function stampCommitHashInWatermark({ repoRoot, statePath, commitHash }) {
+  const resolvedRoot = path.resolve(repoRoot ?? process.cwd());
+  const resolvedStatePath = path.resolve(statePath ?? resolveDefaultWatermarkPath(resolvedRoot));
+  const { state } = loadFinOpsWatermarkState(resolvedStatePath);
+  const recordedCommits = commitHash && !state.recordedCommits.includes(commitHash)
+    ? [...state.recordedCommits, commitHash]
+    : [...state.recordedCommits];
+  saveFinOpsWatermarkState(resolvedStatePath, {
+    ...state,
+    lastCommitHash: commitHash || state.lastCommitHash,
+    lastCommitAt: new Date().toISOString(),
+    recordedCommits,
+  });
+}
+
+function writePreCommitOutcome({ options, repoRoot, statePath, targetDoc, targetJsonl, state, nextWatermarks, metrics, host }) {
+  const nowIso = new Date().toISOString();
+  const label = options.label ?? 'Entrega sem rótulo';
+  const scenario = options.scenario ?? 'issue';
+  const relDoc = path.relative(repoRoot, targetDoc).replace(/\\/g, '/');
+  const docUpdated = fs.existsSync(targetDoc) && !isPathGitIgnored(repoRoot, relDoc);
+  const recordWriter = options.recordFn ?? persistPassiveRecordDefault;
+  recordWriter({
+    historyDocPath: targetDoc, jsonlPath: targetJsonl, writeDoc: docUpdated,
+    record: { date: nowIso.slice(0, 10), mode: 'passive', scenario, label, commitHash: '', defects: 0, deviationsPct: null, testsCount: null, specDriftPct: null, baseline: null, aegis: metrics },
+  });
+  saveFinOpsWatermarkState(statePath, { ...state, lastCommitAt: nowIso, watermarks: nextWatermarks });
+  return { skipped: false, amended: false, docUpdated, host, label, scenario, metrics, jsonlPath: targetJsonl, historyDocPath: targetDoc };
+}
+
+/**
+ * Calcula delta FinOps pré-commit usando o adaptador de IDE ativo, grava em `scratch/finops_history.jsonl`,
+ * atualiza `docs/FINOPS_HISTORY.md` (se existir e não estiver no `.gitignore`), avança o watermark e NUNCA faz `--amend` (BDD-04).
+ */
+export async function recordPreCommitFinOpsDelta(options = {}) {
+  const repoRoot = path.resolve(options.repoRoot ?? process.cwd());
+  const statePath = path.resolve(options.statePath ?? resolveDefaultWatermarkPath(repoRoot));
+  const targetDoc = path.resolve(options.historyDocPath ?? path.join(repoRoot, 'docs', 'FINOPS_HISTORY.md'));
+  const targetJsonl = path.resolve(options.jsonlPath ?? path.join(repoRoot, 'scratch', 'finops_history.jsonl'));
+  const { exists, state } = loadFinOpsWatermarkState(statePath);
+  const { discoveryCutoffMs, initialStepCutoffMs } = computeDiscoveryCutoffs({ exists, state, repoRoot, preCommit: true });
+  const discovered = discoverActiveSessions({ options, repoRoot, cutoffMs: discoveryCutoffMs, knownIds: Object.keys(state.watermarks) });
+  if (!discovered.supported) return { skipped: true, reason: discovered.reason ?? 'host-unsupported', host: discovered.host, docUpdated: false };
+  await ensurePricingSyncedAsync({ rootDir: repoRoot, noAutoSync: Boolean(options.noAutoSync) });
+  const { metrics, nextWatermarks, deltaStepCount } = collectDeltaMetrics({
+    conversationIds: discovered.conversationIds, sessions: discovered.sessions, host: discovered.host,
+    brainDir: options.brainDir, watermarks: state.watermarks, rootDir: repoRoot, strict: Boolean(options.strictPricing), initialCutoffMs: initialStepCutoffMs,
+  });
+  if (deltaStepCount === 0 || metrics.calls === 0) {
+    saveFinOpsWatermarkState(statePath, { ...state, watermarks: nextWatermarks });
+    return { skipped: true, reason: 'no-delta-steps', host: discovered.host, docUpdated: false };
+  }
+  return writePreCommitOutcome({ options, repoRoot, statePath, targetDoc, targetJsonl, state, nextWatermarks, metrics, host: discovered.host });
+}
+
+function recordEmptyPostCommit({ statePath, state, head, nextWatermarks }) {
+  const recordedCommits = head.hash ? [...state.recordedCommits, head.hash] : [...state.recordedCommits];
+  saveFinOpsWatermarkState(statePath, {
+    ...state, lastCommitHash: head.hash || state.lastCommitHash, lastCommitAt: new Date().toISOString(), watermarks: nextWatermarks, recordedCommits,
+  });
+  return { skipped: true, reason: 'no-delta-steps', commitHash: head.hash };
+}
+
+/** Orquestra o registro FinOps determinístico pós-commit (watermark delta + anti-loop + amend explícito). */
 export async function runPostCommitFinOpsRecorder(options) {
   if (process.env.AEGIS_POST_COMMIT_ACTIVE === '1') return { skipped: true, reason: 'reentrant-guard' };
   const repoRoot = path.resolve(options.repoRoot);
@@ -324,19 +485,15 @@ export async function runPostCommitFinOpsRecorder(options) {
   const head = resolveHeadCommitInfo(repoRoot);
   const { exists, state } = loadFinOpsWatermarkState(statePath);
   if (head.hash && state.recordedCommits.includes(head.hash)) return { skipped: true, reason: 'already-recorded' };
-  await ensurePricingSyncedAsync({ rootDir: repoRoot, noAutoSync: Boolean(options.noAutoSync) });
   const { discoveryCutoffMs, initialStepCutoffMs } = computeDiscoveryCutoffs({ exists, state, repoRoot });
-  const convIds = options.conversationIds?.length > 0
-    ? options.conversationIds
-    : discoverProjectConversations({ brainDir: options.brainDir, repoRoot, cutoffMs: discoveryCutoffMs, knownIds: Object.keys(state.watermarks) });
+  const discovered = discoverActiveSessions({ options, repoRoot, cutoffMs: discoveryCutoffMs, knownIds: Object.keys(state.watermarks) });
+  if (!discovered.supported) return { skipped: true, reason: discovered.reason ?? 'host-unsupported', host: discovered.host, commitHash: head.hash };
+  await ensurePricingSyncedAsync({ rootDir: repoRoot, noAutoSync: Boolean(options.noAutoSync) });
   const { metrics, nextWatermarks, deltaStepCount } = collectDeltaMetrics({
-    conversationIds: convIds, brainDir: options.brainDir, watermarks: state.watermarks, rootDir: repoRoot, strict: Boolean(options.strictPricing), initialCutoffMs: initialStepCutoffMs,
+    conversationIds: discovered.conversationIds, sessions: discovered.sessions, host: discovered.host,
+    brainDir: options.brainDir, watermarks: state.watermarks, rootDir: repoRoot, strict: Boolean(options.strictPricing), initialCutoffMs: initialStepCutoffMs,
   });
-  if (deltaStepCount === 0 || metrics.calls === 0) {
-    const recordedCommits = head.hash ? [...state.recordedCommits, head.hash] : [...state.recordedCommits];
-    saveFinOpsWatermarkState(statePath, { ...state, lastCommitHash: head.hash || state.lastCommitHash, lastCommitAt: new Date().toISOString(), watermarks: nextWatermarks, recordedCommits });
-    return { skipped: true, reason: 'no-delta-steps', commitHash: head.hash };
-  }
+  if (deltaStepCount === 0 || metrics.calls === 0) return recordEmptyPostCommit({ statePath, state, head, nextWatermarks });
   return persistDeltaOutcome({
     options, repoRoot, statePath, head, state, nextWatermarks, metrics,
     targetDoc: path.resolve(options.historyDocPath ?? path.join(repoRoot, 'docs', 'FINOPS_HISTORY.md')),

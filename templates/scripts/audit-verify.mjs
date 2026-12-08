@@ -12,6 +12,7 @@ import {
 } from './aegis-hook-guard.mjs';
 import { isSecuritySurfaceFile } from './blast-radius.mjs';
 import { runDifferentialMutationCheck } from './aegis-diff-mutator.mjs';
+import { checkHallmarkUiCompliance } from './hallmark-ui-sensor.mjs';
 import { checkLivingDocsHealth } from './living-docs-check.mjs';
 import { auditMcpAndGovernanceConfigs } from './mcp-config-audit.mjs';
 import { analyzeTestDiffIntegrity } from './test-integrity-guard.mjs';
@@ -26,11 +27,12 @@ const SURFACE_IGNORED_DIRS = new Set([
 ]);
 const CORE_TM_IDS = new Set(['TM-CORE-01', 'TM-CORE-02', 'TM-CORE-03', 'TM-CORE-04', 'TM-CORE-05']);
 const SURFACE_HASH_RE = /<!--\s*aegis-surface-hash:\s*([a-z0-9_-]+)\s*-->/i;
-const ALLOWED_VACCINE_PREFIX_RE = /^(?:rules|tests|scripts)\//;
+const MONITORED_AGENT_SCRIPTS_RE = /^\.agents?\/scripts(?:\/|$)/;
+const ALLOWED_VACCINE_PREFIX_RE = /^(?:rules|tests|scripts|\.agents?\/scripts)\//;
 const VACCINE_ASSERT_RE = /\b(?:assert|expect|rule:|pattern:)/i;
 const ALLOWED_BINS = new Set(['node', 'npm', 'npx', 'pnpm', 'yarn', 'python', 'python3', 'pytest', '.venv/Scripts/python.exe', '.venv/bin/python', '.venv/Scripts/pytest.exe', '.venv/bin/pytest', 'uv', 'ruff', 'mypy', 'php', 'composer', 'phpunit', 'pest', 'phpstan', 'vendor/bin/phpunit', 'vendor/bin/pest', 'vendor/bin/phpstan', 'go', 'cargo', 'mvn', 'gradle', 'dotnet', 'flutter', 'dart', 'swift']);
 const METACHARS = /([;|&><$`'"\r\n])/;
-const EVAL_FLAGS = new Set(['-e', '--eval', '-c', '-r']);
+const EVAL_FLAGS = new Set(['-e', '--eval', '-p', '--print', '-c', '-r', '--require', '--import']);
 const TOKEN_REGEX = /^[a-zA-Z0-9_./\\@:=+-]+$/;
 
 function parseGateCommand(command) {
@@ -44,7 +46,8 @@ function validateSafety(args) {
   if (!ALLOWED_BINS.has(executable)) return false;
   for (const token of args) {
     if (METACHARS.test(token)) return false;
-    if (EVAL_FLAGS.has(token) && ['node', 'python', 'python3', 'php'].includes(executable)) return false;
+    const flagName = token.split('=')[0];
+    if (EVAL_FLAGS.has(flagName) && ['node', 'python', 'python3', 'php'].includes(executable)) return false;
   }
   return true;
 }
@@ -339,7 +342,25 @@ async function processGates(gates, currentIssueId, options = {}) {
 }
 
 function isIgnoredSurfacePath(relPosix) {
-  return relPosix.split('/').some((seg) => SURFACE_IGNORED_DIRS.has(seg));
+  const segments = relPosix.split('/');
+  const isMonitoredAgentScript = MONITORED_AGENT_SCRIPTS_RE.test(relPosix);
+  return segments.some((seg, idx) => {
+    if (isMonitoredAgentScript && idx === 0) return false;
+    return SURFACE_IGNORED_DIRS.has(seg);
+  });
+}
+
+function isMonitoredSurfaceFile(relPosix, rootDir) {
+  if (isIgnoredSurfacePath(relPosix)) return false;
+  if (MONITORED_AGENT_SCRIPTS_RE.test(relPosix)) {
+    return !/\.(test|spec|mcp)\.[^/]+$/i.test(relPosix);
+  }
+  return isSecuritySurfaceFile(relPosix, rootDir);
+}
+
+function shouldDescendSurfaceDir(relPosix, dirName) {
+  if (relPosix === '.agents' || relPosix === '.agent') return true;
+  return !isIgnoredSurfacePath(relPosix) && !SURFACE_IGNORED_DIRS.has(dirName);
 }
 
 function listFilesViaGit(rootDir) {
@@ -356,29 +377,30 @@ function listFilesViaGit(rootDir) {
   }
 }
 
-function collectSecuritySurfaceFiles(rootDir, currentDir = rootDir, found = []) {
-  if (currentDir === rootDir) {
-    const gitFiles = listFilesViaGit(rootDir);
-    if (gitFiles !== null) {
-      for (const rel of gitFiles) {
-        const relPosix = rel.replace(/\\/g, '/');
-        if (!isIgnoredSurfacePath(relPosix) && isSecuritySurfaceFile(relPosix, rootDir)) found.push(relPosix);
-      }
-      return found;
-    }
-  }
-  if (!fs.existsSync(currentDir)) return found;
+function collectSurfaceFilesFromDir(rootDir, currentDir) {
+  if (!fs.existsSync(currentDir)) return [];
+  const collected = [];
   for (const entry of fs.readdirSync(currentDir, { withFileTypes: true })) {
-    if (entry.isSymbolicLink() || SURFACE_IGNORED_DIRS.has(entry.name)) continue;
+    if (entry.isSymbolicLink()) continue;
     const absPath = path.join(currentDir, entry.name);
-    if (entry.isDirectory()) {
-      collectSecuritySurfaceFiles(rootDir, absPath, found);
-    } else if (entry.isFile()) {
-      const relPosix = path.relative(rootDir, absPath).replace(/\\/g, '/');
-      if (isSecuritySurfaceFile(relPosix, rootDir)) found.push(relPosix);
+    const relPosix = path.relative(rootDir, absPath).replace(/\\/g, '/');
+    if (entry.isDirectory() && shouldDescendSurfaceDir(relPosix, entry.name)) {
+      collected.push(...collectSurfaceFilesFromDir(rootDir, absPath));
+    } else if (entry.isFile() && isMonitoredSurfaceFile(relPosix, rootDir)) {
+      collected.push(relPosix);
     }
   }
-  return found;
+  return collected;
+}
+
+function collectSecuritySurfaceFiles(rootDir) {
+  const gitFiles = listFilesViaGit(rootDir);
+  if (gitFiles !== null) {
+    return gitFiles
+      .map((rel) => rel.replace(/\\/g, '/'))
+      .filter((relPosix) => fs.existsSync(path.join(rootDir, relPosix)) && isMonitoredSurfaceFile(relPosix, rootDir));
+  }
+  return collectSurfaceFilesFromDir(rootDir, rootDir);
 }
 
 function computeSurfaceHash(surfaceFiles) {
@@ -598,6 +620,7 @@ function runCrossCuttingSensors(repoRoot) {
     livingDocsRes: checkLivingDocsHealth(repoRoot, { touchedFiles }),
     testIntegrityRes: analyzeTestDiffIntegrity({ repoRoot }),
     mcpRes: auditMcpAndGovernanceConfigs(repoRoot, { touchedFiles }),
+    hallmarkRes: checkHallmarkUiCompliance(repoRoot),
   };
 }
 
@@ -610,12 +633,14 @@ function assertPostGateChecks({ repoRoot, sensors, mutationRes }) {
   if (!sensors.livingDocsRes.ok) failWithRemediationList('living_docs_failed', sensors.livingDocsRes.violations);
   if (!sensors.testIntegrityRes.ok) failWithRemediationList('test_integrity_failed', sensors.testIntegrityRes.violations);
   if (!sensors.mcpRes.ok) failWithRemediationList('mcp_config_audit_failed', sensors.mcpRes.violations);
+  if (!sensors.hallmarkRes.ok) failWithRemediationList('hallmark_ui_failed', sensors.hallmarkRes.violations);
   if (!mutationRes.ok) failWithRemediationList('differential_mutation_failed', mutationRes.violations);
 
   const allWarnings = [
     ...(sensors.livingDocsRes.warnings ?? []),
     ...(sensors.testIntegrityRes.warnings ?? []),
     ...(sensors.mcpRes.warnings ?? []),
+    ...(sensors.hallmarkRes.warnings ?? []),
     ...(mutationRes.warnings ?? []),
   ];
   for (const warn of allWarnings) process.stderr.write(`[WARN] ${warn}\n`);

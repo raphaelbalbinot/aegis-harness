@@ -3,7 +3,8 @@
  * .opencode/plugins/aegis-hook-guard.mjs — Adaptador Nativo OpenCode para o Aegis Hook Guard
  *
  * Intercepta `tool.execute.before` (incluindo `write`, `edit`, `multiedit`, `patch`, `bash`)
- * e delega 100% da lógica determinística para `scripts/aegis-hook-guard.mjs` (F-13, F-29).
+ * e delega 100% da lógica determinística para `.agents/scripts/aegis-hook-guard.mjs` (com fallback
+ * em `.agent/scripts/aegis-hook-guard.mjs` e `scripts/aegis-hook-guard.mjs`, fail-closed se ausente).
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -13,6 +14,11 @@ const HEADER_LINE_LIMIT = 5;
 const DRAFT_HEADER_RE = /^\s*(?:Status:\s*DRAFT\b|RequestFeedback:\s*false\b|<!--\s*(?:aegis-)?draft\s*-->)/i;
 const WRITE_TOOLS = new Set(['write', 'edit', 'multiedit', 'patch', 'write_file', 'edit_file', 'multi_edit_file']);
 const SHELL_TOOLS = new Set(['bash', 'shell', 'run_command']);
+const GUARD_CANDIDATES = [
+  path.join('.agents', 'scripts', 'aegis-hook-guard.mjs'),
+  path.join('.agent', 'scripts', 'aegis-hook-guard.mjs'),
+  path.join('scripts', 'aegis-hook-guard.mjs'),
+];
 
 /**
  * Verifica se as primeiras 5 linhas contêm marcador explícito de rascunho (F-29).
@@ -27,6 +33,22 @@ function resolveMappedWriteToolName(rawTool) {
   if (rawTool.includes('multi')) return 'multi_edit_file';
   if (rawTool.startsWith('edit')) return 'edit_file';
   return 'write_file';
+}
+
+/**
+ * Resolve o motor `aegis-hook-guard.mjs` em ordem de prioridade (.agents -> .agent -> scripts).
+ * Lança erro fail-closed se nenhum candidato existir.
+ * @param {string} repoRoot
+ * @returns {string}
+ */
+function resolveGuardScriptPath(repoRoot) {
+  for (const relPath of GUARD_CANDIDATES) {
+    const absPath = path.resolve(repoRoot, relPath);
+    if (fs.existsSync(absPath)) return absPath;
+  }
+  throw new Error(
+    `AegisHookGuardPlugin fail-closed: script ausente em ${repoRoot} (esperado .agents/scripts/aegis-hook-guard.mjs, .agent/scripts/aegis-hook-guard.mjs ou scripts/aegis-hook-guard.mjs).`
+  );
 }
 
 /**
@@ -80,16 +102,13 @@ export function buildOpenCodeHookPayload(cwd, input, output) {
 }
 
 /**
- * Plugin oficial OpenCode com verificação fail-closed do módulo `scripts/aegis-hook-guard.mjs`.
+ * Plugin oficial OpenCode com resolução prioritária e verificação fail-closed do Hook Guard.
  * Exemplo: const plugin = await AegisHookGuardPlugin({ directory: process.cwd() });
  * @param {{ directory?: string }} ctx
  */
 export const AegisHookGuardPlugin = async ({ directory } = {}) => {
   const repoRoot = directory ?? process.cwd();
-  const guardPath = path.resolve(repoRoot, 'scripts', 'aegis-hook-guard.mjs');
-  if (!fs.existsSync(guardPath)) {
-    throw new Error(`AegisHookGuardPlugin fail-closed: script ausente em ${guardPath} (esperado scripts/aegis-hook-guard.mjs).`);
-  }
+  const guardPath = resolveGuardScriptPath(repoRoot);
   const { evaluatePreToolUseHook } = await import(pathToFileURL(guardPath).href);
 
   return {

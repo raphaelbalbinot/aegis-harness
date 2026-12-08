@@ -12,7 +12,7 @@ const __dirname = path.dirname(__filename);
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const INIT_SCRIPT_MJS = path.join(REPO_ROOT, 'bin', 'init-harness.mjs');
 
-describe('Aegis Harness v2.0 — Multi-Agent & Multi-OS Bootstrapper (Fatia 4)', () => {
+describe('Aegis Harness v2.2 — Multi-Agent & Multi-OS Bootstrapper (Fatia 6)', () => {
   let sharedDir;
 
   before(() => {
@@ -26,11 +26,21 @@ describe('Aegis Harness v2.0 — Multi-Agent & Multi-OS Bootstrapper (Fatia 4)',
     if (sharedDir) fs.rmSync(sharedDir, { recursive: true, force: true });
   });
 
-  it('Deve instalar AGENTS.md, subagentes e scripts Multi-OS (Idempotência)', () => {
-    // Verifica arquivos na instalação compartilhada
+  it('Deve instalar AGENTS.md, subagentes, motor em .agents/scripts/ (sem FinOps por padrão) e version 2.2.0 (Idempotência, BDD-08)', () => {
     assert.ok(fs.existsSync(path.join(sharedDir, 'AGENTS.md')), 'AGENTS.md criado');
     assert.ok(fs.existsSync(path.join(sharedDir, '.claude', 'agents', 'goldfish-auditor.md')), 'goldfish-auditor criado');
-    
+    assert.equal(fs.existsSync(path.join(sharedDir, 'scripts')), false, 'BDD-08: root scripts/ não deve ser criado por padrão');
+    assert.ok(fs.existsSync(path.join(sharedDir, '.agents', 'scripts', 'audit-verify.mjs')), 'audit-verify.mjs instalado em .agents/scripts/');
+    assert.ok(fs.existsSync(path.join(sharedDir, '.agents', 'scripts', 'hallmark-ui-sensor.mjs')), 'hallmark-ui-sensor.mjs instalado em .agents/scripts/');
+    assert.ok(fs.existsSync(path.join(sharedDir, '.agents', 'scripts', 'scan-clean-code.mjs')), 'scan-clean-code.mjs instalado em .agents/scripts/');
+    assert.equal(fs.existsSync(path.join(sharedDir, '.agents', 'scripts', 'compare-roi.mjs')), false, 'Sem --with-finops não instala compare-roi.mjs');
+    assert.equal(fs.existsSync(path.join(sharedDir, '.agents', 'scripts', 'aegis-commit.mjs')), false, 'Sem --with-finops não instala aegis-commit.mjs');
+    assert.equal(fs.existsSync(path.join(sharedDir, 'configs', 'finops-pricing.json')), false, 'Sem --with-finops não cria configs/finops-pricing.json');
+    assert.equal(fs.existsSync(path.join(sharedDir, 'docs', 'FINOPS_HISTORY.md')), false, 'Sem --with-finops não cria docs/FINOPS_HISTORY.md');
+
+    const cfg = JSON.parse(fs.readFileSync(path.join(sharedDir, 'harness.config.json'), 'utf8'));
+    assert.equal(cfg.version, '2.2.0', 'GF-12: harness.config.json deve registrar version 2.2.0');
+
     // Verifica idempotência
     const stat1 = fs.statSync(path.join(sharedDir, 'AGENTS.md'));
     execFileSync(process.execPath, [INIT_SCRIPT_MJS, '--target', sharedDir, '--offline', '--skip-global-duplicates', '--skip-skills'], { stdio: 'ignore' });
@@ -40,17 +50,20 @@ describe('Aegis Harness v2.0 — Multi-Agent & Multi-OS Bootstrapper (Fatia 4)',
 
   it('Deve suportar detecção de stack PHP e Python e gerar gates corretos', () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-test-php-'));
-    fs.writeFileSync(path.join(tmpDir, 'composer.json'), JSON.stringify({ name: 'php-app' }));
-    execFileSync(process.execPath, [INIT_SCRIPT_MJS, '--target', tmpDir, '--offline', '--skip-global-duplicates', '--skip-skills'], { stdio: 'ignore' });
-    const cfg = JSON.parse(fs.readFileSync(path.join(tmpDir, 'harness.config.json'), 'utf-8'));
-    assert.equal(cfg.language, 'php', 'Linguagem PHP detectada');
-    assert.ok(cfg.gates.some(g => g.name === 'Composer Validate'), 'Gate PHP configurado');
-    fs.rmSync(tmpDir, { recursive: true, force: true });
+    try {
+      fs.writeFileSync(path.join(tmpDir, 'composer.json'), JSON.stringify({ name: 'php-app' }));
+      execFileSync(process.execPath, [INIT_SCRIPT_MJS, '--target', tmpDir, '--offline', '--skip-global-duplicates', '--skip-skills'], { stdio: 'ignore' });
+      const cfg = JSON.parse(fs.readFileSync(path.join(tmpDir, 'harness.config.json'), 'utf-8'));
+      assert.equal(cfg.language, 'php', 'Linguagem PHP detectada');
+      assert.ok(cfg.gates.some(g => g.name === 'Composer Validate'), 'Gate PHP configurado');
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 
-  it('Deve instalar motor Node.js + apenas os 2 analisadores AST Python em projeto Python e preservar .github sem --force (BDD-01, BDD-02, F-30)', () => {
-    const sharedScripts = fs.readdirSync(path.join(sharedDir, 'scripts'));
-    assert.equal(sharedScripts.some((f) => f.endsWith('.py')), false, 'BDD-01: projeto JS/TS não deve receber nenhum .py em scripts/');
+  it('Deve instalar motor Node.js + apenas os 2 analisadores AST Python em .agents/scripts/ e preservar .github sem --force (BDD-01, BDD-02, F-30)', () => {
+    const sharedScripts = fs.readdirSync(path.join(sharedDir, '.agents', 'scripts'));
+    assert.equal(sharedScripts.some((f) => f.endsWith('.py')), false, 'BDD-01: projeto JS/TS não deve receber nenhum .py em .agents/scripts/');
 
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-test-py-'));
     try {
@@ -63,21 +76,21 @@ describe('Aegis Harness v2.0 — Multi-Agent & Multi-OS Bootstrapper (Fatia 4)',
       const cfg = JSON.parse(fs.readFileSync(path.join(tmpDir, 'harness.config.json'), 'utf8'));
       assert.equal(cfg.language, 'python', 'Linguagem Python detectada');
       assert.equal(cfg.gates.some((g) => /audit-verify/i.test(g.command)), false, 'BDD-01/GF-01: nenhum gate pode invocar audit-verify.mjs');
-      assert.ok(cfg.gates.some((g) => g.command === 'node scripts/check-lockfile-sync.mjs'), 'BDD-01: gate lockfile Node');
-      assert.ok(cfg.gates.some((g) => g.command.includes('scan-clean-code.mjs')), 'BDD-01: gate Clean Code Node');
-      assert.ok(cfg.gates.some((g) => g.command === 'python scripts/check-architecture-boundaries.py'), 'BDD-01: gate AST boundaries Python');
-      assert.ok(cfg.gates.some((g) => g.command === 'python scripts/check-dead-code.py'), 'BDD-01: gate AST dead-code Python');
-      const pyScripts = fs.readdirSync(path.join(tmpDir, 'scripts')).filter((f) => f.endsWith('.py')).sort();
+      assert.ok(cfg.gates.some((g) => g.command === 'node .agents/scripts/check-lockfile-sync.mjs'), 'BDD-01: gate lockfile Node em .agents/scripts/');
+      assert.ok(cfg.gates.some((g) => g.command.includes('.agents/scripts/scan-clean-code.mjs')), 'BDD-01: gate Clean Code Node em .agents/scripts/');
+      assert.ok(cfg.gates.some((g) => g.command === 'python .agents/scripts/check-architecture-boundaries.py'), 'BDD-01: gate AST boundaries Python em .agents/scripts/');
+      assert.ok(cfg.gates.some((g) => g.command === 'python .agents/scripts/check-dead-code.py'), 'BDD-01: gate AST dead-code Python em .agents/scripts/');
+      const pyScripts = fs.readdirSync(path.join(tmpDir, '.agents', 'scripts')).filter((f) => f.endsWith('.py')).sort();
       assert.deepEqual(pyScripts, ['check-architecture-boundaries.py', 'check-dead-code.py'], 'BDD-02: projeto Python recebe apenas os 2 analisadores AST');
-      assert.ok(fs.existsSync(path.join(tmpDir, 'scripts', 'aegis-hook-guard.mjs')), 'Motor Node.js instalado em projeto Python');
-      assert.equal(fs.existsSync(path.join(tmpDir, 'scripts', 'aegis-hook-guard.py')), false, 'Espelho Python do motor não existe mais');
+      assert.ok(fs.existsSync(path.join(tmpDir, '.agents', 'scripts', 'aegis-hook-guard.mjs')), 'Motor Node.js instalado em projeto Python');
+      assert.equal(fs.existsSync(path.join(tmpDir, '.agents', 'scripts', 'aegis-hook-guard.py')), false, 'Espelho Python do motor não existe mais');
       assert.match(fs.readFileSync(customWorkflow, 'utf8'), /custom-preserved-workflow/, 'F-30: não pode sobrescrever .github sem --force');
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
   
-  it('Deve consolidar Mantis e Hubs (15 Hubs + engineering-craft + database-hub + skill-studio + limpeza RETIRED_SKILLS)', () => {
+  it('Deve consolidar Mantis e Hubs (ux-engineering com includeFiles + architecture-diagrams + engineering-craft + database-hub + skill-studio + limpeza RETIRED_SKILLS)', () => {
     const skillsDir = path.join(sharedDir, '.agents', 'skills');
     assert.ok(fs.existsSync(path.join(skillsDir, 'mantis-meta-agent')), 'Mantis Hub existe');
     assert.ok(fs.existsSync(path.join(skillsDir, 'mantis-meta-agent', 'references', 'mantis-plan.md')), 'Sub-skill movida para references');
@@ -91,7 +104,14 @@ describe('Aegis Harness v2.0 — Multi-Agent & Multi-OS Bootstrapper (Fatia 4)',
     assert.ok(fs.existsSync(path.join(skillsDir, 'database-hub', 'references', 'mysql.md')), 'MySQL (PlanetScale) consolidado em database-hub');
     assert.ok(fs.existsSync(path.join(skillsDir, 'database-hub', 'references', 'prisma-cli.md')), 'Prisma consolidado em database-hub');
     assert.ok(fs.existsSync(path.join(skillsDir, 'database-hub', 'references', 'firebase-firestore.md')), 'Firebase consolidado em database-hub');
-    assert.ok(fs.existsSync(path.join(skillsDir, 'engineering-craft', 'SKILL.md')), '15º Hub soberano engineering-craft instalado');
+    assert.ok(fs.existsSync(path.join(skillsDir, 'architecture-diagrams', 'SKILL.md')), 'Hub soberano architecture-diagrams instalado');
+    assert.ok(fs.existsSync(path.join(skillsDir, 'ux-engineering', 'SKILL.md')), 'Hub soberano ux-engineering instalado');
+    const uxRefs = path.join(skillsDir, 'ux-engineering', 'references');
+    assert.ok(fs.existsSync(path.join(uxRefs, 'web-interface-guidelines', 'command.md')), 'GF-05: web-interface-guidelines/command.md consolidado em ux-engineering');
+    for (const refName of ['clarify.md', 'critique.md', 'critique-rubric.md', 'harden.md', 'onboard.md']) {
+      assert.ok(fs.existsSync(path.join(uxRefs, 'impeccable-ux', refName)), `GF-05: impeccable-ux/${refName} consolidado em ux-engineering`);
+    }
+    assert.ok(fs.existsSync(path.join(skillsDir, 'engineering-craft', 'SKILL.md')), 'Hub soberano engineering-craft instalado');
     const craftRefs = path.join(skillsDir, 'engineering-craft', 'references');
     assert.ok(fs.existsSync(path.join(craftRefs, 'prototype', 'SKILL.md')), 'prototype/SKILL.md preservado em subpasta');
     assert.ok(fs.existsSync(path.join(craftRefs, 'prototype', 'LOGIC.md')), 'prototype/LOGIC.md irmão preservado');
@@ -102,6 +122,9 @@ describe('Aegis Harness v2.0 — Multi-Agent & Multi-OS Bootstrapper (Fatia 4)',
     assert.ok(fs.existsSync(path.join(craftRefs, 'writing-for-agents', 'SKILL-MECHANICS.md')), 'writing-for-agents/SKILL-MECHANICS.md irmão preservado');
     assert.ok(fs.existsSync(path.join(craftRefs, 'retro.md')), 'retro consolidado como arquivo único retro.md');
     consolidateSkillHubs(skillsDir);
+    const uxSkillMd = fs.readFileSync(path.join(skillsDir, 'ux-engineering', 'SKILL.md'), 'utf8');
+    assert.match(uxSkillMd, /references\/web-interface-guidelines\/command\.md/, 'GF-05: índice ux-engineering aponta command.md após idempotência');
+    assert.match(uxSkillMd, /references\/impeccable-ux\/critique\.md/, 'GF-05: índice ux-engineering aponta critique.md após idempotência');
     const craftSkillMd = fs.readFileSync(path.join(skillsDir, 'engineering-craft', 'SKILL.md'), 'utf8');
     assert.match(craftSkillMd, /references\/prototype\/SKILL\.md/, 'GF-02: índice aponta caminho relativo real em subpasta após idempotência');
     assert.match(craftSkillMd, /references\/retro\.md/, 'GF-02: índice aponta retro.md após idempotência');
@@ -118,11 +141,12 @@ describe('Aegis Harness v2.0 — Multi-Agent & Multi-OS Bootstrapper (Fatia 4)',
     assert.match(generatedAgentsMd, /`SHIP`, Dados & Skills:.*`engineering-craft`\s*\(`retro` pré-commit: sugira em 1 linha se houve fricção, sem editar skills/, 'BDD-01: SHIP roteia retro pré-commit como sugestão em 1 linha sem editar skills');
     assert.ok(fs.existsSync(path.join(skillsDir, 'safe-anything', 'SKILL.md')), 'Hub safe-anything instalado (fallback offline)');
     assert.ok(fs.existsSync(path.join(skillsDir, 'deep-research', 'SKILL.md')), 'Hub deep-research instalado (fallback offline)');
-    assert.equal(fs.existsSync(path.join(skillsDir, 'mcp-ecosystem-guide')), false, 'Skill aposentada removida');
-    assert.equal(fs.existsSync(path.join(skillsDir, 'skill-inspector')), false, 'Hub antigo skill-inspector aposentado e substituido por skill-studio');
+    for (const retired of ['mcp-ecosystem-guide', 'skill-inspector', 'archify', 'archify-pr', 'chrome-extensions']) {
+      assert.equal(fs.existsSync(path.join(skillsDir, retired)), false, `GF-04: skill aposentada ${retired} removida`);
+    }
   });
 
-  it('Deve atualizar scripts com --upgrade preservando docs/PRD.md, THREAT_MODEL.md e migrando hooks/gates legados Python para Node (BDD-04)', () => {
+  it('Deve atualizar scripts para .agents/scripts/ com --upgrade, remover legados em scripts/ preservando deploy-app.mjs, migrar gates e limpar RETIRED_SKILLS (BDD-08b, GF-04)', () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-upgrade-test-'));
     try {
       fs.writeFileSync(path.join(tmpDir, 'package.json'), JSON.stringify({ name: 'upgrade-app' }), 'utf8');
@@ -132,34 +156,95 @@ describe('Aegis Harness v2.0 — Multi-Agent & Multi-OS Bootstrapper (Fatia 4)',
       const cfgPath = path.join(tmpDir, 'harness.config.json');
       const hooksPath = path.join(tmpDir, '.agents', 'hooks.json');
       const preCommitPath = path.join(tmpDir, '.git', 'hooks', 'pre-commit');
-      const scriptPath = path.join(tmpDir, 'scripts', 'audit-verify.mjs');
-      const legacyInspectorDir = path.join(tmpDir, '.agents', 'skills', 'skill-inspector');
-      fs.mkdirSync(legacyInspectorDir, { recursive: true });
-      fs.writeFileSync(path.join(legacyInspectorDir, 'SKILL.md'), '# legacy\n', 'utf8');
+      const legacyRootScriptsDir = path.join(tmpDir, 'scripts');
+      const customUserScript = path.join(legacyRootScriptsDir, 'deploy-app.mjs');
+      fs.mkdirSync(legacyRootScriptsDir, { recursive: true });
+      fs.writeFileSync(path.join(legacyRootScriptsDir, 'audit-verify.mjs'), '// legacy managed\n', 'utf8');
+      fs.writeFileSync(path.join(legacyRootScriptsDir, 'aegis-hook-guard.py'), '# legacy py\n', 'utf8');
+      fs.writeFileSync(customUserScript, 'export const deploy = () => "ok";\n', 'utf8');
+      for (const retired of ['skill-inspector', 'archify', 'archify-pr', 'chrome-extensions']) {
+        const retiredDir = path.join(tmpDir, '.agents', 'skills', retired);
+        fs.mkdirSync(retiredDir, { recursive: true });
+        fs.writeFileSync(path.join(retiredDir, 'SKILL.md'), `# ${retired}\n`, 'utf8');
+      }
       fs.mkdirSync(path.dirname(preCommitPath), { recursive: true });
       fs.writeFileSync(preCommitPath, '#!/usr/bin/env sh\nexec python scripts/aegis-hook-guard.py --pre-commit\n', 'utf8');
       fs.writeFileSync(prdPath, '# CUSTOM PRD\n', 'utf8');
       fs.writeFileSync(tmPath, '<!-- custom-tm -->\n', 'utf8');
-      fs.writeFileSync(cfgPath, JSON.stringify({ custom: true, gates: [{ name: 'Lockfile', command: 'python scripts/check-lockfile-sync.py' }] }), 'utf8');
+      fs.writeFileSync(cfgPath, JSON.stringify({
+        custom: true,
+        gates: [
+          { name: 'Lockfile', command: 'python scripts/check-lockfile-sync.py' },
+          { name: 'Clean Code', command: 'node scripts/scan-clean-code.mjs --changed --enforce-zero-rules' },
+          { name: 'Py AST', command: 'python scripts/check-architecture-boundaries.py' },
+          { name: 'Custom Deploy Gate', command: 'node scripts/deploy-app.mjs' },
+        ],
+      }), 'utf8');
       fs.writeFileSync(hooksPath, JSON.stringify({ hooks: { PreToolUse: [{ command: 'python scripts/aegis-hook-guard.py' }] } }), 'utf8');
-      fs.writeFileSync(scriptPath, '// outdated script\n', 'utf8');
+      const managedScriptPath = path.join(tmpDir, '.agents', 'scripts', 'audit-verify.mjs');
+      fs.writeFileSync(managedScriptPath, '// outdated script\n', 'utf8');
 
       const out = execFileSync(process.execPath, [INIT_SCRIPT_MJS, '--target', tmpDir, '--upgrade', '--runtime', 'python', '--offline'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
       assert.equal(fs.readFileSync(prdPath, 'utf8'), '# CUSTOM PRD\n');
       assert.equal(fs.readFileSync(tmPath, 'utf8'), '<!-- custom-tm -->\n');
-      assert.equal(fs.existsSync(legacyInspectorDir), false, 'Deve remover skill-inspector legado no --upgrade via RETIRED_SKILLS');
+      for (const retired of ['skill-inspector', 'archify', 'archify-pr', 'chrome-extensions']) {
+        assert.equal(fs.existsSync(path.join(tmpDir, '.agents', 'skills', retired)), false, `GF-04: deve remover ${retired} no --upgrade`);
+      }
       assert.ok(fs.existsSync(path.join(tmpDir, '.agents', 'skills', 'skill-studio', 'references', 'skill-creator.md')), 'Deve instalar skill-studio com skill-creator no --upgrade');
+      assert.equal(fs.existsSync(path.join(legacyRootScriptsDir, 'audit-verify.mjs')), false, 'BDD-08b: deve remover cópia legada Aegis de scripts/');
+      assert.equal(fs.existsSync(path.join(legacyRootScriptsDir, 'aegis-hook-guard.py')), false, 'BDD-08b: deve remover legado .py Aegis de scripts/');
+      assert.equal(fs.readFileSync(customUserScript, 'utf8'), 'export const deploy = () => "ok";\n', 'BDD-08b: NUNCA pode deletar scripts/deploy-app.mjs do usuário');
+
       const upgradedCfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
       assert.equal(upgradedCfg.custom, true, 'Deve preservar chaves customizadas do harness.config.json');
-      assert.ok(upgradedCfg.gates.some((g) => g.command === 'node scripts/check-lockfile-sync.mjs'), 'Deve migrar gate legado .py para .mjs no --upgrade');
+      assert.ok(upgradedCfg.gates.some((g) => g.command === 'node .agents/scripts/check-lockfile-sync.mjs'), 'BDD-08b: migra gate legado .py para .agents/scripts/.mjs');
+      assert.ok(upgradedCfg.gates.some((g) => g.command === 'node .agents/scripts/scan-clean-code.mjs --changed --enforce-zero-rules'), 'BDD-08b: migra gate legado node scripts/ para .agents/scripts/');
+      assert.ok(upgradedCfg.gates.some((g) => g.command === 'python .agents/scripts/check-architecture-boundaries.py'), 'BDD-08b: migra gate legado python scripts/check-*.py para .agents/scripts/');
+      assert.ok(upgradedCfg.gates.some((g) => g.command === 'node scripts/deploy-app.mjs'), 'BDD-08b: preserva gate customizado do usuário intacto');
       assert.match(fs.readFileSync(hooksPath, 'utf8'), /aegis-hook-guard\.mjs/, 'GF-03: deve migrar .agents/hooks.json para .mjs no --upgrade');
       const migratedPreCommit = fs.readFileSync(preCommitPath, 'utf8');
-      assert.match(migratedPreCommit, /aegis-hook-guard\.mjs --pre-commit/, 'BDD-04: deve migrar .git/hooks/pre-commit para Node.js');
+      assert.match(migratedPreCommit, /\.agents\/scripts\/aegis-hook-guard\.mjs --pre-commit/, 'BDD-04: deve migrar .git/hooks/pre-commit para .agents/scripts/ Node.js');
       assert.doesNotMatch(migratedPreCommit, /aegis-hook-guard\.py/, 'BDD-04: .git/hooks/pre-commit não deve conter referência Python');
-      assert.match(fs.readFileSync(scriptPath, 'utf8'), /verifyThreatSurfaceAndVaccines/);
+      assert.match(fs.readFileSync(managedScriptPath, 'utf8'), /verifyThreatSurfaceAndVaccines/);
       assert.match(out, /--runtime python.*depreciado/i, 'BDD-04: --runtime python deve emitir aviso de depreciação');
+
+      // Quando scripts/ fica vazio após limpeza de legados Aegis, o diretório vazio é removido
+      fs.rmSync(customUserScript, { force: true });
+      fs.writeFileSync(path.join(legacyRootScriptsDir, 'review.mjs'), '// legacy\n', 'utf8');
+      execFileSync(process.execPath, [INIT_SCRIPT_MJS, '--target', tmpDir, '--upgrade', '--offline', '--skip-skills'], { stdio: 'ignore' });
+      assert.equal(fs.existsSync(legacyRootScriptsDir), false, 'Diretório scripts/ vazio deve ser removido no --upgrade');
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('Deve respeitar diretório legado .agent/scripts/ e ativar FinOps apenas com --with-finops (BDD-08)', () => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-agentdir-finops-'));
+    try {
+      const legacyAgentRepo = path.join(tmpRoot, 'legacy-agent');
+      fs.mkdirSync(path.join(legacyAgentRepo, '.agent'), { recursive: true });
+      fs.writeFileSync(path.join(legacyAgentRepo, 'package.json'), JSON.stringify({ name: 'legacy-app' }), 'utf8');
+      execFileSync(process.execPath, [INIT_SCRIPT_MJS, '--target', legacyAgentRepo, '--offline', '--skip-skills'], { stdio: 'ignore' });
+      assert.ok(fs.existsSync(path.join(legacyAgentRepo, '.agent', 'scripts', 'audit-verify.mjs')), 'Instala scripts em .agent/scripts/ quando .agent/ existe');
+      const legacyCfg = JSON.parse(fs.readFileSync(path.join(legacyAgentRepo, 'harness.config.json'), 'utf8'));
+      assert.ok(legacyCfg.gates.some((g) => g.command === 'node .agent/scripts/check-lockfile-sync.mjs'), 'Gates apontam para .agent/scripts/');
+
+      const finopsRepo = path.join(tmpRoot, 'with-finops');
+      fs.mkdirSync(finopsRepo, { recursive: true });
+      execFileSync('git', ['init'], { cwd: finopsRepo, stdio: 'ignore' });
+      fs.writeFileSync(path.join(finopsRepo, 'package.json'), JSON.stringify({ name: 'finops-app' }), 'utf8');
+      execFileSync(process.execPath, [INIT_SCRIPT_MJS, '--target', finopsRepo, '--offline', '--skip-skills', '--with-finops'], { stdio: 'ignore' });
+      assert.ok(fs.existsSync(path.join(finopsRepo, '.agents', 'scripts', 'aegis-commit.mjs')), '--with-finops instala aegis-commit.mjs');
+      assert.ok(fs.existsSync(path.join(finopsRepo, '.agents', 'scripts', 'compare-roi.mjs')), '--with-finops instala compare-roi.mjs');
+      assert.ok(fs.existsSync(path.join(finopsRepo, 'configs', 'finops-pricing.json')), '--with-finops instala configs/finops-pricing.json');
+      assert.ok(fs.existsSync(path.join(finopsRepo, 'docs', 'FINOPS_HISTORY.md')), '--with-finops instala docs/FINOPS_HISTORY.md');
+      const postCommitPath = path.join(finopsRepo, '.git', 'hooks', 'post-commit');
+      assert.ok(fs.existsSync(postCommitPath), '--with-finops instala post-commit hook');
+      const postCommitBody = fs.readFileSync(postCommitPath, 'utf8');
+      assert.match(postCommitBody, /compare-roi\.mjs --post-commit --no-auto-sync/);
+      assert.doesNotMatch(postCommitBody, /--amend/);
+    } finally {
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
     }
   });
 
@@ -181,8 +266,8 @@ describe('Aegis Harness v2.0 — Multi-Agent & Multi-OS Bootstrapper (Fatia 4)',
       assert.ok(nodeStack.gates.some((g) => g.command === 'npm --prefix frontend test'));
 
       copyTemplateScripts(tmpDir, { force: true, hasPython: nodeStack.hasPython });
-      const pyScripts = fs.readdirSync(path.join(tmpDir, 'scripts')).filter((f) => f.endsWith('.py')).sort();
-      assert.deepEqual(pyScripts, ['check-architecture-boundaries.py', 'check-dead-code.py'], 'BDD-03: monorepo com Python recebe os 2 analisadores AST');
+      const pyScripts = fs.readdirSync(path.join(tmpDir, '.agents', 'scripts')).filter((f) => f.endsWith('.py')).sort();
+      assert.deepEqual(pyScripts, ['check-architecture-boundaries.py', 'check-dead-code.py'], 'BDD-03: monorepo com Python recebe os 2 analisadores AST em .agents/scripts/');
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
@@ -278,9 +363,10 @@ describe('Aegis Harness v2.0 — Multi-Agent & Multi-OS Bootstrapper (Fatia 4)',
       // BDD-02 + GF-01 + GF-08: --commit em repo recém-inicializado (0 commits) cria commit limpo incluindo .mcp.json e deixa árvore limpa
       const outCommit = runInit(repoClean, ['--agent', 'all', '--commit']);
       assert.match(outCommit, /Commit isolado criado/i, 'BDD-02: deve confirmar commit isolado');
-      assert.equal(gitExec(repoClean, ['log', '-1', '--pretty=%s']).trim(), 'chore(aegis): install Aegis Harness v2.1');
+      assert.equal(gitExec(repoClean, ['log', '-1', '--pretty=%s']).trim(), 'chore(aegis): install Aegis Harness v2.2');
       assert.equal(gitExec(repoClean, ['status', '--porcelain=v1']).trim(), '', 'GF-01/GF-08: árvore Git deve ficar 100% limpa após --commit');
       assert.ok(fs.existsSync(path.join(repoClean, '.git', 'hooks', 'pre-commit')), 'Hook pre-commit deve ser instalado após commit inicial');
+      assert.equal(fs.existsSync(path.join(repoClean, '.git', 'hooks', 'post-commit')), false, 'Sem --with-finops não instala post-commit hook');
 
       // BDD-01: Padrão sem --commit imprime lembrete e não cria novo commit automático
       const countBeforeDefault = gitExec(repoClean, ['rev-list', '--count', 'HEAD']).trim();
@@ -310,7 +396,7 @@ describe('Aegis Harness v2.0 — Multi-Agent & Multi-OS Bootstrapper (Fatia 4)',
 
       // BDD-04 (GF-02 + GF-03): preserva hook customizado no --upgrade e faz rollback limpo do staging quando hook bloqueia --commit
       const customHookPath = path.join(repoClean, '.git', 'hooks', 'pre-commit');
-      const customHookBody = '#!/usr/bin/env sh\necho "custom hook blocked" >&2\nexit 1\n';
+      const customHookBody = '#!/bin/sh\necho "custom hook blocked" >&2\nexit 1\n';
       fs.writeFileSync(customHookPath, customHookBody, { encoding: 'utf8', mode: 0o755 });
       installGitPreCommitHook(repoClean, { force: false, upgrade: true });
       assert.equal(fs.readFileSync(customHookPath, 'utf8'), customHookBody, 'GF-02: hook customizado deve ser preservado no --upgrade');
@@ -326,10 +412,10 @@ describe('Aegis Harness v2.0 — Multi-Agent & Multi-OS Bootstrapper (Fatia 4)',
     }
   });
 
-  it('BDD-03 (Issue #1): deteccao realista de gates JS/TS omite knip e depcruise quando ausentes e ativa com dependencia ou --strict-tools', () => {
+  it('BDD-08 (Issue #1): deteccao realista de gates e configs condicionais JS/TS omite ast-grep/knip/depcruise/repomix quando ausentes e ativa com dependencia ou --strict-tools', () => {
     const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-smart-js-gates-'));
     try {
-      // 1) Repo TS sem knip nem dependency-cruiser no package.json
+      // 1) Repo TS sem ast-grep, knip, dependency-cruiser nem repomix no package.json
       const minimalTs = path.join(tmpRoot, 'minimal-ts');
       fs.mkdirSync(minimalTs, { recursive: true });
       fs.writeFileSync(path.join(minimalTs, 'package.json'), JSON.stringify({
@@ -342,26 +428,64 @@ describe('Aegis Harness v2.0 — Multi-Agent & Multi-OS Bootstrapper (Fatia 4)',
       const defaultStack = detectProjectStack(minimalTs);
       const defaultCmds = defaultStack.gates.map((g) => g.command);
       assert.ok(defaultCmds.some((c) => c.includes('tsc --noEmit')), 'Deve incluir tsc quando tsconfig existe');
+      assert.equal(defaultCmds.some((c) => c.includes('ast-grep')), false, 'Nao deve incluir ast-grep quando ausente no package.json');
       assert.equal(defaultCmds.some((c) => c.includes('knip')), false, 'Nao deve incluir npx knip quando ausente no package.json');
       assert.equal(defaultCmds.some((c) => c.includes('depcruise')), false, 'Nao deve incluir npx depcruise quando ausente no package.json');
 
-      // 2) Mesmo repo com { strictTools: true } inclui knip e depcruise
+      execFileSync(process.execPath, [INIT_SCRIPT_MJS, '--target', minimalTs, '--offline', '--skip-skills'], { stdio: 'ignore' });
+      for (const cfgFile of ['knip.jsonc', '.dependency-cruiser.cjs', 'sgconfig.yml', 'rules', 'repomix.config.json']) {
+        assert.equal(fs.existsSync(path.join(minimalTs, cfgFile)), false, `BDD-08: não deve copiar ${cfgFile} sem dependência ou --strict-tools`);
+      }
+
+      // 2) Mesmo repo com --strict-tools inclui todos os gates e configs
       const strictStack = detectProjectStack(minimalTs, { strictTools: true });
       const strictCmds = strictStack.gates.map((g) => g.command);
+      assert.ok(strictCmds.some((c) => c.includes('ast-grep')), '--strict-tools deve incluir ast-grep');
       assert.ok(strictCmds.some((c) => c.includes('knip')), '--strict-tools deve incluir npx knip');
       assert.ok(strictCmds.some((c) => c.includes('depcruise')), '--strict-tools deve incluir npx depcruise');
 
-      // 3) Repo com knip e dependency-cruiser declarados em devDependencies inclui ambos automaticamente
+      execFileSync(process.execPath, [INIT_SCRIPT_MJS, '--target', minimalTs, '--offline', '--skip-skills', '--strict-tools'], { stdio: 'ignore' });
+      for (const cfgFile of ['knip.jsonc', '.dependency-cruiser.cjs', 'sgconfig.yml', 'rules', 'repomix.config.json']) {
+        assert.ok(fs.existsSync(path.join(minimalTs, cfgFile)), `BDD-08: --strict-tools deve copiar ${cfgFile}`);
+      }
+
+      // 3) Repo com dependencias declaradas inclui automaticamente gates e configs
       const fullTs = path.join(tmpRoot, 'full-ts');
       fs.mkdirSync(fullTs, { recursive: true });
       fs.writeFileSync(path.join(fullTs, 'package.json'), JSON.stringify({
         name: 'full-ts',
         scripts: { test: 'vitest run' },
-        devDependencies: { typescript: '^5.0.0', knip: '^5.0.0', 'dependency-cruiser': '^16.0.0' },
+        devDependencies: { typescript: '^5.0.0', '@ast-grep/cli': '^0.30.0', knip: '^5.0.0', 'dependency-cruiser': '^16.0.0', repomix: '^0.2.0' },
       }), 'utf8');
       const fullCmds = detectProjectStack(fullTs).gates.map((g) => g.command);
+      assert.ok(fullCmds.some((c) => c.includes('ast-grep')), 'Deve incluir ast-grep quando presente em devDependencies');
       assert.ok(fullCmds.some((c) => c.includes('knip')), 'Deve incluir npx knip quando presente em devDependencies');
       assert.ok(fullCmds.some((c) => c.includes('depcruise')), 'Deve incluir npx depcruise quando presente em devDependencies');
+
+      execFileSync(process.execPath, [INIT_SCRIPT_MJS, '--target', fullTs, '--offline', '--skip-skills'], { stdio: 'ignore' });
+      for (const cfgFile of ['knip.jsonc', '.dependency-cruiser.cjs', 'sgconfig.yml', 'rules', 'repomix.config.json']) {
+        assert.ok(fs.existsSync(path.join(fullTs, cfgFile)), `BDD-08: deve copiar ${cfgFile} quando presente em devDependencies`);
+      }
+    } finally {
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('Regressão Goldfish: review.mjs executa sem erro em instalação padrão sem --with-finops (aegis-finops-telemetry ausente)', () => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-review-no-finops-'));
+    try {
+      execFileSync('git', ['init'], { cwd: tmpRoot, stdio: 'ignore' });
+      execFileSync('git', ['config', 'user.name', 'Aegis Test'], { cwd: tmpRoot, stdio: 'ignore' });
+      execFileSync('git', ['config', 'user.email', 'aegis@test.local'], { cwd: tmpRoot, stdio: 'ignore' });
+      fs.writeFileSync(path.join(tmpRoot, 'index.js'), 'export const ok = true;\n', 'utf8');
+      execFileSync('git', ['add', 'index.js'], { cwd: tmpRoot, stdio: 'ignore' });
+      execFileSync('git', ['commit', '-m', 'init'], { cwd: tmpRoot, stdio: 'ignore' });
+      execFileSync(process.execPath, [INIT_SCRIPT_MJS, '--target', tmpRoot, '--agent', 'antigravity', '--offline', '--skip-skills'], { stdio: 'ignore' });
+      assert.equal(fs.existsSync(path.join(tmpRoot, '.agents', 'scripts', 'aegis-finops-telemetry.mjs')), false);
+      const reviewScript = path.join(tmpRoot, '.agents', 'scripts', 'review.mjs');
+      const out = execFileSync(process.execPath, [reviewScript, '--context', 'Smoke test sem FinOps'], { cwd: tmpRoot, encoding: 'utf8' });
+      assert.match(out, /Dossiê de revisão gerado/i);
+      assert.ok(fs.existsSync(path.join(tmpRoot, 'scratch', 'review_prompt.md')));
     } finally {
       fs.rmSync(tmpRoot, { recursive: true, force: true });
     }

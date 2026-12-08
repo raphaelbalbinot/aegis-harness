@@ -1,26 +1,41 @@
 #!/usr/bin/env node
 // @ts-check
 /**
- * bin/init-harness.mjs — Aegis Harness Polyglot Node.js Bootstrapper
+ * bin/init-harness.mjs — Aegis Harness v2.2 Polyglot Node.js Bootstrapper
  *
  * Detecta stacks políglotas (TS/JS, Python, PHP, Go, Rust, Java, C#), sincroniza
- * 81 Agent Skills consolidadas em 15 Hubs idempotentes e instala bridges Multi-IDE.
+ * Agent Skills consolidadas em Hubs idempotentes e instala o motor em `<agentDir>/scripts/`.
  */
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { setupRecommendedMcps } from './mcp-setup.mjs';
-import { detectCustomRuleOverlaps, diffMarkdownSections, resolveUpgradeDiffInteractive, writeUpgradeDiffReport } from './lib/upgrade-diff.mjs';
+import {
+  collectInstalledGlobalSkillNames,
+  consolidateMantisHubSkill,
+  consolidateSkillHubs,
+  copyDirRecursive,
+  syncBootstrapSkills,
+} from './lib/skill-sync.mjs';
+import {
+  detectCustomRuleOverlaps,
+  diffMarkdownSections,
+  resolveUpgradeDiffInteractive,
+  writeUpgradeDiffReport,
+} from './lib/upgrade-diff.mjs';
 import { verifyThreatSurfaceAndVaccines } from '../templates/scripts/audit-verify.mjs';
+
+export { consolidateMantisHubSkill, consolidateSkillHubs };
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const HARNESS_ROOT = path.resolve(__dirname, '..');
-const GIT_CLONE_TIMEOUT_MS = 60000;
+const HARNESS_DISPLAY_VERSION = '2.2';
+const HARNESS_CONFIG_VERSION = '2.2.0';
 const MAX_TEST_DOMAINS = 8;
-const PINNED_SHA_RE = /^[0-9a-f]{40}$/i;
+const MIN_PORCELAIN_ENTRY_LEN = 4;
+const GIT_ROLLBACK_CHUNK_SIZE = 50;
 
 const VALID_AGENT_HOSTS = new Set(['antigravity', 'claude', 'codex', 'opencode', 'kiro', 'cursor', 'all']);
 const HOST_MARKERS = [
@@ -41,60 +56,27 @@ const JS_FRAMEWORK_LABELS = [
   ['playwright', 'Playwright'],
   ['firebase', 'Firebase'],
 ];
-const HUB_MAP = {
-  'using-agent-skills': [
-    'accessibility-engineering', 'api-and-interface-design', 'browser-testing-with-devtools',
-    'ci-cd-and-automation', 'code-review-and-quality', 'code-simplification',
-    'constraint-driven-development', 'context-engineering', 'debugging-and-error-recovery',
-    'deprecation-and-migration', 'documentation-and-adrs', 'doubt-driven-development',
-    'frontend-ui-engineering', 'git-workflow-and-versioning', 'idea-refine',
-    'incremental-implementation', 'interview-me', 'observability-and-instrumentation',
-    'performance-optimization', 'planning-and-task-breakdown', 'security-and-hardening',
-    'shipping-and-launch', 'source-driven-development', 'spec-driven-development',
-    'test-driven-development',
-  ],
-  'web-quality-audit': ['accessibility', 'best-practices', 'core-web-vitals', 'performance', 'seo'],
-  'mantis-meta-agent': [
-    'mantis-advise', 'mantis-architecture', 'mantis-calibrate', 'mantis-chain', 'mantis-critic',
-    'mantis-dedupe', 'mantis-history', 'mantis-patch', 'mantis-pipeline-adapter', 'mantis-plan',
-    'mantis-reflect', 'mantis-report', 'mantis-reproduce', 'mantis-researcher', 'mantis-review',
-    'mantis-structural-index', 'mantis-summarize', 'mantis-threat-model',
-  ],
-  archify: ['archify-pr'],
-  'modern-web-guidance': [],
-  'chrome-extensions': [],
-  hallmark: [],
-  'clean-code-audit': [],
-  'dag-slice-orchestrator': [],
-  'deep-research': [],
-  'egm-goldfish-review': [],
-  'safe-anything': [],
-  'skill-studio': ['skill-creator'],
-  'database-hub': [
-    'design-postgres-tables', 'postgres', 'postgres-database-migration', 'schema-exploration',
-    'mariadb-features', 'mariadb-query-optimization',
-    'mysql',
-    'prisma-cli', 'prisma-client-api',
-    'firebase-basics', 'firebase-firestore',
-  ],
-  'engineering-craft': [
-    'ast-grep-structural-search', 'codebase-design', 'improve-codebase-architecture',
-    'property-and-mutation-testing', 'prototype', 'retro', 'writing-for-agents',
-  ],
-};
-const PRESERVE_SIBLING_MD_HUBS = new Set(['engineering-craft']);
-const RETIRED_SKILLS = ['mcp-ecosystem-guide', 'skill-inspector'];
-const MANTIS_ISOLATED_TOP = new Set(['mantis-meta-agent', 'mantis-advise']);
-const LEGACY_PY_GATE_MIGRATIONS = [
-  [/\bpython3?\s+scripts\/check-test-naming-governance\.py\b/g, 'node scripts/check-test-naming-governance.mjs'],
-  [/\bpython3?\s+scripts\/check-lockfile-sync\.py\b/g, 'node scripts/check-lockfile-sync.mjs'],
+const FINOPS_SCRIPTS = new Set([
+  'aegis-finops-telemetry.mjs',
+  'compare-roi.mjs',
+  'finops-pricing-engine.mjs',
+  'finops-watermark.mjs',
+  'sync-finops-pricing.mjs',
+  'finops-ide-adapters.mjs',
+  'aegis-commit.mjs',
+]);
+const LEGACY_MANAGED_SCRIPTS = [
+  'audit-repo.mjs',
+  'review.ps1',
+  'aegis-hook-guard.py',
+  'audit-verify.py',
+  'blast-radius.py',
+  'check-lockfile-sync.py',
+  'check-test-naming-governance.py',
+  'goldfish_verifier.py',
+  'plan-collision.py',
+  'review.py',
 ];
-
-function cliPrint(message) {
-  process.stdout.write(`${message}\n`);
-}
-
-const HARNESS_DISPLAY_VERSION = '2.1';
 const CLI_BOOL_FLAGS = {
   '--offline': 'offline',
   '--force': 'force',
@@ -108,7 +90,12 @@ const CLI_BOOL_FLAGS = {
   '--commit': 'commit',
   '--strict-tools': 'strictTools',
   '--skip-skills': 'skipSkills',
+  '--with-finops': 'withFinops',
 };
+
+function cliPrint(message) {
+  process.stdout.write(`${message}\n`);
+}
 
 function parseCliOptions(argv) {
   const boolDefaults = Object.fromEntries(Object.values(CLI_BOOL_FLAGS).map((key) => [key, false]));
@@ -156,38 +143,13 @@ function copyFileIfAllowed(srcFile, destFile, force = false) {
 
 function copyFlatFiles(srcDir, destDir, options = {}) {
   if (!fs.existsSync(srcDir)) return;
-  const { force = false, extFilter = '' } = options;
+  const { force = false, extFilter = '', excludeFiles = null } = options;
   fs.mkdirSync(destDir, { recursive: true });
   for (const file of fs.readdirSync(srcDir)) {
     if (extFilter && !file.endsWith(extFilter)) continue;
+    if (excludeFiles && excludeFiles.has(file)) continue;
     const srcFile = path.join(srcDir, file);
     if (fs.statSync(srcFile).isFile()) copyFileIfAllowed(srcFile, path.join(destDir, file), force);
-  }
-}
-
-function isExcludedRelPath(relPosix, entryName, filterSpec) {
-  const excludeDirs = filterSpec.excludeDirs ?? [];
-  if (excludeDirs.includes(relPosix) || excludeDirs.includes(entryName)) return true;
-  const suffixes = filterSpec.excludeFileSuffixes ?? [];
-  return suffixes.some((ext) => entryName.endsWith(ext));
-}
-
-function copyDirRecursive(src, dest, filterSpec = {}) {
-  if (!fs.existsSync(src)) return;
-  const rootSrc = filterSpec.rootSrc ?? src;
-  const force = filterSpec.force ?? true;
-  fs.mkdirSync(dest, { recursive: true });
-  for (const entry of fs.readdirSync(src, { withFileTypes: true })) {
-    if (entry.isSymbolicLink()) continue;
-    const srcPath = path.join(src, entry.name);
-    const relPosix = path.relative(rootSrc, srcPath).replace(/\\/g, '/');
-    if (isExcludedRelPath(relPosix, entry.name, filterSpec)) continue;
-    const destPath = path.join(dest, entry.name);
-    if (entry.isDirectory()) {
-      copyDirRecursive(srcPath, destPath, { ...filterSpec, rootSrc });
-    } else if (!fs.existsSync(destPath) || force) {
-      fs.copyFileSync(srcPath, destPath);
-    }
   }
 }
 
@@ -197,6 +159,17 @@ function renderTemplate(rawText, stack) {
     .replace(/\{\{LANGUAGE\}\}/g, () => stack.language)
     .replace(/\{\{STACK_SUMMARY\}\}/g, () => stack.stackSummary)
     .replace(/\{\{TEST_DOMAINS\}\}/g, () => stack.testDomains.join(', '));
+}
+
+function readProjectDeps(targetDir) {
+  const pkgPath = path.join(targetDir, 'package.json');
+  if (!fs.existsSync(pkgPath)) return {};
+  try {
+    const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
+    return { ...(pkg.dependencies ?? {}), ...(pkg.devDependencies ?? {}) };
+  } catch {
+    return {};
+  }
 }
 
 function discoverTestDomains(targetDir) {
@@ -215,19 +188,19 @@ function discoverTestDomains(targetDir) {
   return Array.from(discovered).slice(0, MAX_TEST_DOMAINS);
 }
 
-function buildJsStackProfile(targetDir, hasFile, { strictTools = false } = {}) {
+function buildJsStackProfile(targetDir, hasFile, { strictTools = false, scriptsPrefix = '.agents/scripts' } = {}) {
   const language = hasFile('tsconfig.json') ? 'typescript' : 'javascript';
   const pkg = JSON.parse(fs.readFileSync(path.join(targetDir, 'package.json'), 'utf8'));
   const deps = { ...(pkg.dependencies ?? {}), ...(pkg.devDependencies ?? {}) };
   const frameworks = JS_FRAMEWORK_LABELS.filter(([dep]) => Boolean(deps[dep])).map(([, label]) => label);
   const gates = [
-    { name: 'Lockfile Sync Check', command: 'node scripts/check-lockfile-sync.mjs' },
-    { name: 'AST Guardrails (ast-grep)', command: 'npx -p @ast-grep/cli ast-grep scan' },
+    { name: 'Lockfile Sync Check', command: `node ${scriptsPrefix}/check-lockfile-sync.mjs` },
+    ...(deps['@ast-grep/cli'] || strictTools ? [{ name: 'AST Guardrails (ast-grep)', command: 'npx -p @ast-grep/cli ast-grep scan' }] : []),
     ...(deps.knip || strictTools ? [{ name: 'Dead Code & Orphans (knip)', command: 'npx knip' }] : []),
     ...(deps['dependency-cruiser'] || strictTools ? [{ name: 'Module Boundaries (dependency-cruiser)', command: 'npx depcruise --config .dependency-cruiser.cjs .' }] : []),
     ...(hasFile('tsconfig.json') ? [{ name: 'TypeScript Strict Typecheck', command: 'npx tsc --noEmit' }] : []),
-    { name: 'Test Naming Governance', command: 'node scripts/check-test-naming-governance.mjs' },
-    { name: 'Clean Code 22 Rules Scan', command: 'node scripts/scan-clean-code.mjs --changed --enforce-zero-rules' },
+    { name: 'Test Naming Governance', command: `node ${scriptsPrefix}/check-test-naming-governance.mjs` },
+    { name: 'Clean Code 22 Rules Scan', command: `node ${scriptsPrefix}/scan-clean-code.mjs --changed --enforce-zero-rules` },
     ...(pkg.scripts?.test ? [{ name: 'Automated Test Suite', command: 'npm test' }] : []),
   ];
   return { language, stackSummary: frameworks.length > 0 ? frameworks.join(', ') : language.toUpperCase(), gates };
@@ -260,21 +233,23 @@ function matchStaticStackProfile(targetDir, hasFile) {
   return null;
 }
 
-function buildNonJsStackProfile(targetDir, hasFile) {
-  if (hasFile('pyproject.toml') || hasFile('requirements.txt')) {
-    return {
-      language: 'python',
-      stackSummary: 'PYTHON',
-      gates: [
-        { name: 'Lockfile Sync Check', command: 'node scripts/check-lockfile-sync.mjs' },
-        { name: 'Test Naming Governance', command: 'node scripts/check-test-naming-governance.mjs' },
-        { name: 'Clean Code 22 Rules Scan', command: 'node scripts/scan-clean-code.mjs --changed --enforce-zero-rules' },
-        { name: 'Python Architecture Boundaries', command: 'python scripts/check-architecture-boundaries.py' },
-        { name: 'Python Dead Code Check', command: 'python scripts/check-dead-code.py' },
-        { name: 'Pytest Suite', command: 'pytest' },
-      ],
-    };
-  }
+function buildPythonStackProfile(scriptsPrefix) {
+  return {
+    language: 'python',
+    stackSummary: 'PYTHON',
+    gates: [
+      { name: 'Lockfile Sync Check', command: `node ${scriptsPrefix}/check-lockfile-sync.mjs` },
+      { name: 'Test Naming Governance', command: `node ${scriptsPrefix}/check-test-naming-governance.mjs` },
+      { name: 'Clean Code 22 Rules Scan', command: `node ${scriptsPrefix}/scan-clean-code.mjs --changed --enforce-zero-rules` },
+      { name: 'Python Architecture Boundaries', command: `python ${scriptsPrefix}/check-architecture-boundaries.py` },
+      { name: 'Python Dead Code Check', command: `python ${scriptsPrefix}/check-dead-code.py` },
+      { name: 'Pytest Suite', command: 'pytest' },
+    ],
+  };
+}
+
+function buildNonJsStackProfile(targetDir, hasFile, scriptsPrefix = '.agents/scripts') {
+  if (hasFile('pyproject.toml') || hasFile('requirements.txt')) return buildPythonStackProfile(scriptsPrefix);
   if (hasFile('composer.json')) {
     const phpVerify = hasFile('vendor/bin/phpunit') ? 'vendor/bin/phpunit' : 'composer validate --no-check-all';
     return { language: 'php', stackSummary: 'PHP', gates: [{ name: 'Composer Validate', command: 'composer validate --no-check-publish' }, { name: 'PHP Verification', command: phpVerify }] };
@@ -287,7 +262,7 @@ function buildNonJsStackProfile(targetDir, hasFile) {
   if (fs.existsSync(targetDir) && fs.readdirSync(targetDir).some((f) => f.endsWith('.csproj') || f.endsWith('.sln'))) {
     return { language: 'csharp', stackSummary: 'CSHARP', gates: [{ name: 'Dotnet Test', command: 'dotnet test' }] };
   }
-  return { language: 'polyglot', stackSummary: 'POLYGLOT', gates: [{ name: 'Test Naming Governance', command: 'node scripts/check-test-naming-governance.mjs' }] };
+  return { language: 'polyglot', stackSummary: 'POLYGLOT', gates: [{ name: 'Test Naming Governance', command: `node ${scriptsPrefix}/check-test-naming-governance.mjs` }] };
 }
 
 const MONOREPO_SUBDIRS = ['backend', 'frontend', 'api', 'web', 'server', 'client', 'app', 'mobile'];
@@ -306,27 +281,30 @@ function buildSubdirJsProfile(dirPath, relPrefix) {
   return { language, stackSummary: `${summary} (${relPrefix})`, gates };
 }
 
-function detectSingleDirProfile(dirPath, relPrefix, { strictTools = false } = {}) {
+function detectSingleDirProfile(dirPath, relPrefix, { strictTools = false, scriptsPrefix = '.agents/scripts' } = {}) {
   const hasFile = (rel) => fs.existsSync(path.join(dirPath, rel));
-  if (hasFile('package.json')) return relPrefix ? buildSubdirJsProfile(dirPath, relPrefix) : buildJsStackProfile(dirPath, hasFile, { strictTools });
+  if (hasFile('package.json')) return relPrefix ? buildSubdirJsProfile(dirPath, relPrefix) : buildJsStackProfile(dirPath, hasFile, { strictTools, scriptsPrefix });
   if (hasFile('pyproject.toml') || hasFile('requirements.txt')) {
     const label = relPrefix ? `PYTHON (${relPrefix})` : 'PYTHON';
-    const cmd = relPrefix ? `pytest ${relPrefix}` : 'pytest';
     const gates = relPrefix
-      ? [{ name: `Pytest Suite (${relPrefix})`, command: cmd }]
-      : buildNonJsStackProfile(dirPath, hasFile).gates;
+      ? [{ name: `Pytest Suite (${relPrefix})`, command: `pytest ${relPrefix}` }]
+      : buildPythonStackProfile(scriptsPrefix).gates;
     return { language: 'python', stackSummary: label, gates };
   }
-  const nonJs = buildNonJsStackProfile(dirPath, hasFile);
+  const nonJs = buildNonJsStackProfile(dirPath, hasFile, scriptsPrefix);
   if (nonJs.language === 'polyglot') return null;
   return relPrefix ? { ...nonJs, stackSummary: `${nonJs.stackSummary} (${relPrefix})` } : nonJs;
 }
 
-function mergePolyglotProfiles(profiles) {
+function mergePolyglotProfiles(profiles, scriptsPrefix = '.agents/scripts') {
   const seen = new Set();
   const mergedGates = [];
   const hasScopedNodeTests = profiles.some((p) => p.gates.some((g) => g.command.startsWith('npm --prefix ')));
-  for (const gate of [...profiles.flatMap((p) => p.gates), { name: 'Test Naming Governance', command: 'node scripts/check-test-naming-governance.mjs' }, { name: 'Clean Code 22 Rules Scan', command: 'node scripts/scan-clean-code.mjs --enforce-zero-rules' }]) {
+  const universalGates = [
+    { name: 'Test Naming Governance', command: `node ${scriptsPrefix}/check-test-naming-governance.mjs` },
+    { name: 'Clean Code 22 Rules Scan', command: `node ${scriptsPrefix}/scan-clean-code.mjs --enforce-zero-rules` },
+  ];
+  for (const gate of [...profiles.flatMap((p) => p.gates), ...universalGates]) {
     if (hasScopedNodeTests && gate.command === 'npm test') continue;
     if (!seen.has(gate.name)) {
       seen.add(gate.name);
@@ -336,215 +314,83 @@ function mergePolyglotProfiles(profiles) {
   return { language: 'polyglot', stackSummary: profiles.map((p) => p.stackSummary).join(' + '), gates: mergedGates };
 }
 
+function resolveAgentDirName(targetDir) {
+  const legacyDir = path.join(targetDir, '.agent');
+  try {
+    return fs.existsSync(legacyDir) && fs.statSync(legacyDir).isDirectory() ? '.agent' : '.agents';
+  } catch {
+    return '.agents';
+  }
+}
+
+function resolveDetectedProfile(detected, scriptsPrefix) {
+  if (detected.length === 0) {
+    return { language: 'polyglot', stackSummary: 'POLYGLOT', gates: [{ name: 'Test Naming Governance', command: `node ${scriptsPrefix}/check-test-naming-governance.mjs` }] };
+  }
+  if (detected.length === 1) return detected[0];
+  return mergePolyglotProfiles(detected, scriptsPrefix);
+}
+
 /**
  * Detecta a linguagem, frameworks, domínios de teste e portões determinísticos do projeto alvo (single-stack ou monorepo).
  * Exemplo: const stack = detectProjectStack(process.cwd());
  * @param {string} targetDir
+ * @param {{ strictTools?: boolean; agentDirName?: string }} [options]
  */
-export function detectProjectStack(targetDir, { strictTools = false } = {}) {
+export function detectProjectStack(targetDir, { strictTools = false, agentDirName } = {}) {
+  const resolvedAgentDir = agentDirName ?? resolveAgentDirName(targetDir);
+  const scriptsPrefix = `${resolvedAgentDir}/scripts`;
   const detected = [];
-  const rootProfile = detectSingleDirProfile(targetDir, '', { strictTools });
+  const rootProfile = detectSingleDirProfile(targetDir, '', { strictTools, scriptsPrefix });
   if (rootProfile) detected.push(rootProfile);
   for (const sub of MONOREPO_SUBDIRS) {
     const subDir = path.join(targetDir, sub);
     if (!fs.existsSync(subDir) || !fs.statSync(subDir).isDirectory()) continue;
-    const subProfile = detectSingleDirProfile(subDir, sub, { strictTools });
+    const subProfile = detectSingleDirProfile(subDir, sub, { strictTools, scriptsPrefix });
     if (subProfile) detected.push(subProfile);
   }
   const hasPython = detected.some((item) => item.language === 'python');
-  const profile = detected.length === 0
-    ? { language: 'polyglot', stackSummary: 'POLYGLOT', gates: [{ name: 'Test Naming Governance', command: 'node scripts/check-test-naming-governance.mjs' }] }
-    : (detected.length === 1 ? detected[0] : mergePolyglotProfiles(detected));
+  const profile = resolveDetectedProfile(detected, scriptsPrefix);
   return { projectName: path.basename(targetDir), ...profile, hasPython, testDomains: discoverTestDomains(targetDir) };
 }
 
-function verifyPinnedRemoteCommit(cloneRoot, pinnedCommit) {
-  if (!pinnedCommit) return true;
-  if (!PINNED_SHA_RE.test(pinnedCommit)) return false;
-  try {
-    const head = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: cloneRoot, encoding: 'utf8', shell: false }).trim();
-    if (head.toLowerCase() === pinnedCommit.toLowerCase()) return true;
-    execFileSync('git', ['fetch', '--depth', '1', 'origin', pinnedCommit], { cwd: cloneRoot, stdio: 'ignore', timeout: GIT_CLONE_TIMEOUT_MS, shell: false });
-    execFileSync('git', ['checkout', '--detach', pinnedCommit], { cwd: cloneRoot, stdio: 'ignore', shell: false });
-    const verified = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: cloneRoot, encoding: 'utf8', shell: false }).trim();
-    return verified.toLowerCase() === pinnedCommit.toLowerCase();
-  } catch {
-    return false;
+function listFilenamesInDir(dirPath) {
+  if (!fs.existsSync(dirPath)) return [];
+  return fs.readdirSync(dirPath).filter((name) => fs.statSync(path.join(dirPath, name)).isFile());
+}
+
+function getManagedScriptNames() {
+  return new Set([
+    ...listFilenamesInDir(path.join(HARNESS_ROOT, 'templates', 'scripts')),
+    ...listFilenamesInDir(path.join(HARNESS_ROOT, 'templates', 'scripts-python')),
+    'scan-clean-code.mjs',
+    ...LEGACY_MANAGED_SCRIPTS,
+  ]);
+}
+
+function cleanupLegacyRootScripts(targetDir) {
+  const legacyDir = path.join(targetDir, 'scripts');
+  if (!fs.existsSync(legacyDir) || !fs.statSync(legacyDir).isDirectory()) return;
+  const managedNames = getManagedScriptNames();
+  for (const entry of fs.readdirSync(legacyDir)) {
+    if (!managedNames.has(entry)) continue;
+    const absPath = path.join(legacyDir, entry);
+    if (fs.statSync(absPath).isFile()) fs.rmSync(absPath, { force: true });
   }
-}
-
-function cloneVerifiedRemote(upstream, offline) {
-  if (!upstream.repo || offline) return { remoteDir: null, tempCloneDir: null };
-  const tempCloneDir = fs.mkdtempSync(path.join(os.tmpdir(), `aegis-${upstream.id}-`));
-  try {
-    execFileSync(
-      'git',
-      ['-c', 'http.lowSpeedLimit=1000', '-c', 'http.lowSpeedTime=8', 'clone', '--depth', '1', '--branch', upstream.branch ?? 'main', upstream.repo, tempCloneDir],
-      { stdio: 'ignore', timeout: GIT_CLONE_TIMEOUT_MS, shell: false }
-    );
-    if (!verifyPinnedRemoteCommit(tempCloneDir, upstream.pinnedCommit)) {
-      cliPrint(`⚠️  [Supply Chain Pinning] Commit não verificado para ${upstream.id}; usando fallback local.`);
-      return { remoteDir: null, tempCloneDir };
-    }
-    const subPath = upstream.remoteSubdir ? path.join(tempCloneDir, upstream.remoteSubdir) : tempCloneDir;
-    return fs.existsSync(subPath) ? { remoteDir: subPath, tempCloneDir } : { remoteDir: null, tempCloneDir };
-  } catch {
-    cliPrint(`⚠️  [Fallback Local] Usando snapshot local para ${upstream.id}.`);
-    return { remoteDir: null, tempCloneDir };
-  }
-}
-
-function addEntriesFromDir(dirPath, targetSet) {
-  if (!fs.existsSync(dirPath)) return;
-  for (const item of fs.readdirSync(dirPath)) targetSet.add(item);
-}
-
-function collectInstalledGlobalSkillNames(globalConfigRoot = path.join(os.homedir(), '.gemini', 'config')) {
-  const found = new Set();
-  addEntriesFromDir(path.join(globalConfigRoot, 'skills'), found);
-  const pluginsDir = path.join(globalConfigRoot, 'plugins');
-  if (!fs.existsSync(pluginsDir)) return found;
-  for (const plug of fs.readdirSync(pluginsDir)) {
-    addEntriesFromDir(path.join(pluginsDir, plug, 'skills'), found);
-  }
-  return found;
-}
-
-function syncUpstreamSkills(upstream, targetSkillsDir, syncOpts) {
-  const fallbackBase = path.join(HARNESS_ROOT, upstream.fallbackDir ?? '');
-  const { remoteDir, tempCloneDir } = cloneVerifiedRemote(upstream, syncOpts.offline);
-  try {
-    const sourceBase = remoteDir ?? fallbackBase;
-    const usedRemote = Boolean(remoteDir);
-    for (const skillName of upstream.skills) {
-      if (syncOpts.skipGlobalDuplicates && syncOpts.globalSkillNames.has(skillName)) continue;
-      const candidate = path.join(sourceBase, skillName);
-      const singleRoot = usedRemote && fs.existsSync(path.join(sourceBase, 'SKILL.md')) ? sourceBase : null;
-      const srcSkill = fs.existsSync(candidate) ? candidate : (singleRoot ?? path.join(fallbackBase, skillName));
-      if (!fs.existsSync(srcSkill)) continue;
-      if (usedRemote && syncOpts.updateCache) copyDirRecursive(srcSkill, path.join(fallbackBase, skillName), upstream);
-      copyDirRecursive(srcSkill, path.join(targetSkillsDir, skillName), upstream);
-    }
-  } finally {
-    if (tempCloneDir && fs.existsSync(tempCloneDir)) {
-      try {
-        fs.rmSync(tempCloneDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 150 });
-      } catch (err) {
-        if (process.env.AEGIS_DEBUG === '1') cliPrint(`[WARN] Falha ao limpar temp ${tempCloneDir}: ${String(err)}`);
-      }
-    }
-  }
-}
-
-function hasSiblingMarkdownFiles(dirPath) {
-  return fs.readdirSync(dirPath, { withFileTypes: true }).some(
-    (entry) => entry.isFile() && entry.name.endsWith('.md') && entry.name !== 'SKILL.md'
-  );
-}
-
-function resolveConsolidatedRef(refsDir, subName) {
-  if (fs.existsSync(path.join(refsDir, subName, 'SKILL.md'))) return `${subName}/SKILL.md`;
-  if (fs.existsSync(path.join(refsDir, `${subName}.md`))) return `${subName}.md`;
-  return null;
-}
-
-function moveSubSkillIntoReferences({ targetSkillsDir, refsDir, subName, preserveSiblings = false }) {
-  const srcDir = path.join(targetSkillsDir, subName);
-  const destMd = path.join(refsDir, `${subName}.md`);
-  if (fs.existsSync(srcDir)) {
-    if (preserveSiblings && hasSiblingMarkdownFiles(srcDir)) {
-      if (fs.existsSync(destMd)) fs.rmSync(destMd, { force: true });
-      copyDirRecursive(srcDir, path.join(refsDir, subName));
-    } else {
-      const srcMd = path.join(srcDir, 'SKILL.md');
-      if (fs.existsSync(srcMd)) fs.copyFileSync(srcMd, destMd);
-      for (const subEntry of fs.readdirSync(srcDir, { withFileTypes: true })) {
-        if (subEntry.isDirectory()) {
-          copyDirRecursive(path.join(srcDir, subEntry.name), path.join(refsDir, subName, subEntry.name));
-        }
-      }
-    }
-    fs.rmSync(srcDir, { recursive: true, force: true });
-  }
-  return resolveConsolidatedRef(refsDir, subName);
-}
-
-const HUB_GUARDRAIL_NOTES = {
-  archify: '> **Aegis Offline Guardrail:** sempre execute scripts do Archify com `ARCHIFY_UPDATE_CHECK_DISABLED=1` (as versões são geridas pelo Aegis via `sources.manifest.json`).',
-  'engineering-craft': '> **Aegis Guardrail:** use `docs/DIRETRIZES_DOMINIO.md` (Seção 2) no lugar de `GLOSSARY.md` e nunca oficialize termos sem confirmação do usuário; salve protótipos standalone em `scratch/prototypes/`.',
-};
-
-function upsertHubIndexBlock(hubSkillMd, { heading, refNames, note = '' }) {
-  if (refNames.length === 0 || !fs.existsSync(hubSkillMd)) return;
-  const current = fs.readFileSync(hubSkillMd, 'utf8');
-  const lines = [...refNames]
-    .sort()
-    .map((name) => `- \`references/${name.endsWith('.md') ? name : `${name}.md`}\``)
-    .join('\n');
-  const noteBlock = note ? `\n\n${note}` : '';
-  const block = `<!-- AEGIS-HUB-INDEX:START -->\n## ${heading}\n${lines}${noteBlock}\n<!-- AEGIS-HUB-INDEX:END -->`;
-  const updated = current.includes('<!-- AEGIS-HUB-INDEX:START -->')
-    ? current.replace(/<!-- AEGIS-HUB-INDEX:START -->[\s\S]*?<!-- AEGIS-HUB-INDEX:END -->/, () => block)
-    : `${current.trimEnd()}\n\n${block}\n`;
-  fs.writeFileSync(hubSkillMd, updated, 'utf8');
+  if (fs.readdirSync(legacyDir).length === 0) fs.rmdirSync(legacyDir);
 }
 
 /**
- * Consolida estágios internos do Mantis em `mantis-meta-agent/references/` preservando assets/scripts (F-17).
- * Exemplo: const moved = consolidateMantisHubSkill(skillsDir);
- * @param {string} targetSkillsDir
- */
-export function consolidateMantisHubSkill(targetSkillsDir) {
-  const hubDir = path.join(targetSkillsDir, 'mantis-meta-agent');
-  if (!fs.existsSync(hubDir)) return [];
-  const refsDir = path.join(hubDir, 'references');
-  fs.mkdirSync(refsDir, { recursive: true });
-  const moved = [];
-  for (const entry of fs.readdirSync(targetSkillsDir, { withFileTypes: true })) {
-    if (!entry.isDirectory() || !entry.name.startsWith('mantis-') || MANTIS_ISOLATED_TOP.has(entry.name)) continue;
-    if (moveSubSkillIntoReferences({ targetSkillsDir, refsDir, subName: entry.name })) moved.push(entry.name);
-  }
-  upsertHubIndexBlock(path.join(hubDir, 'SKILL.md'), { heading: 'Estágios Consolidados em `references/`', refNames: moved });
-  return moved.sort();
-}
-
-/**
- * Consolida as 81 Agent Skills nos 15 Hubs canônicos com índice idempotente e limpeza de upgrades.
- * Exemplo: consolidateSkillHubs(path.join(targetDir, '.agents', 'skills'));
- * @param {string} targetSkillsDir
- */
-export function consolidateSkillHubs(targetSkillsDir) {
-  for (const retired of RETIRED_SKILLS) {
-    const retiredDir = path.join(targetSkillsDir, retired);
-    if (fs.existsSync(retiredDir)) fs.rmSync(retiredDir, { recursive: true, force: true });
-  }
-  for (const [hubName, subSkills] of Object.entries(HUB_MAP)) {
-    const hubDir = path.join(targetSkillsDir, hubName);
-    if (!fs.existsSync(hubDir) || subSkills.length === 0) continue;
-    const refsDir = path.join(hubDir, 'references');
-    fs.mkdirSync(refsDir, { recursive: true });
-    const preserveSiblings = PRESERVE_SIBLING_MD_HUBS.has(hubName);
-    const activeRefs = subSkills
-      .map((sub) => moveSubSkillIntoReferences({ targetSkillsDir, refsDir, subName: sub, preserveSiblings }))
-      .filter(Boolean);
-    upsertHubIndexBlock(path.join(hubDir, 'SKILL.md'), {
-      heading: 'Sub-Skills Consolidadas (`references/`)',
-      refNames: activeRefs,
-      note: HUB_GUARDRAIL_NOTES[hubName] ?? '',
-    });
-  }
-}
-
-/**
- * Copia os scripts determinísticos universais Node (`.mjs`/`.ps1`) e, quando `hasPython` for true,
- * os 2 analisadores AST Python (`check-architecture-boundaries.py` e `check-dead-code.py`) para `scripts/`.
- * Exemplo: copyTemplateScripts(targetDir, { force: true, hasPython: true });
+ * Copia os scripts determinísticos universais Node (`.mjs`) e, condicionalmente, Python AST e FinOps para `<agentDir>/scripts/`.
+ * Exemplo: copyTemplateScripts(targetDir, { force: true, hasPython: true, withFinops: false });
  * @param {string} targetDir
- * @param {{ force?: boolean; hasPython?: boolean }} [options]
+ * @param {{ force?: boolean; hasPython?: boolean; withFinops?: boolean; agentDirName?: string }} [options]
  */
-export function copyTemplateScripts(targetDir, { force = false, hasPython = false } = {}) {
-  const targetScriptsDir = path.join(targetDir, 'scripts');
-  copyFlatFiles(path.join(HARNESS_ROOT, 'templates', 'scripts'), targetScriptsDir, { force });
+export function copyTemplateScripts(targetDir, { force = false, hasPython = false, withFinops = false, agentDirName } = {}) {
+  const resolvedAgentDir = agentDirName ?? resolveAgentDirName(targetDir);
+  const targetScriptsDir = path.join(targetDir, resolvedAgentDir, 'scripts');
+  const excludeFiles = withFinops ? null : FINOPS_SCRIPTS;
+  copyFlatFiles(path.join(HARNESS_ROOT, 'templates', 'scripts'), targetScriptsDir, { force, excludeFiles });
   if (hasPython) {
     copyFlatFiles(path.join(HARNESS_ROOT, 'templates', 'scripts-python'), targetScriptsDir, { force });
   }
@@ -574,38 +420,49 @@ function writeHookConfigFile(tplPath, destPath, { force = false } = {}) {
   fs.writeFileSync(destPath, content, 'utf8');
 }
 
-function resolveAgentDirName(targetDir) {
-  const legacyDir = path.join(targetDir, '.agent');
-  try {
-    return fs.existsSync(legacyDir) && fs.statSync(legacyDir).isDirectory() ? '.agent' : '.agents';
-  } catch {
-    return '.agents';
+function installExternalToolConfigs(targetDir, { force, strictTools }) {
+  const cfgDir = path.join(HARNESS_ROOT, 'templates', 'configs');
+  const deps = readProjectDeps(targetDir);
+  if (deps['@ast-grep/cli'] || strictTools) {
+    copyFileIfAllowed(path.join(cfgDir, 'ast-grep', 'sgconfig.yml'), path.join(targetDir, 'sgconfig.yml'), force);
+    copyDirRecursive(path.join(cfgDir, 'ast-grep', 'rules'), path.join(targetDir, 'rules'), { force });
+  }
+  if (deps.knip || strictTools) copyFileIfAllowed(path.join(cfgDir, 'knip.jsonc'), path.join(targetDir, 'knip.jsonc'), force);
+  if (deps['dependency-cruiser'] || strictTools) {
+    copyFileIfAllowed(path.join(cfgDir, '.dependency-cruiser.cjs'), path.join(targetDir, '.dependency-cruiser.cjs'), force);
+  }
+  if (deps.repomix || strictTools) {
+    copyFileIfAllowed(path.join(cfgDir, 'repomix.config.json'), path.join(targetDir, 'repomix.config.json'), force);
   }
 }
 
-function installDocsAndConfigs(targetDir, stack, { force = false, forceHooks = force } = {}) {
-  const cfgDir = path.join(HARNESS_ROOT, 'templates', 'configs');
-  copyFileIfAllowed(path.join(cfgDir, 'ast-grep', 'sgconfig.yml'), path.join(targetDir, 'sgconfig.yml'), force);
-  copyDirRecursive(path.join(cfgDir, 'ast-grep', 'rules'), path.join(targetDir, 'rules'), { force });
-  if (stack.language === 'typescript' || stack.language === 'javascript') {
-    copyFileIfAllowed(path.join(cfgDir, 'knip.jsonc'), path.join(targetDir, 'knip.jsonc'), force);
-    copyFileIfAllowed(path.join(cfgDir, '.dependency-cruiser.cjs'), path.join(targetDir, '.dependency-cruiser.cjs'), force);
-  }
-  copyFileIfAllowed(path.join(cfgDir, 'repomix.config.json'), path.join(targetDir, 'repomix.config.json'), force);
-  copyFileIfAllowed(path.join(cfgDir, 'finops-pricing.json'), path.join(targetDir, 'configs', 'finops-pricing.json'), forceHooks);
-  const agentDir = path.join(targetDir, resolveAgentDirName(targetDir));
-  copyFileIfAllowed(path.join(cfgDir, 'mcp-servers.template.json'), path.join(agentDir, 'mcp-servers.template.json'), force);
-  writeHookConfigFile(path.join(HARNESS_ROOT, 'templates', 'hooks.template.json'), path.join(agentDir, 'hooks.json'), { force: forceHooks });
-  copyDirRecursive(path.join(HARNESS_ROOT, 'templates', 'github'), path.join(targetDir, '.github'), { force });
-
+function installTriadDocs(targetDir, stack, { force, withFinops }) {
   const docsTplDir = path.join(HARNESS_ROOT, 'templates', 'docs');
-  for (const [tpl, dest] of [['PRD.template.md', 'PRD.md'], ['ARCHITECTURE.template.md', 'ARCHITECTURE.md'], ['DIRETRIZES_DOMINIO.template.md', 'DIRETRIZES_DOMINIO.md'], ['FINOPS_HISTORY.template.md', 'FINOPS_HISTORY.md']]) {
+  const docPairs = [
+    ['PRD.template.md', 'PRD.md'],
+    ['ARCHITECTURE.template.md', 'ARCHITECTURE.md'],
+    ['DIRETRIZES_DOMINIO.template.md', 'DIRETRIZES_DOMINIO.md'],
+    ...(withFinops ? [['FINOPS_HISTORY.template.md', 'FINOPS_HISTORY.md']] : []),
+  ];
+  for (const [tpl, dest] of docPairs) {
     const destDoc = path.join(targetDir, 'docs', dest);
     if (!fs.existsSync(destDoc) || force) {
       fs.mkdirSync(path.dirname(destDoc), { recursive: true });
       fs.writeFileSync(destDoc, renderTemplate(fs.readFileSync(path.join(docsTplDir, tpl), 'utf8'), stack), 'utf8');
     }
   }
+}
+
+function installDocsAndConfigs(targetDir, stack, { force = false, forceHooks = force, strictTools = false, withFinops = false, agentDirName } = {}) {
+  const cfgDir = path.join(HARNESS_ROOT, 'templates', 'configs');
+  const resolvedAgentDir = agentDirName ?? resolveAgentDirName(targetDir);
+  const agentDir = path.join(targetDir, resolvedAgentDir);
+  installExternalToolConfigs(targetDir, { force, strictTools });
+  if (withFinops) copyFileIfAllowed(path.join(cfgDir, 'finops-pricing.json'), path.join(targetDir, 'configs', 'finops-pricing.json'), forceHooks);
+  copyFileIfAllowed(path.join(cfgDir, 'mcp-servers.template.json'), path.join(agentDir, 'mcp-servers.template.json'), force);
+  writeHookConfigFile(path.join(HARNESS_ROOT, 'templates', 'hooks.template.json'), path.join(agentDir, 'hooks.json'), { force: forceHooks });
+  copyDirRecursive(path.join(HARNESS_ROOT, 'templates', 'github'), path.join(targetDir, '.github'), { force });
+  installTriadDocs(targetDir, stack, { force, withFinops });
   installWorkspaceThreatModel(targetDir, stack, force);
 }
 
@@ -675,9 +532,52 @@ function resolveGitHooksDir(targetDir) {
   return path.join(resolved, 'hooks');
 }
 
+function canOverwriteHookFile({ hookPath, force, upgrade, marker }) {
+  if (!fs.existsSync(hookPath) || force) return true;
+  if (!upgrade) return false;
+  return fs.readFileSync(hookPath, 'utf8').includes(marker);
+}
+
+const PRE_COMMIT_HOOK_SCRIPT = [
+  '#!/usr/bin/env sh',
+  '# Aegis Harness — Trava física universal de pré-commit (Node.js | GF-05 safe)',
+  'if command -v node >/dev/null 2>&1; then',
+  '  if [ -f ".agents/scripts/aegis-hook-guard.mjs" ]; then',
+  '    exec node .agents/scripts/aegis-hook-guard.mjs --pre-commit',
+  '  elif [ -f ".agent/scripts/aegis-hook-guard.mjs" ]; then',
+  '    exec node .agent/scripts/aegis-hook-guard.mjs --pre-commit',
+  '  elif [ -f "scripts/aegis-hook-guard.mjs" ]; then',
+  '    exec node scripts/aegis-hook-guard.mjs --pre-commit',
+  '  fi',
+  'fi',
+  'echo "Aegis Pre-Commit: instale Node.js (>=20) e garanta .agents/scripts/aegis-hook-guard.mjs." >&2',
+  'exit 1',
+  '',
+].join('\n');
+
+const POST_COMMIT_HOOK_SCRIPT = [
+  '#!/bin/sh',
+  '# Aegis Harness — Registro FinOps determinístico pós-commit (JSONL-only, sem reescrever HEAD)',
+  'if [ "${AEGIS_POST_COMMIT_ACTIVE:-0}" = "1" ]; then',
+  '  exit 0',
+  'fi',
+  'if command -v node >/dev/null 2>&1; then',
+  '  if [ -f ".agents/scripts/compare-roi.mjs" ]; then',
+  '    node .agents/scripts/compare-roi.mjs --post-commit --no-auto-sync || true',
+  '  elif [ -f ".agent/scripts/compare-roi.mjs" ]; then',
+  '    node .agent/scripts/compare-roi.mjs --post-commit --no-auto-sync || true',
+  '  elif [ -f "scripts/compare-roi.mjs" ]; then',
+  '    node scripts/compare-roi.mjs --post-commit --no-auto-sync || true',
+  '  elif [ -f "templates/scripts/compare-roi.mjs" ]; then',
+  '    node templates/scripts/compare-roi.mjs --post-commit --no-auto-sync || true',
+  '  fi',
+  'fi',
+  'exit 0',
+  '',
+].join('\n');
+
 /**
- * Instala Git hook `.git/hooks/pre-commit` compatível com worktrees (motor único Node.js, GF-05).
- * No `--upgrade` (sem `--force`), preserva hooks customizados que não pertençam ao Aegis (GF-02).
+ * Instala Git hook `.git/hooks/pre-commit` compatível com worktrees (resolve `.agents/scripts` -> `.agent/scripts` -> `scripts`, fail-closed).
  * Exemplo: installGitPreCommitHook(targetDir, { force: false, upgrade: true });
  * @param {string} targetDir
  * @param {{ force?: boolean; upgrade?: boolean }} [options]
@@ -687,27 +587,12 @@ export function installGitPreCommitHook(targetDir, { force = false, upgrade = fa
   if (!hooksDir) return;
   fs.mkdirSync(hooksDir, { recursive: true });
   const hookPath = path.join(hooksDir, 'pre-commit');
-  if (fs.existsSync(hookPath) && !force) {
-    if (!upgrade) return;
-    const existing = fs.readFileSync(hookPath, 'utf8');
-    if (!existing.includes('aegis-hook-guard')) return;
-  }
-  const script = [
-    '#!/usr/bin/env sh',
-    '# Aegis Harness — Trava física universal de pré-commit (Node.js | GF-05 safe)',
-    'if command -v node >/dev/null 2>&1 && [ -f "scripts/aegis-hook-guard.mjs" ]; then',
-    '  exec node scripts/aegis-hook-guard.mjs --pre-commit',
-    'else',
-    '  echo "Aegis Pre-Commit: instale Node.js (>=20) e garanta scripts/aegis-hook-guard.mjs." >&2',
-    '  exit 1',
-    'fi',
-    '',
-  ].join('\n');
-  fs.writeFileSync(hookPath, script, { encoding: 'utf8', mode: 0o755 });
+  if (!canOverwriteHookFile({ hookPath, force, upgrade, marker: 'aegis-hook-guard' })) return;
+  fs.writeFileSync(hookPath, PRE_COMMIT_HOOK_SCRIPT, { encoding: 'utf8', mode: 0o755 });
 }
 
 /**
- * Instala Git hook `.git/hooks/post-commit` para registro FinOps determinístico por delta (GF-01/GF-07).
+ * Instala Git hook `.git/hooks/post-commit` para registro FinOps JSONL-only (sem reescrever HEAD, GF-01/GF-07).
  * No `--upgrade` (sem `--force`), preserva hooks customizados que não pertençam ao Aegis.
  * @param {string} targetDir
  * @param {{ force?: boolean; upgrade?: boolean }} [options]
@@ -717,28 +602,8 @@ export function installGitPostCommitHook(targetDir, { force = false, upgrade = f
   if (!hooksDir) return;
   fs.mkdirSync(hooksDir, { recursive: true });
   const hookPath = path.join(hooksDir, 'post-commit');
-  if (fs.existsSync(hookPath) && !force) {
-    if (!upgrade) return;
-    const existing = fs.readFileSync(hookPath, 'utf8');
-    if (!existing.includes('compare-roi.mjs')) return;
-  }
-  const script = [
-    '#!/bin/sh',
-    '# Aegis Harness — Registro FinOps determinístico pós-commit (delta por watermark)',
-    'if [ "${AEGIS_POST_COMMIT_ACTIVE:-0}" = "1" ]; then',
-    '  exit 0',
-    'fi',
-    'if command -v node >/dev/null 2>&1; then',
-    '  if [ -f "scripts/compare-roi.mjs" ]; then',
-    '    node scripts/compare-roi.mjs --post-commit --amend --no-auto-sync || true',
-    '  elif [ -f "templates/scripts/compare-roi.mjs" ]; then',
-    '    node templates/scripts/compare-roi.mjs --post-commit --amend --no-auto-sync || true',
-    '  fi',
-    'fi',
-    'exit 0',
-    '',
-  ].join('\n');
-  fs.writeFileSync(hookPath, script, { encoding: 'utf8', mode: 0o755 });
+  if (!canOverwriteHookFile({ hookPath, force, upgrade, marker: 'compare-roi.mjs' })) return;
+  fs.writeFileSync(hookPath, POST_COMMIT_HOOK_SCRIPT, { encoding: 'utf8', mode: 0o755 });
 }
 
 function runGitSafe(targetDir, args, extra = {}) {
@@ -747,12 +612,14 @@ function runGitSafe(targetDir, args, extra = {}) {
       cwd: targetDir,
       encoding: 'utf8',
       stdio: ['pipe', 'pipe', 'pipe'],
+      shell: false,
       ...extra,
     });
     return { ok: true, stdout: stdout ?? '', error: '' };
   } catch (err) {
     const stderr = typeof err?.stderr === 'string' ? err.stderr.trim() : '';
-    return { ok: false, stdout: '', error: stderr || String(err?.message ?? err) };
+    const error = stderr.length > 0 ? stderr : String(err?.message ?? err);
+    return { ok: false, stdout: '', error };
   }
 }
 
@@ -789,7 +656,7 @@ function parsePorcelainZPaths(rawOutput) {
   const seen = new Set();
   for (let i = 0; i < tokens.length; i++) {
     const entry = tokens[i];
-    if (entry.length < 4) continue;
+    if (entry.length < MIN_PORCELAIN_ENTRY_LEN) continue;
     const status = entry.slice(0, 2);
     const filePath = entry.slice(3);
     if (filePath) seen.add(filePath);
@@ -816,9 +683,8 @@ function inspectGitBootstrapState(targetDir) {
 function rollbackStagedPaths(targetDir, paths) {
   if (paths.length === 0) return;
   const hasHead = runGitSafe(targetDir, ['rev-parse', '--verify', 'HEAD']).ok;
-  const CHUNK_SIZE = 50;
-  for (let i = 0; i < paths.length; i += CHUNK_SIZE) {
-    const chunk = paths.slice(i, i + CHUNK_SIZE);
+  for (let i = 0; i < paths.length; i += GIT_ROLLBACK_CHUNK_SIZE) {
+    const chunk = paths.slice(i, i + GIT_ROLLBACK_CHUNK_SIZE);
     const cmd = hasHead ? ['reset', '-q', 'HEAD', '--', ...chunk] : ['rm', '--cached', '-q', '--', ...chunk];
     runGitSafe(targetDir, cmd);
   }
@@ -848,36 +714,36 @@ function commitBootstrapChanges({ targetDir, mode }) {
   return { committed: true, reason: '' };
 }
 
-function finalizeBootstrapGitState({ targetDir, opts, gitState }) {
+function installBootstrapGitHooks(targetDir, opts) {
   const hookOpts = { force: opts.force, upgrade: opts.upgrade };
-  if (!opts.commit) {
-    installGitPreCommitHook(targetDir, hookOpts);
-    installGitPostCommitHook(targetDir, hookOpts);
-    cliPrint('💡 [Próximo Passo] Revise `git status` e faça um commit isolado do Aegis antes da primeira feature (ou use `--commit` em árvores limpas).');
-    return;
-  }
-  if (!gitState.isRepoRoot) {
-    installGitPreCommitHook(targetDir, hookOpts);
-    installGitPostCommitHook(targetDir, hookOpts);
-    cliPrint('⚠️  [Aegis --commit] Pasta alvo não é raiz de um repositório Git — commit ignorado.');
-    return;
-  }
-  if (!gitState.wasClean) {
-    installGitPreCommitHook(targetDir, hookOpts);
-    installGitPostCommitHook(targetDir, hookOpts);
-    cliPrint('⚠️  [Aegis --commit] Árvore Git já possuía alterações prévias — commit automático recusado para preservar seu trabalho.');
+  installGitPreCommitHook(targetDir, hookOpts);
+  if (opts.withFinops) installGitPostCommitHook(targetDir, hookOpts);
+}
+
+function resolveCommitSkipNotice(opts, gitState) {
+  if (!opts.commit) return '💡 [Próximo Passo] Revise `git status` e faça um commit isolado do Aegis antes da primeira feature (ou use `--commit` em árvores limpas).';
+  if (!gitState.isRepoRoot) return '⚠️  [Aegis --commit] Pasta alvo não é raiz de um repositório Git — commit ignorado.';
+  if (!gitState.wasClean) return '⚠️  [Aegis --commit] Árvore Git já possuía alterações prévias — commit automático recusado para preservar seu trabalho.';
+  return '';
+}
+
+function finalizeBootstrapGitState({ targetDir, opts, gitState }) {
+  const skipNotice = resolveCommitSkipNotice(opts, gitState);
+  if (skipNotice) {
+    installBootstrapGitHooks(targetDir, opts);
+    cliPrint(skipNotice);
     return;
   }
   const mode = opts.upgrade ? 'upgrade' : 'install';
+  const hookOpts = { force: opts.force, upgrade: opts.upgrade };
   if (!gitState.hadPreCommitHook) {
     commitBootstrapChanges({ targetDir, mode });
-    installGitPreCommitHook(targetDir, hookOpts);
-    installGitPostCommitHook(targetDir, hookOpts);
+    installBootstrapGitHooks(targetDir, opts);
     return;
   }
   installGitPreCommitHook(targetDir, hookOpts);
   commitBootstrapChanges({ targetDir, mode });
-  installGitPostCommitHook(targetDir, hookOpts);
+  if (opts.withFinops) installGitPostCommitHook(targetDir, hookOpts);
 }
 
 async function reconcileMarkdownOnUpgrade({ targetPath, relPath, templateContent, force, upgrade, interactive, diffs }) {
@@ -930,15 +796,19 @@ export async function installModularRules(targetDir, { force = false, upgrade = 
   }
 }
 
-function migrateLegacyPythonGateCommand(command) {
-  let updated = String(command ?? '');
-  for (const [pattern, replacement] of LEGACY_PY_GATE_MIGRATIONS) {
-    updated = updated.replace(pattern, replacement);
-  }
+function migrateLegacyGateCommand(command, agentDirName, managedNames) {
+  const scriptsPrefix = `${agentDirName}/scripts`;
+  let updated = String(command ?? '')
+    .replace(/\bpython3?\s+scripts\/check-test-naming-governance\.py\b/g, `node ${scriptsPrefix}/check-test-naming-governance.mjs`)
+    .replace(/\bpython3?\s+scripts\/check-lockfile-sync\.py\b/g, `node ${scriptsPrefix}/check-lockfile-sync.mjs`)
+    .replace(/\b(python3?)\s+scripts\/(check-[a-z0-9-]+\.py)\b/g, `$1 ${scriptsPrefix}/$2`);
+  updated = updated.replace(/\bnode\s+scripts\/([A-Za-z0-9._-]+\.mjs)\b/g, (full, scriptName) => (
+    managedNames.has(scriptName) ? `node ${scriptsPrefix}/${scriptName}` : full
+  ));
   return updated;
 }
 
-function backfillMissingGatesOnUpgrade(cfgPath, stack) {
+function backfillMissingGatesOnUpgrade(cfgPath, stack, agentDirName = '.agents') {
   try {
     const existing = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
     if (!existing || typeof existing !== 'object') return;
@@ -946,37 +816,39 @@ function backfillMissingGatesOnUpgrade(cfgPath, stack) {
       fs.writeFileSync(cfgPath, JSON.stringify({ ...existing, gates: stack.gates }, null, 2), 'utf8');
       return;
     }
+    const managedNames = getManagedScriptNames();
     let changed = false;
     const migratedGates = existing.gates.map((gate) => {
       if (!gate || typeof gate.command !== 'string') return gate;
-      const nextCmd = migrateLegacyPythonGateCommand(gate.command);
+      const nextCmd = migrateLegacyGateCommand(gate.command, agentDirName, managedNames);
       if (nextCmd !== gate.command) changed = true;
       return { ...gate, command: nextCmd };
     });
-    if (changed) {
-      fs.writeFileSync(cfgPath, JSON.stringify({ ...existing, gates: migratedGates }, null, 2), 'utf8');
-    }
+    if (changed) fs.writeFileSync(cfgPath, JSON.stringify({ ...existing, gates: migratedGates }, null, 2), 'utf8');
   } catch {
     // Preserva arquivo customizado caso não seja JSON estrito
   }
 }
 
-async function writeHarnessAndConstitution(targetDir, stack, { force = false, upgrade = false, interactive = false, agentHost = 'all', diffs = [] } = {}) {
+function createHarnessConfigObject(stack, agentHost) {
+  return {
+    harness: 'aegis-harness',
+    version: HARNESS_CONFIG_VERSION,
+    agentHost,
+    language: stack.language,
+    stackSummary: stack.stackSummary,
+    testDomains: stack.testDomains,
+    blastRadius: { securityPatterns: [] },
+    gates: stack.gates,
+  };
+}
+
+async function writeHarnessAndConstitution(targetDir, stack, { force = false, upgrade = false, interactive = false, agentHost = 'all', agentDirName = '.agents', diffs = [] } = {}) {
   const cfgPath = path.join(targetDir, 'harness.config.json');
   if (!fs.existsSync(cfgPath) || force) {
-    const configObj = {
-      harness: 'aegis-harness',
-      version: '2.0.0',
-      agentHost,
-      language: stack.language,
-      stackSummary: stack.stackSummary,
-      testDomains: stack.testDomains,
-      blastRadius: { securityPatterns: [] },
-      gates: stack.gates,
-    };
-    fs.writeFileSync(cfgPath, JSON.stringify(configObj, null, 2), 'utf8');
+    fs.writeFileSync(cfgPath, JSON.stringify(createHarnessConfigObject(stack, agentHost), null, 2), 'utf8');
   } else if (upgrade) {
-    backfillMissingGatesOnUpgrade(cfgPath, stack);
+    backfillMissingGatesOnUpgrade(cfgPath, stack, agentDirName);
   }
   const tpl = fs.readFileSync(path.join(HARNESS_ROOT, 'templates', 'AGENTS.template.md'), 'utf8');
   await reconcileMarkdownOnUpgrade({
@@ -1012,14 +884,6 @@ function reportUpgradeDiffs(targetDir, upgradeDiffs) {
   }
 }
 
-function syncBootstrapSkills({ manifest, targetSkillsDir, opts, globalSkillNames }) {
-  if (opts.skipSkills) return;
-  for (const upstream of manifest.upstreams ?? []) {
-    syncUpstreamSkills(upstream, targetSkillsDir, { ...opts, globalSkillNames });
-  }
-  if (!opts.allSkills) consolidateSkillHubs(targetSkillsDir);
-}
-
 function capturePreUpgradeThreatState(opts) {
   if (!opts.upgrade) return false;
   const prev = verifyThreatSurfaceAndVaccines(opts.target);
@@ -1030,32 +894,35 @@ function resyncThreatHashIfClean(targetDir, wasCleanBeforeUpgrade) {
   if (wasCleanBeforeUpgrade) verifyThreatSurfaceAndVaccines(targetDir, { sync: true });
 }
 
+async function installCoreArtifacts({ opts, stack, agentHost, agentDirName, forceMotor, upgradeDiffs }) {
+  const wasThreatClean = capturePreUpgradeThreatState(opts);
+  copyTemplateScripts(opts.target, { force: forceMotor, hasPython: Boolean(stack.hasPython), withFinops: Boolean(opts.withFinops), agentDirName });
+  if (opts.upgrade) cleanupLegacyRootScripts(opts.target);
+  installDocsAndConfigs(opts.target, stack, { force: opts.force, forceHooks: forceMotor, strictTools: Boolean(opts.strictTools), withFinops: Boolean(opts.withFinops), agentDirName });
+  await installModularRules(opts.target, { force: opts.force, upgrade: opts.upgrade, interactive: opts.interactive, diffs: upgradeDiffs });
+  await writeHarnessAndConstitution(opts.target, stack, { force: opts.force, upgrade: opts.upgrade, interactive: opts.interactive, agentHost, agentDirName, diffs: upgradeDiffs });
+  installHostBridges({ opts, stack, agentHost, forceMotor });
+  resyncThreatHashIfClean(opts.target, wasThreatClean);
+}
+
 async function runBootstrapCli() {
   const opts = parseCliOptions(process.argv);
   const gitState = inspectGitBootstrapState(opts.target);
   const forceMotor = opts.force || opts.upgrade;
   const agentHost = detectAgentHost(opts.target, opts.agent);
-  const stack = detectProjectStack(opts.target, { strictTools: Boolean(opts.strictTools) });
+  const agentDirName = resolveAgentDirName(opts.target);
+  const stack = detectProjectStack(opts.target, { strictTools: Boolean(opts.strictTools), agentDirName });
   const manifest = JSON.parse(fs.readFileSync(path.join(HARNESS_ROOT, 'sources.manifest.json'), 'utf8'));
   const globalSkillNames = collectInstalledGlobalSkillNames();
-  const targetSkillsDir = path.join(opts.target, resolveAgentDirName(opts.target), 'skills');
+  const targetSkillsDir = path.join(opts.target, agentDirName, 'skills');
   fs.mkdirSync(targetSkillsDir, { recursive: true });
-
-  syncBootstrapSkills({ manifest, targetSkillsDir, opts, globalSkillNames });
-
+  syncBootstrapSkills({ manifest, targetSkillsDir, opts, globalSkillNames, harnessRoot: HARNESS_ROOT, print: cliPrint });
   const colliding = fs.readdirSync(targetSkillsDir).filter((name) => globalSkillNames.has(name));
   if (colliding.length > 0 && !opts.skipGlobalDuplicates) {
     cliPrint(`ℹ️  [Context Budget] Skills presentes também em ~/.gemini/config: ${colliding.join(', ')} (use --skip-global-duplicates em dev local se desejar).`);
   }
-
   const upgradeDiffs = [];
-  const wasThreatClean = capturePreUpgradeThreatState(opts);
-  copyTemplateScripts(opts.target, { force: forceMotor, hasPython: Boolean(stack.hasPython) });
-  installDocsAndConfigs(opts.target, stack, { force: opts.force, forceHooks: forceMotor });
-  await installModularRules(opts.target, { force: opts.force, upgrade: opts.upgrade, interactive: opts.interactive, diffs: upgradeDiffs });
-  await writeHarnessAndConstitution(opts.target, stack, { force: opts.force, upgrade: opts.upgrade, interactive: opts.interactive, agentHost, diffs: upgradeDiffs });
-  installHostBridges({ opts, stack, agentHost, forceMotor });
-  resyncThreatHashIfClean(opts.target, wasThreatClean);
+  await installCoreArtifacts({ opts, stack, agentHost, agentDirName, forceMotor, upgradeDiffs });
   setupRecommendedMcps({ harnessRoot: HARNESS_ROOT, targetDir: opts.target, agentHost, setupMcp: opts.setupMcp, mcpGlobalPath: opts.mcpGlobalPath, print: cliPrint });
   finalizeBootstrapGitState({ targetDir: opts.target, opts, gitState });
   reportUpgradeDiffs(opts.target, upgradeDiffs);

@@ -1,5 +1,6 @@
 // @ts-check
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -92,6 +93,69 @@ describe('Auto-Imunização Mantis: Alarme de Porta Nova & Vacina Permanente (Fa
       assert.equal(checkRes.ok, true);
     } finally {
       fs.rmSync(sandboxDir, { recursive: true, force: true });
+    }
+  });
+
+  it('Cenário 5 (GF-09): monitora .agents/scripts/ e .agent/scripts/ no Alarme de Porta Nova mantendo .agents/skills/ ignorado', () => {
+    const ignoredOnlyDir = createTempProject({
+      '.agents/skills/hallmark/scripts/sloplint.mjs': 'export const ok = true;\n',
+      '.agents/rules/custom-rule.md': '# rule\n',
+    });
+    try {
+      const ignoredRes = verifyThreatSurfaceAndVaccines(ignoredOnlyDir);
+      assert.equal(ignoredRes.ok, true, '.agents/skills/ e .agents/rules/ devem permanecer ignorados');
+      assert.equal(ignoredRes.surfaceFiles.length, 0);
+    } finally {
+      fs.rmSync(ignoredOnlyDir, { recursive: true, force: true });
+    }
+
+    const agentScriptsDir = createTempProject({
+      '.agents/scripts/custom-gate.mjs': 'export function assertGate() { return true; }\n',
+      '.agent/scripts/legacy-guard.mjs': 'export function guard() { return true; }\n',
+      '.agents/skills/demo/scripts/helper.mjs': 'export const x = 1;\n',
+    });
+    try {
+      const alarmRes = verifyThreatSurfaceAndVaccines(agentScriptsDir);
+      assert.equal(alarmRes.ok, false, 'Novos scripts em .agents/scripts/ e .agent/scripts/ devem disparar Alarme de Porta Nova');
+      assert.ok(alarmRes.surfaceFiles.includes('.agents/scripts/custom-gate.mjs'));
+      assert.ok(alarmRes.surfaceFiles.includes('.agent/scripts/legacy-guard.mjs'));
+      assert.equal(alarmRes.surfaceFiles.includes('.agents/skills/demo/scripts/helper.mjs'), false);
+
+      const tmPath = path.join(agentScriptsDir, 'workspace', 'kb', 'THREAT_MODEL.md');
+      fs.appendFileSync(
+        tmPath,
+        '\n| TM-GOV-01 | CWE-78 Harness Tamper | Crítico | Validar scripts de governança | `.agents/scripts/custom-gate.mjs` |\n',
+        'utf8',
+      );
+      const syncRes = verifyThreatSurfaceAndVaccines(agentScriptsDir, { sync: true });
+      assert.equal(syncRes.ok, true, `Vacina em .agents/scripts/ deve ser aceita: ${JSON.stringify(syncRes.errors)}`);
+      assert.equal(verifyThreatSurfaceAndVaccines(agentScriptsDir).ok, true);
+    } finally {
+      fs.rmSync(agentScriptsDir, { recursive: true, force: true });
+    }
+  });
+
+  it('Cenário 6 (Regressão Goldfish): exclui arquivos de superfície deletados no working tree (unstaged) antes do commit', () => {
+    const repoDir = createTempProject({
+      'src/api/orders.ts': 'export const ok = true;\n',
+    });
+    try {
+      execFileSync('git', ['init'], { cwd: repoDir, stdio: 'ignore' });
+      execFileSync('git', ['config', 'user.name', 'Test'], { cwd: repoDir, stdio: 'ignore' });
+      execFileSync('git', ['config', 'user.email', 'test@local'], { cwd: repoDir, stdio: 'ignore' });
+      execFileSync('git', ['add', '.'], { cwd: repoDir, stdio: 'ignore' });
+      execFileSync('git', ['commit', '-m', 'init'], { cwd: repoDir, stdio: 'ignore' });
+      const beforeDel = verifyThreatSurfaceAndVaccines(repoDir, { sync: true });
+      assert.ok(beforeDel.surfaceFiles.includes('src/api/orders.ts'));
+
+      fs.rmSync(path.join(repoDir, 'src', 'api', 'orders.ts'), { force: true });
+      const afterUnstagedDel = verifyThreatSurfaceAndVaccines(repoDir);
+      assert.equal(afterUnstagedDel.surfaceFiles.includes('src/api/orders.ts'), false, 'Deleção unstaged não deve permanecer em surfaceFiles');
+      const synced = verifyThreatSurfaceAndVaccines(repoDir, { sync: true });
+      assert.equal(synced.ok, true);
+      assert.equal(verifyThreatSurfaceAndVaccines(repoDir).ok, true);
+    } finally {
+      fs.rmSync(repoDir, { recursive: true, force: true });
     }
   });
 });

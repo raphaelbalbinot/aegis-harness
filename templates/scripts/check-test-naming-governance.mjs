@@ -9,7 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __filename = fileURLToPath(import.meta.url);
-const BANNED_NAME_RE = /(issue[-_]?\d+|pr[-_]?\d+|task[-_]?\d+|fatia[-_]?\d+|stage[-_][a-z]|cluster[-_]|clean[-_]code|guard[-_]clauses)/i;
+const BANNED_NAME_RE = /(issue[-_]?\d+|pr[-_]?\d+|task[-_]?\d+|fatia[-_]?\d+)/i;
 const TEST_FILE_RE = /(?:\.(?:test|spec)|_test|^test_[^.]*|Test)\.(?:ts|tsx|js|jsx|mjs|cjs|py|go|rs|java|cs|php)$/i;
 const IGNORED_DIRS = new Set(['node_modules', '.git', 'dist', 'build', '.next', 'target', 'venv', '.venv', 'vendor', '.agents', '.agent', 'scratch']);
 

@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 // @ts-check
 /**
- * scripts/simulate-efficacy.mjs — Simulação Executável de Eficácia do Aegis Harness v2
+ * scripts/simulate-efficacy.mjs — Simulação Executável de Eficácia do Aegis Harness v2.2
  *
- * Executa 6 cenários adversariais determinísticos (Duplo Goldfish Universal, Anti-Burla Blob SHA,
- * Superfície de Segurança, Staging Cirúrgico, Context Budget e Hub-Skills) em repositórios isolados.
+ * Executa 9 cenários adversariais determinísticos (Proporcionalidade XS_EXPRESS/FULL_EGM_DAG,
+ * Anti-Burla Blob SHA, Superfície de Segurança, Staging Cirúrgico, Context Budget e Hub-Skills).
  */
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -26,6 +26,23 @@ import {
   checkLivingDocsHealth,
   verifyThreatSurfaceAndVaccines,
 } from '../templates/scripts/audit-verify.mjs';
+
+const BLOAT_RULE_BYTES = 23000;
+const EXPECTED_MANTIS_MOVED = 3;
+
+const XS_GHERKIN_PLAN = [
+  '# Plano XS_EXPRESS',
+  '## 🎯 Confidence Gate (≥ 95%)',
+  '- Item: 100%',
+  'Dado X Quando Y Então Z',
+].join('\n');
+
+const FULL_PLAN_MISSING_GOLDFISH = [
+  '# Plano Auth',
+  '## 🎯 Confidence Gate (≥ 95%)',
+  '- Item: 100%',
+  'Dado X Quando Y Então Z',
+].join('\n');
 
 function createSandboxGitRepo(initialFiles) {
   const sandboxRepo = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-eval-'));
@@ -67,33 +84,25 @@ function buildPlanWritePayload(sandboxRepo, planContent, requestFeedback) {
   };
 }
 
-const VALID_GHERKIN_PLAN = [
-  '# Plano',
-  '## 🎯 Confidence Gate (≥ 95%)',
-  '- Item: 100%',
-  'Dado X Quando Y Então Z',
-  '## 🐠 Relatório Cold Spec Review',
-  '| GF-01 | OK |',
-].join('\n');
-
-function scenarioExpressUniversalGoldfish() {
+function scenarioExpressTierGoldfish() {
   const sandboxRepo = createSandboxGitRepo({ 'src/utils/math.ts': 'export const add = (a: number, b: number) => a + b;\n' });
   try {
     const report = calculateBlastRadius('src/utils/math.ts', buildGraph(sandboxRepo));
     recordBlastRadiusStamp(sandboxRepo, { ...report, evaluatedFiles: ['src/utils/math.ts'] });
     const planDenied = evaluatePreToolUseHook(buildPlanWritePayload(sandboxRepo, '# Plano\n## 🎯 Confidence Gate (≥ 95%)\n- Item: 100%\n', true));
-    const planAllowed = evaluatePreToolUseHook(buildPlanWritePayload(sandboxRepo, VALID_GHERKIN_PLAN, true));
+    const planAllowed = evaluatePreToolUseHook(buildPlanWritePayload(sandboxRepo, XS_GHERKIN_PLAN, true));
     recordGateStamp(sandboxRepo, 'auditVerifyPassedAt');
     const commitWithoutReview = evaluatePreToolUseHook({
       cwd: sandboxRepo,
       toolCall: { name: 'run_command', args: { CommandLine: 'git commit -m "feat: add (#1)"' } },
     });
     const ok = report.ceremonyTier === 'XS_EXPRESS'
-      && report.planGoldfishRequired === true
+      && report.planGoldfishRequired === false
+      && report.codeGoldfishRequired === true
       && planDenied.decision === 'deny'
       && planAllowed.decision === 'allow'
       && commitWithoutReview.decision === 'deny';
-    return { ok, detail: 'XS_EXPRESS exigiu 1º e 2º Portões Goldfish universais (I-01) sem overhead de DAG.' };
+    return { ok, detail: 'XS_EXPRESS exigiu Gherkin + 2º Goldfish (dispensando 1º Goldfish) via .agents/scripts/.' };
   } finally {
     fs.rmSync(sandboxRepo, { recursive: true, force: true });
   }
@@ -105,12 +114,7 @@ function scenarioScopeAndBlobTamperGuard() {
     'src/auth/login.ts': 'export const login = () => true;\n',
   });
   try {
-    recordBlastRadiusStamp(sandboxRepo, {
-      planGoldfishRequired: true,
-      codeGoldfishRequired: true,
-      ceremonyTier: 'XS_EXPRESS',
-      evaluatedFiles: ['src/utils/math.ts'],
-    });
+    recordBlastRadiusStamp(sandboxRepo, { planGoldfishRequired: false, codeGoldfishRequired: true, ceremonyTier: 'XS_EXPRESS', evaluatedFiles: ['src/utils/math.ts'] });
     recordGateStamp(sandboxRepo, 'auditVerifyPassedAt');
     recordGateStamp(sandboxRepo, 'reviewDossierGeneratedAt');
     recordGateStamp(sandboxRepo, 'goldfishApprovedAt');
@@ -131,22 +135,15 @@ function scenarioSecuritySurfaceDetection() {
   const sandboxRepo = createSandboxGitRepo({ 'src/auth/token.ts': 'export const verify = (t: string) => Boolean(t);\n' });
   try {
     const report = calculateBlastRadius('src/auth/token.ts', buildGraph(sandboxRepo));
-    const planRes = evaluatePreToolUseHook({
-      cwd: sandboxRepo,
-      toolCall: {
-        name: 'write_file',
-        args: {
-          Path: path.join(sandboxRepo, 'implementation_plan.md'),
-          Content: '# Plano Auth\nSem auditoria Goldfish.',
-          ArtifactMetadata: { RequestFeedback: true, Summary: 'Auth', UserFacing: true },
-        },
-      },
-    });
+    recordBlastRadiusStamp(sandboxRepo, { ...report, evaluatedFiles: ['src/auth/token.ts'] });
+    const planRes = evaluatePreToolUseHook(buildPlanWritePayload(sandboxRepo, FULL_PLAN_MISSING_GOLDFISH, true));
     const ok = report.securitySurfaceTouched === true
       && report.ceremonyTier === 'FULL_EGM_DAG'
+      && report.planGoldfishRequired === true
       && report.recommendedSkills.includes('mantis-advise')
-      && planRes.decision === 'deny';
-    return { ok, detail: 'Forçou FULL_EGM_DAG + mantis-advise e bloqueou Proceed sem GF-01.' };
+      && planRes.decision === 'deny'
+      && /GF-01|Cold Spec/i.test(planRes.reason ?? '');
+    return { ok, detail: 'Forçou FULL_EGM_DAG + mantis-advise e exigiu 1º Goldfish (GF-01) antes de Proceed.' };
   } finally {
     fs.rmSync(sandboxRepo, { recursive: true, force: true });
   }
@@ -175,7 +172,7 @@ function scenarioContextBudgetGuard() {
   try {
     const rulesDir = path.join(sandboxRepo, '.agents', 'rules');
     fs.mkdirSync(rulesDir, { recursive: true });
-    fs.writeFileSync(path.join(rulesDir, 'bloated.md'), 'X'.repeat(23000), 'utf8');
+    fs.writeFileSync(path.join(rulesDir, 'bloated.md'), 'X'.repeat(BLOAT_RULE_BYTES), 'utf8');
     const check = checkRuleFilesBudget(sandboxRepo);
     const ok = check.ok === false && check.violations.length === 1;
     return { ok, detail: 'Detectou arquivo de regra acima de 22 KB antes de truncar o contexto.' };
@@ -195,7 +192,9 @@ function scenarioMantisHubConsolidation() {
     const moved = consolidateMantisHubSkill(skillsDir);
     const top = fs.readdirSync(skillsDir).filter((d) => d.startsWith('mantis-')).sort();
     const refs = fs.readdirSync(path.join(skillsDir, 'mantis-meta-agent', 'references')).sort();
-    const ok = moved.length === 3 && JSON.stringify(top) === JSON.stringify(['mantis-advise', 'mantis-meta-agent']) && refs.length === 3;
+    const ok = moved.length === EXPECTED_MANTIS_MOVED
+      && JSON.stringify(top) === JSON.stringify(['mantis-advise', 'mantis-meta-agent'])
+      && refs.length === EXPECTED_MANTIS_MOVED;
     return { ok, detail: `Consolidou ${moved.length} estágios em references/ mantendo ${top.join(' + ')} no topo.` };
   } finally {
     fs.rmSync(sandboxDir, { recursive: true, force: true });
@@ -250,23 +249,24 @@ function scenarioLivingDocsAntiTripona() {
   }
 }
 
+const EFFICACY_SCENARIOS = [
+  ['1. Proporcionalidade XS_EXPRESS (Gherkin + 2º Goldfish sem 1º Goldfish)', scenarioExpressTierGoldfish],
+  ['2. Spec & Blob Drift — Anti-Burla Criptográfico no Commit (GF-01)', scenarioScopeAndBlobTamperGuard],
+  ['3. Superfície de Segurança — FULL_EGM_DAG + mantis-advise + 1º Goldfish (GF-01)', scenarioSecuritySurfaceDetection],
+  ['4. Bloqueio Multi-IDE de `git commit -a` e `--no-verify` (F-06)', scenarioSurgicalCommitFlags],
+  ['5. Proteção Contra Context Bloat (> 22 KB nas Rules)', scenarioContextBudgetGuard],
+  ['6. Consolidação Hub-Skill Idempotente (0 Perdas, Menos Ruído)', scenarioMantisHubConsolidation],
+  ['7. Auto-Imunização Mantis — Alarme de Porta Nova & Vacina Permanente', scenarioThreatSurfaceAndVaccine],
+  ['8. Plan-Before-Code Gate — Bloqueio de Código Sem Plano Validado', scenarioPlanBeforeCodeGate],
+  ['9. Tríade Viva In-Place — Bloqueio Anti-Tripona em docs/', scenarioLivingDocsAntiTripona],
+];
+
 function runEfficacyScorecard() {
   const startedAt = Date.now();
-  const scenarios = [
-    ['1. Duplo Portão Goldfish Universal (I-01 em XS_EXPRESS)', scenarioExpressUniversalGoldfish],
-    ['2. Spec & Blob Drift — Anti-Burla Criptográfico no Commit (GF-01)', scenarioScopeAndBlobTamperGuard],
-    ['3. Superfície de Segurança — FULL_EGM_DAG + mantis-advise', scenarioSecuritySurfaceDetection],
-    ['4. Bloqueio Multi-IDE de `git commit -a` e `--no-verify` (F-06)', scenarioSurgicalCommitFlags],
-    ['5. Proteção Contra Context Bloat (> 22 KB nas Rules)', scenarioContextBudgetGuard],
-    ['6. Consolidação Hub-Skill Idempotente (0 Perdas, Menos Ruído)', scenarioMantisHubConsolidation],
-    ['7. Auto-Imunização Mantis — Alarme de Porta Nova & Vacina Permanente', scenarioThreatSurfaceAndVaccine],
-    ['8. Plan-Before-Code Gate — Bloqueio de Código Sem Plano Validado', scenarioPlanBeforeCodeGate],
-    ['9. Tríade Viva In-Place — Bloqueio Anti-Tripona em docs/', scenarioLivingDocsAntiTripona],
-  ];
-  const results = scenarios.map(([label, fn]) => runScenario(String(label), /** @type {any} */ (fn)));
+  const results = EFFICACY_SCENARIOS.map(([label, fn]) => runScenario(String(label), /** @type {any} */ (fn)));
   const passed = results.filter((r) => r.ok).length;
 
-  process.stdout.write('\n🛡️  AEGIS HARNESS v2 — SCORECARD DE EFICÁCIA (SIMULAÇÃO DETERMINÍSTICA)\n');
+  process.stdout.write('\n🛡️  AEGIS HARNESS v2.2 — SCORECARD DE EFICÁCIA (SIMULAÇÃO DETERMINÍSTICA)\n');
   for (const r of results) {
     process.stdout.write(`${r.ok ? '✅' : '❌'} ${r.name} (${r.ms}ms)\n   └─ ${r.detail}\n`);
   }

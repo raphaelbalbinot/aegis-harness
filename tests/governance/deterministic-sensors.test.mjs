@@ -283,13 +283,15 @@ describe('Sensores Determinísticos Transversais v2.2 (BDD-01..BDD-06 / GF-01..G
     fs.writeFileSync(path.join(repo, 'package.json'), JSON.stringify({ name: 'demo', scripts: { test: 'node -e "process.exit(0)"' } }), 'utf8');
 
     execFileSync(process.execPath, [INIT_SCRIPT, '--target', repo, '--offline', '--skip-skills'], { stdio: 'ignore', shell: false });
-    execFileSync(process.execPath, [path.join(repo, 'scripts', 'audit-verify.mjs'), '--sync-threat'], { cwd: repo, stdio: 'ignore', shell: false });
+    const auditVerifyPath = path.join(repo, '.agents', 'scripts', 'audit-verify.mjs');
+    assert.ok(fs.existsSync(auditVerifyPath), 'Bootstrap v2.2 instala audit-verify.mjs em .agents/scripts/');
+    execFileSync(process.execPath, [auditVerifyPath, '--sync-threat'], { cwd: repo, stdio: 'ignore', shell: false });
 
-    fs.rmSync(path.join(repo, 'scripts', 'audit-repo.mjs'), { force: true });
-    execFileSync(process.execPath, [path.join(repo, 'scripts', 'audit-verify.mjs'), '--sync-threat'], { cwd: repo, stdio: 'ignore', shell: false });
+    fs.rmSync(path.join(repo, '.agents', 'scripts', 'plan-collision.mjs'), { force: true });
+    execFileSync(process.execPath, [auditVerifyPath, '--sync-threat'], { cwd: repo, stdio: 'ignore', shell: false });
 
     execFileSync(process.execPath, [INIT_SCRIPT, '--target', repo, '--upgrade', '--agent', 'all', '--offline', '--skip-skills'], { stdio: 'ignore', shell: false });
-    const checkOut = execFileSync(process.execPath, [path.join(repo, 'scripts', 'audit-verify.mjs'), '--check-threat'], { cwd: repo, encoding: 'utf8', shell: false });
+    const checkOut = execFileSync(process.execPath, [auditVerifyPath, '--check-threat'], { cwd: repo, encoding: 'utf8', shell: false });
     assert.match(checkOut, /"threat_surface_ok"/);
   });
 });

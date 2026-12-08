@@ -11,12 +11,14 @@ const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..
 const VALIDATOR_CLI = path.join(REPO_ROOT, 'skills', 'sovereign', 'skill-studio', 'scripts', 'validate-skill.mjs');
 const INIT_CLI = path.join(REPO_ROOT, 'bin', 'init-harness.mjs');
 const SOVEREIGN_SKILLS = [
+  'architecture-diagrams',
   'clean-code-audit',
   'dag-slice-orchestrator',
   'database-hub',
   'egm-goldfish-review',
   'engineering-craft',
   'skill-studio',
+  'ux-engineering',
 ];
 
 function createTempSkillDir(files) {
@@ -29,7 +31,7 @@ function createTempSkillDir(files) {
   return dir;
 }
 
-test('BDD-01: approves valid skill dir and all 6 sovereign hubs installed offline via init-harness', () => {
+test('BDD-01: approves valid skill dir and all 8 sovereign hubs (including hydrated ux-engineering & architecture-diagrams) installed offline via init-harness', () => {
   const validDir = createTempSkillDir({
     'SKILL.md': [
       '---',
@@ -66,6 +68,10 @@ test('BDD-01: approves valid skill dir and all 6 sovereign hubs installed offlin
 
     const installedValidator = path.join(installDir, '.agents', 'skills', 'skill-studio', 'scripts', 'validate-skill.mjs');
     assert.equal(fs.existsSync(installedValidator), true, 'init-harness must install validate-skill.mjs inside skill-studio');
+
+    const uxRefsDir = path.join(installDir, '.agents', 'skills', 'ux-engineering', 'references');
+    assert.equal(fs.existsSync(path.join(uxRefsDir, 'web-interface-guidelines', 'command.md')), true, 'hydrated ux-engineering must include web-interface-guidelines/command.md');
+    assert.equal(fs.existsSync(path.join(uxRefsDir, 'impeccable-ux', 'critique.md')), true, 'hydrated ux-engineering must include impeccable-ux/critique.md');
 
     for (const skillName of SOVEREIGN_SKILLS) {
       const skillPath = path.join(installDir, '.agents', 'skills', skillName);
@@ -209,7 +215,7 @@ test('BDD-03: blocks placeholders and local absolute path leaks while ignoring U
   }
 });
 
-test('BDD-04: catches orphan subfiles, broken pointers, and path traversal while allowing LICENSE/evidence and global repo scripts', () => {
+test('BDD-04 / BDD-02 / BDD-02b: catches blocking references/orphan.md and ../ traversal while treating auxiliary scripts/helper.mjs orphan as non-blocking warning', () => {
   const badSubfilesDir = createTempSkillDir({
     'SKILL.md': [
       '---',
@@ -219,9 +225,23 @@ test('BDD-04: catches orphan subfiles, broken pointers, and path traversal while
       '',
       '# Bad Subfiles',
       '',
-      'See `references/missing.md` and `references/../../etc/passwd`.',
+      'See `references/missing.md` and `references/../../etc/passwd` and `scripts/../secret.txt`.',
     ].join('\n'),
     'references/orphan.md': '# Orphan\n',
+  });
+  const auxScriptOrphanDir = createTempSkillDir({
+    'SKILL.md': [
+      '---',
+      'name: aux-script-skill',
+      'description: Use when testing auxiliary helper script warning.',
+      '---',
+      '',
+      '# Aux Script Skill',
+      '',
+      'Run `scripts/entry.mjs`.',
+    ].join('\n'),
+    'scripts/entry.mjs': 'import "./helper.mjs";\n',
+    'scripts/helper.mjs': 'export const helper = true;\n',
   });
   const exemptDir = createTempSkillDir({
     'SKILL.md': [
@@ -242,12 +262,18 @@ test('BDD-04: catches orphan subfiles, broken pointers, and path traversal while
     const bad = validateSkillDir(badSubfilesDir);
     assert.equal(bad.ok, false);
     assert.ok(bad.violations.some((v) => v.code === 'ORPHAN_SUBFILE' && v.file === 'references/orphan.md'));
-    assert.ok(bad.violations.some((v) => v.code === 'BROKEN_SUBFILE_POINTER'));
+    assert.ok(bad.violations.some((v) => v.code === 'BROKEN_SUBFILE_POINTER' && v.message.includes('..')));
+
+    const aux = validateSkillDir(auxScriptOrphanDir);
+    assert.equal(aux.ok, true, `Auxiliary script orphan must be non-blocking: ${JSON.stringify(aux)}`);
+    assert.deepEqual(aux.violations, []);
+    assert.ok(aux.warnings.some((w) => w.code === 'ORPHAN_SUBFILE' && w.file === 'scripts/helper.mjs'));
 
     const exempt = validateSkillDir(exemptDir);
     assert.equal(exempt.ok, true, JSON.stringify(exempt));
   } finally {
     fs.rmSync(badSubfilesDir, { recursive: true, force: true });
+    fs.rmSync(auxScriptOrphanDir, { recursive: true, force: true });
     fs.rmSync(exemptDir, { recursive: true, force: true });
   }
 });

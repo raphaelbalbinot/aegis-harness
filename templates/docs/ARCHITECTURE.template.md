@@ -24,7 +24,8 @@
 
 ---
 
-## 3. Diagrama de Topologia & Fluxo de Dados (Mermaid / Archify)
+## 3. Diagrama de Topologia & Fluxo de Dados (Mermaid / C4)
+<!-- aegis-diagram-sources: src/ -->
 ```mermaid
 flowchart LR
     Client["Cliente / UI"] -->|"HTTPS / JSON"| API["API / BFF Stateless"]
