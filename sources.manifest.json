@@ -1,7 +1,7 @@
 {
   "name": "aegis-harness",
   "version": "1.0.0",
-  "description": "Adversarial Engineering Governance & Intelligent Skills \u2014 Polyglot AI Engineering Harness",
+  "description": "Adversarial Engineering Governance & Intelligent Skills — Polyglot AI Engineering Harness",
   "upstreams": [
     {
       "id": "addyosmani-agent-skills",
@@ -37,7 +37,7 @@
         "test-driven-development",
         "using-agent-skills"
       ],
-      "pinnedCommit": "e997ac5b9a74eab332d5e9793bb38a38c8cfdd74"
+      "pinnedCommit": "57d90c8b288b6d87787e6451f24af6e095ef4488"
     },
     {
       "id": "addyosmani-web-quality",
@@ -60,7 +60,7 @@
       "repo": "https://github.com/GoogleChrome/modern-web-guidance.git",
       "branch": "main",
       "remoteSubdir": "skills",
-      "pinnedCommit": "2b4aa13a72dd47cd135b06ce5abfccd92e19b24f",
+      "pinnedCommit": "583b65a74d801452949eee62242c1e432b804b1e",
       "fallbackDir": "skills/fallback-cache/googlechrome-modern-web-guidance",
       "skills": [
         "chrome-extensions",
@@ -77,7 +77,7 @@
         "archify",
         "archify-pr"
       ],
-      "pinnedCommit": "d6b0f71f25a3337ed2fcd09c973cacf67be7baba",
+      "pinnedCommit": "686cfe363487bfa7814840eba0a1f44f06b2c4c5",
       "excludeDirs": [
         "modules/code-analysis/test"
       ]
@@ -109,7 +109,7 @@
         "mantis-summarize",
         "mantis-threat-model"
       ],
-      "pinnedCommit": "c23bc198063a9db706303c54d8afb305d0c055d2"
+      "pinnedCommit": "7cace0a17d429414b977ca76057a9913b759ab47"
     },
     {
       "id": "hallmark",
@@ -117,10 +117,16 @@
       "branch": "main",
       "remoteSubdir": "skills",
       "fallbackDir": "skills/fallback-cache/hallmark",
-      "skills": ["hallmark"],
+      "skills": [
+        "hallmark"
+      ],
       "pinnedCommit": "04977e15f3dfd6ee4b74c887dac3eb52665d6c92",
-      "excludeDirs": ["scripts/fixtures"],
-      "excludeFileSuffixes": [".test.mjs"]
+      "excludeDirs": [
+        "scripts/fixtures"
+      ],
+      "excludeFileSuffixes": [
+        ".test.mjs"
+      ]
     },
     {
       "id": "safe-anything",
@@ -128,7 +134,9 @@
       "branch": "main",
       "remoteSubdir": "skills",
       "fallbackDir": "skills/fallback-cache/safe-anything",
-      "skills": ["safe-anything"],
+      "skills": [
+        "safe-anything"
+      ],
       "pinnedCommit": "3e804d8bd96ef9a61eaa5cb9408e963a4ab9d5f4"
     },
     {
@@ -137,7 +145,9 @@
       "branch": "main",
       "remoteSubdir": "skills",
       "fallbackDir": "skills/fallback-cache/google-gemini-demolab",
-      "skills": ["deep-research"],
+      "skills": [
+        "deep-research"
+      ],
       "pinnedCommit": "6a5e364114af46a31afd64f833a41e3d83271da6"
     },
     {
@@ -146,7 +156,9 @@
       "branch": "main",
       "remoteSubdir": "skills",
       "fallbackDir": "skills/fallback-cache/anthropics-skills",
-      "skills": ["skill-creator"],
+      "skills": [
+        "skill-creator"
+      ],
       "pinnedCommit": "c82f95bc9d46711013adb11f692bcd915f559ce0"
     },
     {
@@ -181,7 +193,9 @@
       "branch": "main",
       "remoteSubdir": "skills",
       "fallbackDir": "skills/fallback-cache/planetscale-database-skills",
-      "skills": ["mysql"],
+      "skills": [
+        "mysql"
+      ],
       "pinnedCommit": "f6ed002d03084cb39c01d1d58904d47a36f5322a"
     },
     {
