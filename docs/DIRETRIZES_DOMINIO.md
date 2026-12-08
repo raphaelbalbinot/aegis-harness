@@ -21,10 +21,16 @@
 | **Agente Elefante** | Sessão principal do agente que acumula o contexto completo de ideação, planejamento e construção da *issue*. | *Main chat*, *session agent* |
 | **Auditor Goldfish** | Subagente independente instanciado com **memória zero** para auditar planos (1º Portão) e *diffs* (2º Portão) a partir de artefatos objetivos. | *Self-review*, *revisor inline* |
 | **Hard Sandbox SHA-256** | Mecanismo criptográfico (`snapshot-slice` / `verify-slice`) que bloqueia e reverte edições fora da fatia DAG autorizada. | *Soft scope*, *instrução de escopo* |
-| **Consolidação Hub-Skill** | Topologia hierárquica idempotente que comprime 75 *Agent Skills* em 14 hubs sob *Progressive Disclosure* (-81,3% na superfície raiz). | *Catálogo plano de plugins* |
+| **Consolidação Hub-Skill** | Topologia hierárquica idempotente que comprime 81 *Agent Skills* em 15 hubs sob *Progressive Disclosure* (-81,5% na superfície raiz). | *Catálogo plano de plugins* |
 | **Alarme de Porta Nova** | Verificação determinística via `aegis-surface-hash` que bloqueia alterações em superfícies sensíveis sem revisão de `THREAT_MODEL.md`. | *Checklist manual de segurança* |
 | **Vacina Permanente** | Artefato executável (`rules/*.yml` `ast-grep` ou teste real em `tests/**`) vinculado obrigatoriamente a cada nova ameaça `TM-*`. | *Aviso textual de mitigação* |
 | **Skill Studio (`skill-studio`)** | Hub soberano de criação (`skill-creator`) e auditoria em duas linhas (`SkillSpector` + revisão semântica em 10 eixos) de *skills*. | `skill-inspector` *(aposentado)* |
+| **Sub-Skill Consolidada** | *Skill* empacotada dentro de `references/` de um hub canônico (em arquivo único `.md` ou subpasta com irmãos `.md`). | *estágio solto*, *plugin avulso* |
+| **Ratchet de Baseline (`--baseline`)** | Modo do `audit-verify` que congela a dívida estática atual em `.aegis-baseline.json` para bloquear regressões em legados (nunca isenta testes). | *whitelist*, *ignore list* |
+| **Carimbo de Portão** | Selo criptográfico em `.git/aegis-gate-stamp.json` emitido por `audit-verify` e `review --verify-goldfish` que libera o `pre-commit`. | *flag de bypass*, *cache de commit* |
+| **Smart Upgrade** | Atualização via `--upgrade` que renova o motor preservando rules/docs customizados e emitindo `scratch/upgrade-diff-report.md`. | *reinstalação*, *overwrite* |
+| **Tríade Constitucional** | Conjunto dos 3 documentos vivos de estado atual (`docs/PRD.md`, `docs/ARCHITECTURE.md`, `docs/DIRETRIZES_DOMINIO.md`) mantidos *in-place*. | *wiki*, *spec estática* |
+| **Fatia DAG (*Slice*)** | Unidade atômica e testável do grafo de dependências no `implementation_plan.md`, com BDD 1:1 e onda de execução definida. | *subtarefa solta* |
 
 ---
 
@@ -35,4 +41,4 @@
   - `npm test`: **100%** da suíte de governança verde (`tests/governance/*.test.mjs`).
   - `node scripts/simulate-efficacy.mjs`: **9/9** cenários adversariais mitigados.
   - Apresentação interativa (`docs/presentation/`): paridade bilíngue (`index.html` e `en.html`), 0 cores hex literais em SVGs (apenas tokens `var(--...)`) e 0 emojis como ícones.
-- **Skills Soberanas do Núcleo (`skills/sovereign/`):** `egm-goldfish-review`, `dag-slice-orchestrator`, `clean-code-audit`, `skill-studio` e `database-hub`.
+- **Skills Soberanas do Núcleo (`skills/sovereign/`):** `egm-goldfish-review`, `dag-slice-orchestrator`, `clean-code-audit`, `skill-studio`, `database-hub` e `engineering-craft`.

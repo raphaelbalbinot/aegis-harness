@@ -10,7 +10,7 @@
 - **Público-Alvo & Personas:**
   - *Primário:* Engenheiros de software, arquitetos e líderes técnicos que utilizam assistentes/agentes de IA (Antigravity, Claude Code, Codex, Cursor, OpenCode, Kiro, Copilot) em projetos *greenfield* ou *brownfield*.
   - *Secundário:* Equipes corporativas e de segurança (*AppSec/Platform Engineering*) que exigem auditabilidade, operação offline/restrita, FinOps mensurável e independência de fornecedor (*zero lock-in*).
-- **Proposta de Valor Central:** Canalizar 100% da potência probabilística dos LLMs para dentro de **trilhos determinísticos nativos de repositório** — constituição enxuta (`< 22 KB`), 14 hubs idempotentes de *skills*, *Hard Sandbox* SHA-256, 12 portões sem *shell*, auto-imunização de segurança (*Mantis*) e duplo auditor a frio (*Goldfish*) — sem servidor externo e sem *lock-in*.
+- **Proposta de Valor Central:** Canalizar 100% da potência probabilística dos LLMs para dentro de **trilhos determinísticos nativos de repositório** — constituição enxuta (`< 22 KB`), 15 hubs idempotentes de *skills*, *Hard Sandbox* SHA-256, 12 portões sem *shell*, auto-imunização de segurança (*Mantis*) e duplo auditor a frio (*Goldfish*) — sem servidor externo e sem *lock-in*.
 
 ---
 
@@ -35,7 +35,7 @@
 | `RF-03` | Duplo Portão *Goldfish* Anti-Teatro | Dado um plano ou *diff* pronto para entrega, quando `review.mjs --verify-goldfish <subagent-id>` executa, então verifica o *transcript* real de subagente independente, rejeita modelos leves e grava `goldfishApprovedAt` com *blobs* verificados. | P0 |
 | `RF-04` | Esteira de 12 Portões, Auto-Imunização *Mantis* & Tríade Viva *In-Place* | Dado um conjunto de alterações, quando `audit-verify.mjs` executa sem *shell*, então valida lockfile, AST, fronteiras, código morto, tipos, testes, 22 regras *Clean Code*, orçamento `< 22 KB`, `aegis-surface-hash`, vacinas `TM-*` e integridade *in-place* (Anti-Tripona) da Tríade Viva. | P0 |
 | `RF-05` | Isolamento de Fatias DAG (*Hard Sandbox* SHA-256) | Dado um plano multi-fatia, quando um trabalhador modifica arquivo fora de sua fatia autorizada, então `plan-collision.mjs verify-slice --revert-unauthorized` detecta a divergência SHA-256 e reverte a mutação não autorizada. | P0 |
-| `RF-06` | Consolidação *Hub-Skill* & *Fallback* Offline | Dado o catálogo de 75 *skills* fixadas por `SHA-40` em `sources.manifest.json`, quando o instalador executa (online ou `--offline`), então consolida os 14 hubs canônicos de forma idempotente e sem dependência de rede externa. | P1 |
+| `RF-06` | Consolidação *Hub-Skill* & *Fallback* Offline | Dado o catálogo de 81 *skills* fixadas por `SHA-40` em `sources.manifest.json`, quando o instalador executa (online ou `--offline`), então consolida os 15 hubs canônicos de forma idempotente e sem dependência de rede externa. | P1 |
 | `RF-07` | Telemetria FinOps & Simulação Adversarial | Dado um avaliador sem chaves de API, quando executa `node scripts/simulate-efficacy.mjs`, então reproduz 9 ataques determinísticos com scorecard objetivo; em entregas com LLM, `compare-roi.mjs` contabiliza custo real e *cache hit*. | P1 |
 
 ---

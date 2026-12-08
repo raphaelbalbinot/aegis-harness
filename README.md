@@ -6,7 +6,7 @@
 
 [![Node >= 20](https://img.shields.io/badge/Node.js-%3E%3D20-339933?logo=nodedotjs&logoColor=white)](#quick-start)
 [![Multi-Agent](https://img.shields.io/badge/Agents-8%2B%20IDEs%20%26%20CLIs-orange)](#works-with-your-ai-agent)
-[![Skills](https://img.shields.io/badge/Agent%20Skills-75%20in%2014%20Hubs-blue)](#under-the-hood-7-blocks-in-your-repo)
+[![Skills](https://img.shields.io/badge/Agent%20Skills-81%20in%2015%20Hubs-blue)](#under-the-hood-7-blocks-in-your-repo)
 [![Tests](https://img.shields.io/badge/Governance%20Tests-45%20passing-brightgreen)](#verify-it-yourself-zero-api-cost)
 [![Dogfooding](https://img.shields.io/badge/Dogfooding-Self--governed%20by%20Aegis-success)](#verify-it-yourself-zero-api-cost)
 
@@ -29,7 +29,7 @@ Passive `.cursorrules` and prompt packs feel fast on **Day 1** and collapse by *
 | :--- | :--- | :--- |
 | **Prompt / Rules Pack** (`.md` files) | Suggests best practices via passive text. | Silently truncated (`> 24 KB`), forgotten in long chats, no physical enforcement, *self-review bias*. |
 | **Agent Framework** (LangChain, CrewAI) | Builds AI features/chatbots inside your product. | Does not govern your repository's engineering lifecycle, diffs, AST, or commits. |
-| **Aegis Engineering Harness** | **Constitution (`< 22 KB`) + 75 Skills + `PreToolUse` Hooks + Dual Cold Auditor + SHA-256 Sandbox + 12 Deterministic Gates.** | Physically blocks unapproved plans, out-of-scope edits, unverified security surfaces, and unstamped commits across **8+ AI agents**. |
+| **Aegis Engineering Harness** | **Constitution (`< 22 KB`) + 81 Skills + `PreToolUse` Hooks + Dual Cold Auditor + SHA-256 Sandbox + 12 Deterministic Gates.** | Physically blocks unapproved plans, out-of-scope edits, unverified security surfaces, and unstamped commits across **8+ AI agents**. |
 
 ### 📄 Spec-Driven Development (SDD) Without Legacy Hallucinations & Context Bloat
 
@@ -40,7 +40,7 @@ Aegis solves the core failure modes of SDD by splitting the workflow into **two 
 | Traditional SDD Failure Mode | How Aegis Solves It |
 | :--- | :--- |
 | **Historical spec accumulation & legacy drift** | **1. Demand History in Issues/Tasks** *(GitHub Issues / GitLab Tasks)*: stays outside permanent repo context; AI reads only the active issue and logs the plan there.<br>**2. Living Source of Truth *in-place* in `docs/`** *(4 files)*: **`PRD.md`** (*what & why*), **`ARCHITECTURE.md`** (*how*), **`DIRETRIZES_DOMINIO.md`** (*domain rules*) and **`FINOPS_HISTORY.md`** (*tokens, cache hit, US\$, defects*) + architectural drift signal in the 2nd *Goldfish*. |
-| ***Context Bloat* & attention dilution** | `< 6 KB` root constitution, `< 22 KB` cap on `.agents/rules/`, **75 skills compressed into 14 hubs** (-81.3% discovery surface), and 1 fresh `self` subagent per issue. |
+| ***Context Bloat* & attention dilution** | `< 6 KB` root constitution, `< 22 KB` cap on `.agents/rules/`, **81 skills compressed into 15 hubs** (-81.5% discovery surface), and 1 fresh `self` subagent per issue. |
 | ***Waterfall* overhead on small tasks** | **Proportionality via `blast-radius`**: small isolated changes use the `XS_EXPRESS` fast-track (no `idea-refine` or multi-wave overhead). |
 | ***Silent Pass* & brownfield paralysis** | **Dual Memoryless *Goldfish* Auditors** + 12 deterministic gates, incremental per-module living docs, and brownfield baseline/ratchet support. |
 
@@ -171,7 +171,7 @@ Powered by **Section 0 (Universal Multi-Agent Routing)** in `AGENTS.md` and a un
 ## 📚 Deep-Dive Reference
 
 <details>
-<summary><strong>1. Catalog of 75 Agent Skills in 14 Idempotent Hubs (Upstream + Offline Fallback)</strong></summary>
+<summary><strong>1. Catalog of 81 Agent Skills in 15 Idempotent Hubs (Upstream + Offline Fallback)</strong></summary>
 
 - **Engineering (26 skills — `addyosmani/agent-skills` → Hub `using-agent-skills`):** `interview-me`, `idea-refine`, `doubt-driven-development`, `spec-driven-development`, `test-driven-development`, `code-review-and-quality`, `accessibility-engineering`, `security-and-hardening`, etc.
 - **Web Quality (6 skills — `addyosmani/web-quality-skills` → Hub `web-quality-audit`):** `accessibility`, `core-web-vitals`, `performance`, `seo`, `best-practices`.
@@ -180,7 +180,7 @@ Powered by **Section 0 (Universal Multi-Agent Routing)** in `AGENTS.md` and a un
 - **Defensive Security (19 skills — `google/mantis` → Hubs `mantis-meta-agent` + `mantis-advise`):** 15-stage pipeline + Shift-Left advisory.
 - **Design Engineering (1 skill — `nutlope/hallmark` v2.0):** `hallmark`.
 - **Multi-Agent Research (1 skill — `google-gemini/demolab`):** `deep-research` (parallel subagent research with primary-source verification and cited synthesis).
-- **Aegis Sovereign Core (5 skills — `skills/sovereign/`):** `egm-goldfish-review`, `dag-slice-orchestrator`, `clean-code-audit` (22 rules + `CRAP < 10`), `skill-studio` (`anthropics/skills` `skill-creator` + automatic NVIDIA SkillSpector & 10-axis semantic audit), `database-hub` (consolidating official first-party skills: `timescale/pg-aiguide` PostgreSQL, `mariadb/skills`, `planetscale/database-skills` MySQL, `prisma/skills`, `firebase/agent-skills`).
+- **Aegis Sovereign Core (6 skills — `skills/sovereign/`):** `egm-goldfish-review`, `dag-slice-orchestrator`, `clean-code-audit` (22 rules + `CRAP < 10`), `skill-studio` (`anthropics/skills` `skill-creator` + automatic NVIDIA SkillSpector & 10-axis semantic audit), `database-hub` (consolidating official first-party skills: `timescale/pg-aiguide` PostgreSQL, `mariadb/skills`, `planetscale/database-skills` MySQL, `prisma/skills`, `firebase/agent-skills`), `engineering-craft` (consolidating 5 MIT skills from `mattpocock/skills`: `codebase-design`, `improve-codebase-architecture`, `prototype`, `retro`, `writing-for-agents`).
 - **Supply Chain & Agent Security (1 skill — upstream + offline fallback):** `safe-anything` (secrets, Dockerfiles, OSV.dev CVEs, and `.mcp.json`/`hooks.json` audit).
 
 All upstream skills are pinned by SHA-40 commit in `sources.manifest.json` with an embedded offline cache (`skills/fallback-cache/`) for corporate/air-gapped networks.

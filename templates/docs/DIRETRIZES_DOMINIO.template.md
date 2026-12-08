@@ -13,6 +13,8 @@
 ---
 
 ## 2. Glossário da Linguagem Ubíqua (DDD Ubiquitous Language — `Regra 1.19`)
+> **Governança do Glossário (Alvo Canônico de `GLOSSARY.md` para `engineering-craft`):** evolui organicamente em `DEFINE`/`PLAN` ou por extração inicial em projetos legados. O agente **nunca** deve oficializar ou gravar um termo novo/alterado nesta tabela sem **confirmação explícita do usuário**.
+
 | Termo Canônico Oficial | Significado no Domínio | Termos Legados / Proibidos (Banidos do Código e UI) |
 | :--- | :--- | :--- |
 | *Defina o Termo Canônico 1* | Explicação exata da entidade ou processo | *Ex.: termo antigo ou ambíguo* |

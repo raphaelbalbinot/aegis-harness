@@ -36,8 +36,8 @@ O Aegis não utiliza banco de dados externo. Todo estado de governança é persi
 flowchart TD
     B1["1. Constituição (Guides)<br/>AGENTS.md (&lt; 6 KB) + .agents/rules/ (&lt; 22 KB)"]
     B2["2. Docs Vivos<br/>PRD, ARCHITECTURE, DIRETRIZES, FINOPS, THREAT_MODEL"]
-    B3["3. Skills Soberanas (5)<br/>Goldfish, DAG, Clean Code, Skill Studio, Database Hub"]
-    B4["4. Ecossistema (70 em 14 Hubs)<br/>sources.manifest.json (SHA-40) + fallback-cache"]
+    B3["3. Skills Soberanas (6)<br/>Goldfish, DAG, Clean Code, Skill Studio, Database Hub, Engineering Craft"]
+    B4["4. Ecossistema (75 em 15 Hubs)<br/>sources.manifest.json (SHA-40) + fallback-cache"]
     B5["5. Motores Determinísticos (Sensors)<br/>blast-radius, plan-collision, audit-verify, review"]
     B6["6. Estado & Carimbos<br/>.git/active-plans + .git/aegis-gate-stamp.json"]
     B7["7. Fiscais de Execução (Runtime Guardrails)<br/>hooks.json / settings.json + .git/hooks/pre-commit + aegis-hook-guard"]
@@ -59,4 +59,4 @@ flowchart TD
   - Resolução segura de diretório de agente (`resolveAgentDirName`): exige `statSync(...).isDirectory()` para evitar falso positivo em filesystems *case-insensitive* (Windows/macOS) quando existe arquivo `.AGENT` na raiz.
   - Resolução explícita de wrappers `.cmd`/`.bat` e `npm`/`npx` via `resolveWinCommand` sem interpolação insegura.
 - **Auto-Imunização de Segurança (*Mantis*):** `audit-verify.mjs` calcula o *hash* determinístico dos arquivos em superfícies sensíveis (`aegis-surface-hash`) e valida que cada ameaça `TM-*` fora do conjunto base (`TM-CORE-01..05`) possui artefato físico real de vacina (`rules/*.yml` ou `tests/**` com asserção verificável).
-- **Orçamento de Contexto & *Progressive Disclosure*:** `checkRuleFilesBudget` impõe teto `< 22 KB` sobre regras ativas e `consolidateSkillHubs` comprime 75 *skills* em 14 hubs idempotentes (-81,3% na superfície de descoberta raiz).
+- **Orçamento de Contexto & *Progressive Disclosure*:** `checkRuleFilesBudget` impõe teto `< 22 KB` sobre regras ativas e `consolidateSkillHubs` comprime 81 *skills* em 15 hubs idempotentes (-81,5% na superfície de descoberta raiz).

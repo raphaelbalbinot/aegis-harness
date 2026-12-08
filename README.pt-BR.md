@@ -6,7 +6,7 @@
 
 [![Node >= 20](https://img.shields.io/badge/Node.js-%3E%3D20-339933?logo=nodedotjs&logoColor=white)](#início-rápido-30-segundos)
 [![Multi-Agente](https://img.shields.io/badge/Agentes-8%2B%20IDEs%20e%20CLIs-orange)](#compatibilidade-multi-agente-e-linguagens)
-[![Skills](https://img.shields.io/badge/Agent%20Skills-75%20em%2014%20Hubs-blue)](#por-baixo-do-capô-7-blocos-no-seu-repositório)
+[![Skills](https://img.shields.io/badge/Agent%20Skills-81%20em%2015%20Hubs-blue)](#por-baixo-do-capô-7-blocos-no-seu-repositório)
 [![Testes](https://img.shields.io/badge/Testes%20de%20Governança-45%20verdes-brightgreen)](#comprove-na-prática-custo-zero-de-api)
 [![Dogfooding](https://img.shields.io/badge/Dogfooding-Governado%20pelo%20pr%C3%B3prio%20Aegis-success)](#comprove-na-prática-custo-zero-de-api)
 
@@ -29,7 +29,7 @@ O **Aegis Harness** não é um pacote de prompts nem um SDK de chatbots. É um *
 | :--- | :--- | :--- |
 | **Prompt / Rules Pack** (`.md` soltos) | Sugere boas práticas via texto passivo. | Truncamento silencioso (`> 24 KB`), esquecimento em sessões longas, sem trava física e *self-review bias*. |
 | **Agent Framework** (LangChain, CrewAI) | Cria chatbots e fluxos de IA dentro do seu produto. | Não governa o ciclo de engenharia do repositório, diffs, AST ou commits. |
-| **Aegis Engineering Harness** | **Constituição (`< 22 KB`) + 75 Skills + Hooks `PreToolUse` + Duplo Auditor a Frio + Sandbox SHA-256 + 12 Portões.** | Bloqueia fisicamente planos sem auditoria, edições fora da fatia, portas de segurança sem vacina e commits sem carimbo em **8+ agentes de IA**. |
+| **Aegis Engineering Harness** | **Constituição (`< 22 KB`) + 81 Skills + Hooks `PreToolUse` + Duplo Auditor a Frio + Sandbox SHA-256 + 12 Portões.** | Bloqueia fisicamente planos sem auditoria, edições fora da fatia, portas de segurança sem vacina e commits sem carimbo em **8+ agentes de IA**. |
 
 ### 📄 Spec-Driven Development (SDD) sem Alucinação de Legado & Context Bloat
 
@@ -40,7 +40,7 @@ O Aegis resolve as principais falhas do SDD separando o fluxo em **duas camadas*
 | Problema do SDD Tradicional | Como o Aegis Resolve |
 | :--- | :--- |
 | **Acúmulo de specs históricas & alucinação de legado** | **1. Histórico em Issues/Tasks** *(GitHub Issues / GitLab Tasks)*: fica fora do contexto permanente; a IA lê apenas a issue da vez e registra o plano na própria tarefa.<br>**2. Estado Vivo *in-place* em `docs/`** *(4 arquivos)*: **`PRD.md`** (*o quê e por quê*), **`ARCHITECTURE.md`** (*como*), **`DIRETRIZES_DOMINIO.md`** (*regras de negócio*) e **`FINOPS_HISTORY.md`** (*tokens, cache hit, US\$ e defeitos*) + alerta de drift arquitetural no 2º *Goldfish*. |
-| ***Context Bloat* & diluição de atenção** | Constituição `< 6 KB`, teto `< 22 KB` em `.agents/rules/`, **75 skills comprimidas em 14 hubs** (-81,3% na superfície raiz) e 1 subagente `self` limpo por issue. |
+| ***Context Bloat* & diluição de atenção** | Constituição `< 6 KB`, teto `< 22 KB` em `.agents/rules/`, **81 skills comprimidas em 15 hubs** (-81,5% na superfície raiz) e 1 subagente `self` limpo por issue. |
 | **Burocracia *Waterfall* em tarefas pequenas** | **Proporcionalidade via `blast-radius`**: tarefas pequenas seguem o *fast-track* `XS_EXPRESS` (sem `idea-refine` nem overhead multi-onda). |
 | ***Silent Pass* & paralisia *brownfield*** | **Duplo Auditor *Goldfish* (memória zero)** + 12 portões determinísticos, documentação incremental por módulo tocado e suporte a *baseline* de legado. |
 
@@ -171,7 +171,7 @@ Graças à **Seção 0 (Roteamento Modular Universal)** em `AGENTS.md` e ao **mo
 ## 📚 Referência Técnica (Expandir)
 
 <details>
-<summary><strong>1. Catálogo de 75 Agent Skills em 14 Hubs Idempotentes (Upstream + Fallback Offline)</strong></summary>
+<summary><strong>1. Catálogo de 81 Agent Skills em 15 Hubs Idempotentes (Upstream + Fallback Offline)</strong></summary>
 
 - **Engenharia (26 skills — `addyosmani/agent-skills` → Hub `using-agent-skills`):** `interview-me`, `idea-refine`, `doubt-driven-development`, `spec-driven-development`, `test-driven-development`, `code-review-and-quality`, `accessibility-engineering`, `security-and-hardening`, etc.
 - **Qualidade Web (6 skills — `addyosmani/web-quality-skills` → Hub `web-quality-audit`):** `accessibility`, `core-web-vitals`, `performance`, `seo`, `best-practices`.
@@ -180,7 +180,7 @@ Graças à **Seção 0 (Roteamento Modular Universal)** em `AGENTS.md` e ao **mo
 - **Segurança Defensiva (19 skills — `google/mantis` → Hubs `mantis-meta-agent` + `mantis-advise`):** pipeline de 15 estágios + consultoria Shift-Left.
 - **Design Engineering (1 skill — `nutlope/hallmark` v2.0):** `hallmark`.
 - **Pesquisa Multi-Agente (1 skill — `google-gemini/demolab`):** `deep-research` (pesquisa paralela por subagentes com verificação em fontes primárias e síntese citada).
-- **Núcleo Soberano Aegis (5 skills — `skills/sovereign/`):** `egm-goldfish-review`, `dag-slice-orchestrator`, `clean-code-audit` (22 regras + `CRAP < 10`), `skill-studio` (`anthropics/skills` `skill-creator` + auditoria automática NVIDIA SkillSpector e revisão semântica), `database-hub` (consolidando skills oficiais de 1ª parte: `timescale/pg-aiguide` PostgreSQL, `mariadb/skills`, `planetscale/database-skills` MySQL, `prisma/skills`, `firebase/agent-skills`).
+- **Núcleo Soberano Aegis (6 skills — `skills/sovereign/`):** `egm-goldfish-review`, `dag-slice-orchestrator`, `clean-code-audit` (22 regras + `CRAP < 10`), `skill-studio` (`anthropics/skills` `skill-creator` + auditoria automática NVIDIA SkillSpector e revisão semântica), `database-hub` (consolidando skills oficiais de 1ª parte: `timescale/pg-aiguide` PostgreSQL, `mariadb/skills`, `planetscale/database-skills` MySQL, `prisma/skills`, `firebase/agent-skills`), `engineering-craft` (consolidando 5 skills MIT de `mattpocock/skills`: `codebase-design`, `improve-codebase-architecture`, `prototype`, `retro`, `writing-for-agents`).
 - **Segurança de Supply Chain & Agentes (1 skill — upstream + fallback offline):** `safe-anything` (segredos, Dockerfiles, CVEs OSV.dev e auditoria de `.mcp.json`/`hooks.json`).
 
 Todas as skills upstream são fixadas por commit SHA-40 em `sources.manifest.json` com cache offline embutido (`skills/fallback-cache/`) para redes corporativas.

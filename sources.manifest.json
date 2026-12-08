@@ -223,6 +223,37 @@
       "pinnedCommit": "2651897b88c2dd3313f4f1b348d46f42ec0b420f"
     },
     {
+      "id": "mattpocock-engineering",
+      "repo": "https://github.com/mattpocock/skills.git",
+      "branch": "main",
+      "remoteSubdir": "skills/engineering",
+      "fallbackDir": "skills/fallback-cache/mattpocock-engineering",
+      "excludeDirs": [
+        "agents"
+      ],
+      "skills": [
+        "codebase-design",
+        "improve-codebase-architecture",
+        "prototype",
+        "retro"
+      ],
+      "pinnedCommit": "b2fb44151ea2afdfc7a15b5928eff495285e2dc4"
+    },
+    {
+      "id": "mattpocock-productivity",
+      "repo": "https://github.com/mattpocock/skills.git",
+      "branch": "main",
+      "remoteSubdir": "skills/productivity",
+      "fallbackDir": "skills/fallback-cache/mattpocock-productivity",
+      "excludeDirs": [
+        "agents"
+      ],
+      "skills": [
+        "writing-for-agents"
+      ],
+      "pinnedCommit": "b2fb44151ea2afdfc7a15b5928eff495285e2dc4"
+    },
+    {
       "id": "aegis-sovereign",
       "repo": null,
       "fallbackDir": "skills/sovereign",
@@ -231,6 +262,7 @@
         "dag-slice-orchestrator",
         "database-hub",
         "egm-goldfish-review",
+        "engineering-craft",
         "skill-studio"
       ]
     }

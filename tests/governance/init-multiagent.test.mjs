@@ -5,7 +5,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { copyTemplateScripts, detectProjectStack, installGitPreCommitHook } from '../../bin/init-harness.mjs';
+import { consolidateSkillHubs, copyTemplateScripts, detectProjectStack, installGitPreCommitHook } from '../../bin/init-harness.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -77,11 +77,12 @@ describe('Aegis Harness v2.0 — Multi-Agent & Multi-OS Bootstrapper (Fatia 4)',
     }
   });
   
-  it('Deve consolidar Mantis e Hubs (14 Hubs + database-hub + skill-studio + limpeza RETIRED_SKILLS)', () => {
+  it('Deve consolidar Mantis e Hubs (15 Hubs + engineering-craft + database-hub + skill-studio + limpeza RETIRED_SKILLS)', () => {
     const skillsDir = path.join(sharedDir, '.agents', 'skills');
     assert.ok(fs.existsSync(path.join(skillsDir, 'mantis-meta-agent')), 'Mantis Hub existe');
     assert.ok(fs.existsSync(path.join(skillsDir, 'mantis-meta-agent', 'references', 'mantis-plan.md')), 'Sub-skill movida para references');
     assert.ok(fs.existsSync(path.join(skillsDir, 'using-agent-skills', 'references', 'accessibility-engineering.md')), 'Hub using-agent-skills consolidado');
+    assert.ok(fs.existsSync(path.join(skillsDir, 'using-agent-skills', 'references', 'idea-refine.md')), 'GF-01: idea-refine permanece plano em using-agent-skills (100% retrocompatível)');
     assert.ok(fs.existsSync(path.join(skillsDir, 'skill-studio', 'SKILL.md')), 'Hub soberano skill-studio instalado');
     assert.ok(fs.existsSync(path.join(skillsDir, 'skill-studio', 'references', 'skill-creator.md')), 'skill-creator consolidado em skill-studio/references');
     assert.ok(fs.existsSync(path.join(skillsDir, 'database-hub', 'SKILL.md')), 'Hub soberano database-hub instalado');
@@ -90,6 +91,21 @@ describe('Aegis Harness v2.0 — Multi-Agent & Multi-OS Bootstrapper (Fatia 4)',
     assert.ok(fs.existsSync(path.join(skillsDir, 'database-hub', 'references', 'mysql.md')), 'MySQL (PlanetScale) consolidado em database-hub');
     assert.ok(fs.existsSync(path.join(skillsDir, 'database-hub', 'references', 'prisma-cli.md')), 'Prisma consolidado em database-hub');
     assert.ok(fs.existsSync(path.join(skillsDir, 'database-hub', 'references', 'firebase-firestore.md')), 'Firebase consolidado em database-hub');
+    assert.ok(fs.existsSync(path.join(skillsDir, 'engineering-craft', 'SKILL.md')), '15º Hub soberano engineering-craft instalado');
+    const craftRefs = path.join(skillsDir, 'engineering-craft', 'references');
+    assert.ok(fs.existsSync(path.join(craftRefs, 'prototype', 'SKILL.md')), 'prototype/SKILL.md preservado em subpasta');
+    assert.ok(fs.existsSync(path.join(craftRefs, 'prototype', 'LOGIC.md')), 'prototype/LOGIC.md irmão preservado');
+    assert.ok(fs.existsSync(path.join(craftRefs, 'prototype', 'UI.md')), 'prototype/UI.md irmão preservado');
+    assert.ok(fs.existsSync(path.join(craftRefs, 'codebase-design', 'DEEPENING.md')), 'codebase-design/DEEPENING.md irmão preservado');
+    assert.ok(fs.existsSync(path.join(craftRefs, 'codebase-design', 'DESIGN-IT-TWICE.md')), 'codebase-design/DESIGN-IT-TWICE.md irmão preservado');
+    assert.ok(fs.existsSync(path.join(craftRefs, 'improve-codebase-architecture', 'HTML-REPORT.md')), 'improve-codebase-architecture/HTML-REPORT.md irmão preservado');
+    assert.ok(fs.existsSync(path.join(craftRefs, 'writing-for-agents', 'SKILL-MECHANICS.md')), 'writing-for-agents/SKILL-MECHANICS.md irmão preservado');
+    assert.ok(fs.existsSync(path.join(craftRefs, 'retro.md')), 'retro consolidado como arquivo único retro.md');
+    consolidateSkillHubs(skillsDir);
+    const craftSkillMd = fs.readFileSync(path.join(skillsDir, 'engineering-craft', 'SKILL.md'), 'utf8');
+    assert.match(craftSkillMd, /references\/prototype\/SKILL\.md/, 'GF-02: índice aponta caminho relativo real em subpasta após idempotência');
+    assert.match(craftSkillMd, /references\/retro\.md/, 'GF-02: índice aponta retro.md após idempotência');
+    assert.doesNotMatch(craftSkillMd, /\.md\.md/, 'GF-02: nunca duplica sufixo .md no índice do hub');
     assert.ok(fs.existsSync(path.join(skillsDir, 'safe-anything', 'SKILL.md')), 'Hub safe-anything instalado (fallback offline)');
     assert.ok(fs.existsSync(path.join(skillsDir, 'deep-research', 'SKILL.md')), 'Hub deep-research instalado (fallback offline)');
     assert.equal(fs.existsSync(path.join(skillsDir, 'mcp-ecosystem-guide')), false, 'Skill aposentada removida');

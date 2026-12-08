@@ -53,7 +53,7 @@ Antes de planejar, refatorar ou codificar neste repositório, obedeça a este hu
 - **`PLAN`:** `egm-goldfish-review` + `using-agent-skills/references/planning-and-task-breakdown.md` + `dag-slice-orchestrator` + `mantis-advise` (Shift-Left)
 - **`BUILD` (TDD):** `using-agent-skills/references/{test-driven-development,incremental-implementation,code-simplification}.md` + `clean-code-audit`
 - **`VERIFY / REVIEW`:** `using-agent-skills/references/code-review-and-quality.md` + `web-quality-audit` (UI) + `egm-goldfish-review` | Profunda: `mantis-meta-agent`
-- **`SHIP`, Dados & Skills:** `using-agent-skills/references/{git-workflow-and-versioning,shipping-and-launch}.md` | `archify` | `database-hub` | `skill-studio` (criar/auditar skills)
+- **`SHIP`, Dados & Skills:** `using-agent-skills/references/{git-workflow-and-versioning,shipping-and-launch}.md` | `archify` | `database-hub` | `skill-studio` | `engineering-craft` (prototype/design/arch/retro/writing)
 
 ### 1.7 Transparência Enxuta no Chat
 Ao concluir, entregue **resumo executivo compacto (3–5 linhas)** com mudanças e micro-gate verde.

@@ -4,7 +4,7 @@
  * bin/init-harness.mjs — Aegis Harness Polyglot Node.js Bootstrapper
  *
  * Detecta stacks políglotas (TS/JS, Python, PHP, Go, Rust, Java, C#), sincroniza
- * 75 Agent Skills consolidadas em 14 Hubs idempotentes e instala bridges Multi-IDE.
+ * 81 Agent Skills consolidadas em 15 Hubs idempotentes e instala bridges Multi-IDE.
  */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -76,7 +76,11 @@ const HUB_MAP = {
     'prisma-cli', 'prisma-client-api',
     'firebase-basics', 'firebase-firestore',
   ],
+  'engineering-craft': [
+    'codebase-design', 'improve-codebase-architecture', 'prototype', 'retro', 'writing-for-agents',
+  ],
 };
+const PRESERVE_SIBLING_MD_HUBS = new Set(['engineering-craft']);
 const RETIRED_SKILLS = ['mcp-ecosystem-guide', 'skill-inspector'];
 const MANTIS_ISOLATED_TOP = new Set(['mantis-meta-agent', 'mantis-advise']);
 const LEGACY_PY_GATE_MIGRATIONS = [
@@ -429,30 +433,51 @@ function syncUpstreamSkills(upstream, targetSkillsDir, syncOpts) {
   }
 }
 
-function moveSubSkillIntoReferences(targetSkillsDir, refsDir, subName) {
+function hasSiblingMarkdownFiles(dirPath) {
+  return fs.readdirSync(dirPath, { withFileTypes: true }).some(
+    (entry) => entry.isFile() && entry.name.endsWith('.md') && entry.name !== 'SKILL.md'
+  );
+}
+
+function resolveConsolidatedRef(refsDir, subName) {
+  if (fs.existsSync(path.join(refsDir, subName, 'SKILL.md'))) return `${subName}/SKILL.md`;
+  if (fs.existsSync(path.join(refsDir, `${subName}.md`))) return `${subName}.md`;
+  return null;
+}
+
+function moveSubSkillIntoReferences({ targetSkillsDir, refsDir, subName, preserveSiblings = false }) {
   const srcDir = path.join(targetSkillsDir, subName);
   const destMd = path.join(refsDir, `${subName}.md`);
   if (fs.existsSync(srcDir)) {
-    const srcMd = path.join(srcDir, 'SKILL.md');
-    if (fs.existsSync(srcMd)) fs.copyFileSync(srcMd, destMd);
-    for (const subEntry of fs.readdirSync(srcDir, { withFileTypes: true })) {
-      if (subEntry.isDirectory()) {
-        copyDirRecursive(path.join(srcDir, subEntry.name), path.join(refsDir, subName, subEntry.name));
+    if (preserveSiblings && hasSiblingMarkdownFiles(srcDir)) {
+      if (fs.existsSync(destMd)) fs.rmSync(destMd, { force: true });
+      copyDirRecursive(srcDir, path.join(refsDir, subName));
+    } else {
+      const srcMd = path.join(srcDir, 'SKILL.md');
+      if (fs.existsSync(srcMd)) fs.copyFileSync(srcMd, destMd);
+      for (const subEntry of fs.readdirSync(srcDir, { withFileTypes: true })) {
+        if (subEntry.isDirectory()) {
+          copyDirRecursive(path.join(srcDir, subEntry.name), path.join(refsDir, subName, subEntry.name));
+        }
       }
     }
     fs.rmSync(srcDir, { recursive: true, force: true });
   }
-  return fs.existsSync(destMd);
+  return resolveConsolidatedRef(refsDir, subName);
 }
 
 const HUB_GUARDRAIL_NOTES = {
   archify: '> **Aegis Offline Guardrail:** sempre execute scripts do Archify com `ARCHIFY_UPDATE_CHECK_DISABLED=1` (as versões são geridas pelo Aegis via `sources.manifest.json`).',
+  'engineering-craft': '> **Aegis Guardrail:** use `docs/DIRETRIZES_DOMINIO.md` (Seção 2) no lugar de `GLOSSARY.md` e nunca oficialize termos sem confirmação do usuário; salve protótipos standalone em `scratch/prototypes/`.',
 };
 
 function upsertHubIndexBlock(hubSkillMd, { heading, refNames, note = '' }) {
   if (refNames.length === 0 || !fs.existsSync(hubSkillMd)) return;
   const current = fs.readFileSync(hubSkillMd, 'utf8');
-  const lines = refNames.sort().map((name) => `- \`references/${name}.md\``).join('\n');
+  const lines = [...refNames]
+    .sort()
+    .map((name) => `- \`references/${name.endsWith('.md') ? name : `${name}.md`}\``)
+    .join('\n');
   const noteBlock = note ? `\n\n${note}` : '';
   const block = `<!-- AEGIS-HUB-INDEX:START -->\n## ${heading}\n${lines}${noteBlock}\n<!-- AEGIS-HUB-INDEX:END -->`;
   const updated = current.includes('<!-- AEGIS-HUB-INDEX:START -->')
@@ -474,14 +499,14 @@ export function consolidateMantisHubSkill(targetSkillsDir) {
   const moved = [];
   for (const entry of fs.readdirSync(targetSkillsDir, { withFileTypes: true })) {
     if (!entry.isDirectory() || !entry.name.startsWith('mantis-') || MANTIS_ISOLATED_TOP.has(entry.name)) continue;
-    if (moveSubSkillIntoReferences(targetSkillsDir, refsDir, entry.name)) moved.push(entry.name);
+    if (moveSubSkillIntoReferences({ targetSkillsDir, refsDir, subName: entry.name })) moved.push(entry.name);
   }
   upsertHubIndexBlock(path.join(hubDir, 'SKILL.md'), { heading: 'Estágios Consolidados em `references/`', refNames: moved });
   return moved.sort();
 }
 
 /**
- * Consolida as 75 Agent Skills nos 14 Hubs canônicos com índice idempotente e limpeza de upgrades.
+ * Consolida as 81 Agent Skills nos 15 Hubs canônicos com índice idempotente e limpeza de upgrades.
  * Exemplo: consolidateSkillHubs(path.join(targetDir, '.agents', 'skills'));
  * @param {string} targetSkillsDir
  */
@@ -495,7 +520,10 @@ export function consolidateSkillHubs(targetSkillsDir) {
     if (!fs.existsSync(hubDir) || subSkills.length === 0) continue;
     const refsDir = path.join(hubDir, 'references');
     fs.mkdirSync(refsDir, { recursive: true });
-    const activeRefs = subSkills.filter((sub) => moveSubSkillIntoReferences(targetSkillsDir, refsDir, sub));
+    const preserveSiblings = PRESERVE_SIBLING_MD_HUBS.has(hubName);
+    const activeRefs = subSkills
+      .map((sub) => moveSubSkillIntoReferences({ targetSkillsDir, refsDir, subName: sub, preserveSiblings }))
+      .filter(Boolean);
     upsertHubIndexBlock(path.join(hubDir, 'SKILL.md'), {
       heading: 'Sub-Skills Consolidadas (`references/`)',
       refNames: activeRefs,

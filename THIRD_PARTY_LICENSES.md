@@ -22,6 +22,8 @@ It redistributes offline fallback snapshots of third-party Agent Skills under `s
 | `planetscale-database-skills` | https://github.com/planetscale/database-skills | MIT | `f6ed002d03084cb39c01d1d58904d47a36f5322a` |
 | `prisma-skills` | https://github.com/prisma/skills | MIT | `8bc720f16102b3acce16e789c027f19b26492e87` |
 | `firebase-agent-skills` | https://github.com/firebase/agent-skills | Apache-2.0 | `2651897b88c2dd3313f4f1b348d46f42ec0b420f` |
+| `mattpocock-engineering` | https://github.com/mattpocock/skills | MIT | `b2fb44151ea2afdfc7a15b5928eff495285e2dc4` |
+| `mattpocock-productivity` | https://github.com/mattpocock/skills | MIT | `b2fb44151ea2afdfc7a15b5928eff495285e2dc4` |
 
 ---
 
