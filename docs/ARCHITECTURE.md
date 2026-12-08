@@ -26,8 +26,8 @@ O Aegis não utiliza banco de dados externo. Todo estado de governança é persi
    - Validado fisicamente pelo `aegis-hook-guard.mjs` tanto no interceptador `PreToolUse` (bloqueando código-fonte sem `planValidatedAt`) quanto no `.git/hooks/pre-commit`.
 2. **Reserva de Planos & Hard Sandbox (`.git/active-plans/`):**
    - Gerenciado por `plan-collision.mjs` para impedir colisões entre *issues* paralelas e capturar/reverter *snapshots* SHA-256 por fatia DAG (`snapshot-slice` / `verify-slice --revert-unauthorized`).
-3. **Cache de Portões (`.git/aegis-gate-cache.json`) & Telemetria (`scratch/finops_history.jsonl`):**
-   - Cache por escopo baseado em `HEAD` + *hashes* de arquivos alterados para acelerar reexecuções limpas; telemetria FinOps persistida em JSONL e consolidada em `docs/FINOPS_HISTORY.md`.
+3. **Cache de Portões (`.git/aegis-gate-cache.json`) & Telemetria FinOps (`.git/aegis-finops-pending.json`, `scratch/finops_history.jsonl`, `scratch/finops-pricing-cache.json`):**
+   - Cache por escopo baseado em `HEAD` + *hashes* de arquivos alterados para acelerar reexecuções limpas; motor de precificação aberto e data-driven (`configs/finops-pricing.json` + `finops-pricing-engine.mjs` + `sync-finops-pricing.mjs` via LiteLLM, com suporte a mídia generativa e modelos *self-hosted* em `harness.config.json`); registro automático pós-commit por delta de *watermark* (`finops-watermark.mjs` + `.git/hooks/post-commit`) consolidado em `docs/FINOPS_HISTORY.md`.
 
 ---
 
@@ -40,7 +40,7 @@ flowchart TD
     B4["4. Ecossistema (75 em 15 Hubs)<br/>sources.manifest.json (SHA-40) + fallback-cache"]
     B5["5. Motores Determinísticos (Sensors)<br/>blast-radius, plan-collision, audit-verify, review"]
     B6["6. Estado & Carimbos<br/>.git/active-plans + .git/aegis-gate-stamp.json"]
-    B7["7. Fiscais de Execução (Runtime Guardrails)<br/>hooks.json / settings.json + .git/hooks/pre-commit + aegis-hook-guard"]
+    B7["7. Fiscais de Execução (Runtime Guardrails)<br/>hooks.json / settings.json + .git/hooks/pre-commit & post-commit + aegis-hook-guard"]
 
     B1 -->|"lê e atualiza"| B2
     B1 -->|"aciona"| B3
@@ -54,7 +54,7 @@ flowchart TD
 ---
 
 ## 4. Contratos de Execução, Multi-OS & Segurança Defensiva
-- **Imunidade a `CWE-78` (Command Injection):** `audit-verify.mjs` valida executáveis contra `ALLOWED_BINS`, rejeita metacaracteres de *shell* (`METACHARS`) e *flags* de avaliação inline (`-e`, `--eval`, `-c`, `-r`), executando via `execFile` sem *shell*.
+- **Imunidade a `CWE-78` (Command Injection) & `CWE-918` (SSRF):** `audit-verify.mjs` valida executáveis contra `ALLOWED_BINS`, rejeita metacaracteres de *shell* (`METACHARS`) e *flags* de avaliação inline (`-e`, `--eval`, `-c`, `-r`), executando via `execFile` sem *shell*; `finops-pricing-engine.mjs` valida `finops.customPricingUrl` exigindo HTTPS e bloqueando IPs privados/loopback/link-local e *Prototype Pollution*.
 - **Compatibilidade Multi-OS (Windows/Linux/macOS):**
   - Resolução segura de diretório de agente (`resolveAgentDirName`): exige `statSync(...).isDirectory()` para evitar falso positivo em filesystems *case-insensitive* (Windows/macOS) quando existe arquivo `.AGENT` na raiz.
   - Resolução explícita de wrappers `.cmd`/`.bat` e `npm`/`npx` via `resolveWinCommand` sem interpolação insegura.

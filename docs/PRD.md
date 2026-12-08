@@ -19,7 +19,7 @@
 - **Orçamentos e Limites Operacionais (FinOps & Contexto):**
   - Constituição raiz (`AGENTS.md`): `< 6 KB`; conjunto total de regras ativas (`.agents/rules/`): `< 22 KB`.
   - Camada de auditoria determinística (`blast-radius`, `audit-verify`, `scan-clean-code`, `aegis-hook-guard`, simulador adversarial): **0 *tokens* de LLM** (100% execução local).
-  - Telemetria FinOps obrigatória em entregas medidas via `compare-roi.mjs` (rastreamento recursivo de `transcript.jsonl` do pai e subagentes).
+  - Telemetria FinOps determinística pós-commit via `.git/hooks/post-commit` + `compare-roi.mjs` / `finops-watermark.mjs` (delta por *watermark* em `.git/aegis-finops-pending.json`, rastreamento recursivo pai + subagentes e catálogo aberto multi-provedor/self-hosted em `configs/finops-pricing.json`).
 - **Métricas de Sucesso (KPIs):**
   - **0%** de desvios de governança após os portões determinísticos e duplo auditor *Goldfish*;
   - **100%** (9/9) dos cenários adversariais bloqueados no simulador determinístico (`scripts/simulate-efficacy.mjs`);
@@ -36,7 +36,7 @@
 | `RF-04` | Esteira de 12 Portões, Auto-Imunização *Mantis* & Tríade Viva *In-Place* | Dado um conjunto de alterações, quando `audit-verify.mjs` executa sem *shell*, então valida lockfile, AST, fronteiras, código morto, tipos, testes, 22 regras *Clean Code*, orçamento `< 22 KB`, `aegis-surface-hash`, vacinas `TM-*` e integridade *in-place* (Anti-Tripona) da Tríade Viva. | P0 |
 | `RF-05` | Isolamento de Fatias DAG (*Hard Sandbox* SHA-256) | Dado um plano multi-fatia, quando um trabalhador modifica arquivo fora de sua fatia autorizada, então `plan-collision.mjs verify-slice --revert-unauthorized` detecta a divergência SHA-256 e reverte a mutação não autorizada. | P0 |
 | `RF-06` | Consolidação *Hub-Skill* & *Fallback* Offline | Dado o catálogo de 81 *skills* fixadas por `SHA-40` em `sources.manifest.json`, quando o instalador executa (online ou `--offline`), então consolida os 15 hubs canônicos de forma idempotente e sem dependência de rede externa. | P1 |
-| `RF-07` | Telemetria FinOps & Simulação Adversarial | Dado um avaliador sem chaves de API, quando executa `node scripts/simulate-efficacy.mjs`, então reproduz 9 ataques determinísticos com scorecard objetivo; em entregas com LLM, `compare-roi.mjs` contabiliza custo real e *cache hit*. | P1 |
+| `RF-07` | Telemetria FinOps Aberta & Simulação Adversarial | Dado um avaliador sem chaves de API, quando executa `node scripts/simulate-efficacy.mjs`, então reproduz 9 ataques determinísticos com scorecard objetivo; em entregas com LLM, `.git/hooks/post-commit` + `compare-roi.mjs` contabilizam automaticamente o delta de custo multi-provedor/mídia e *cache hit* sem contagem dupla. | P1 |
 
 ---
 

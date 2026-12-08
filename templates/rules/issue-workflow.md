@@ -34,3 +34,7 @@ Este módulo define o protocolo universal de ciclo de vida de Issues e Épicos, 
 
 4. **Checkpoint E2E por Label (`e2e:checkpoint`):**
    - Sempre que concluir uma issue marcada com a label `e2e:checkpoint`, **pare antes do próximo bloco**, rode a verificação E2E (`Playwright` / `chrome-devtools-mcp`) e entregue ao usuário um **roteiro curto de 3 a 5 passos** do que vale testar manualmente no navegador.
+
+5. **Registro FinOps Determinístico Pós-Commit (Sem Perguntar):**
+   - O hook `.git/hooks/post-commit` aciona automaticamente `scripts/compare-roi.mjs --post-commit --no-auto-sync` após cada commit, contabilizando apenas o delta de passos desde o último commit via *watermark* em `.git/aegis-finops-pending.json` e gravando em `docs/FINOPS_HISTORY.md` + `scratch/finops_history.jsonl`.
+   - Nunca pergunte ao usuário se deve registrar o histórico FinOps ao final de um commit; caso o repositório ainda não tenha o hook instalado, execute `node scripts/compare-roi.mjs --post-commit --no-auto-sync` diretamente após o commit.

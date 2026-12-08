@@ -148,7 +148,7 @@ Measured across isolated worktrees using `scripts/compare-roi.mjs` (recursive `t
 | **6-Module Feature (`v3`, DAG `flash`+Neon vs. Neon)** | **`0%` vs `34.6%` / `26.9%`** | **`+189.7%` / `+154.5%`** | `+478.8%` / `+237.1%` | `+320.1%` / `+115.5%` |
 | **DAG Calibration `v4` (`flash` declarative vs. Neon 1:1)** | **`0%` both** | `8 vs 7` (`V4-A`) / `73 vs 24` (`V4-C`) | `+149.5%` (`V4-A`) / `+276%` (`V4-C`) | **`-36.9%` to `-41.3%`** *(declarative/≤4 files)* / `+135.2%` *(10-mod DAG vs. Single Session)* |
 
-*(Full audit trail and CLI commands in [`docs/FINOPS_HISTORY.md`](./docs/FINOPS_HISTORY.md) and Slides 14–15 of the interactive deck.)*
+*(Full audit trail, open multi-provider/self-hosted pricing catalog in `configs/finops-pricing.json` with monthly LiteLLM sync & generative media tracking, and deterministic `.git/hooks/post-commit` commit-delta recording via `.git/aegis-finops-pending.json` in [`docs/FINOPS_HISTORY.md`](./docs/FINOPS_HISTORY.md) and Slides 14–15 of the interactive deck.)*
 
 ---
 

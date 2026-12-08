@@ -17,6 +17,8 @@
 
 | Termo Canônico Oficial | Significado no Domínio | Termos Legados / Proibidos (Banidos do Código e UI) |
 | :--- | :--- | :--- |
+| **Tríade Constitucional** | Conjunto dos 3 documentos vivos de estado atual (`docs/PRD.md`, `docs/ARCHITECTURE.md`, `docs/DIRETRIZES_DOMINIO.md`) mantidos *in-place* e auditados pelo `living-docs-check.mjs`. | *wiki*, *spec estática* |
+| **Acervo Documental** | Conjunto completo da documentação viva e de vitrine do projeto: `README*.md`, `docs/` (incluindo a Tríade Constitucional e arquivos raiz que atuam como índices/apontadores para subpastas temáticas quando particionados por tamanho, ex.: `docs/prd/`, `docs/architecture/`, `docs/diretrizes/`) e `workspace/kb/THREAT_MODEL.md` (Mantis). | *docs soltos*, *wiki avulsa* |
 | *Defina o Termo Canônico 1* | Explicação exata da entidade ou processo | *Ex.: termo antigo ou ambíguo* |
 | *Defina o Termo Canônico 2* | Explicação exata da entidade ou processo | *Ex.: apelido informal de tabela* |
 

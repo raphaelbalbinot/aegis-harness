@@ -148,7 +148,7 @@ Medido em sandboxes isolados via `scripts/compare-roi.mjs` (telemetria recursiva
 | **Feature 6 Módulos (`v3`, DAG `flash`+Neon vs. Neon)** | **`0%` vs `34.6%` / `26.9%`** | **`+189.7%` / `+154.5%`** | `+478.8%` / `+237.1%` | `+320.1%` / `+115.5%` |
 | **Calibragem DAG `v4` (`flash` declarativo vs. Neon 1:1)** | **`0%` ambos** | `8 vs 7` (`V4-A`) / `73 vs 24` (`V4-C`) | `+149.5%` (`V4-A`) / `+276%` (`V4-C`) | **`-36.9%` a `-41.3%`** *(declarativas/≤4 arqs)* / `+135.2%` *(10 mód. DAG vs. Sessão Única)* |
 
-*(Trilha completa de auditoria e comandos CLI em [`docs/FINOPS_HISTORY.md`](./docs/FINOPS_HISTORY.md) e nos Slides 14–15 da apresentação interativa.)*
+*(Trilha completa de auditoria, catálogo aberto multi-provedor/self-hosted em `configs/finops-pricing.json` com sync mensal via LiteLLM e rastreamento de mídia generativa, e registro automático pós-commit por delta de watermark em `.git/hooks/post-commit` + `.git/aegis-finops-pending.json` em [`docs/FINOPS_HISTORY.md`](./docs/FINOPS_HISTORY.md) e nos Slides 14–15 da apresentação interativa.)*
 
 ---
 

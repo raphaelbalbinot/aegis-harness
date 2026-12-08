@@ -14,14 +14,16 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { aggregateStepsIntoBuckets, formatTokensCompact } from './aegis-finops-telemetry.mjs';
+import { buildFinOpsMetricsSummary, runPostCommitFinOpsRecorder } from './finops-watermark.mjs';
 import { ensurePricingSyncedAsync } from './sync-finops-pricing.mjs';
+
+export { runPostCommitFinOpsRecorder };
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const PARENT_DIR = path.resolve(__dirname, '..');
 const REPO_ROOT = path.basename(PARENT_DIR) === 'templates' ? path.resolve(PARENT_DIR, '..') : PARENT_DIR;
 const PERCENT_SCALE = 100;
-const MS_PER_SECOND = 1000;
 const ENRICHED_AB_MIN_COLS = 10;
 const ENRICHED_PASSIVE_MIN_COLS = 13;
 const UUID_SUBAGENT_REGEX = /\\*"conversationId\\*"\s*:\s*\\*"([0-9a-f-]{8,64})\\*"/gi;
@@ -78,19 +80,6 @@ export function extractChildConversationIds(steps) {
 }
 
 /**
- * Calcula a duração aproximada em segundos a partir dos timestamps presentes nos passos.
- * @param {Array<Record<string, any>>} steps
- * @returns {number}
- */
-function computeWallClockSeconds(steps) {
-  const timestamps = steps
-    .map((step) => Date.parse(String(step?.timestamp ?? step?.created_at ?? '')))
-    .filter((ms) => Number.isFinite(ms));
-  if (timestamps.length < 2) return 0;
-  return Math.max(0, Math.round((Math.max(...timestamps) - Math.min(...timestamps)) / MS_PER_SECOND));
-}
-
-/**
  * Resolve o caminho do `transcript.jsonl` de um `conversationId` no diretório `brainDir`.
  * @param {string} brainDir
  * @param {string} conversationId
@@ -102,25 +91,6 @@ function resolveTranscriptPath(brainDir, conversationId) {
     throw new RangeError(`conversationId inválido: recebido ${JSON.stringify(conversationId)}, esperado [0-9a-zA-Z_-]+`);
   }
   return path.join(brainDir, safeId, '.system_generated', 'logs', 'transcript.jsonl');
-}
-
-function serializeModelBuckets(modelMap) {
-  return Array.from(modelMap.values())
-    .filter((row) => row.calls > 0)
-    .map((row) => ({
-      model: row.label,
-      canonicalModel: row.canonicalModel,
-      modality: row.modality,
-      tierLabel: row.tierLabel,
-      matched: row.matched,
-      calls: row.calls,
-      mediaUnits: row.mediaUnits,
-      inputTokens: row.inputTokens,
-      cacheReadTokens: row.cacheReadTokens,
-      outputTokens: row.outputTokens,
-      realUsd: Number(row.realUsd.toFixed(4)),
-      noCacheUsd: Number(row.noCacheUsd.toFixed(4)),
-    }));
 }
 
 function accumulateModelRow(merged, item) {
@@ -167,21 +137,8 @@ function walkConversationTree({ rootId, brainDir, visited }) {
 function collectSingleRootTree({ rootId, brainDir, visited, rootDir, strict }) {
   const { allSteps, trackedChildConversationIds } = walkConversationTree({ rootId, brainDir, visited });
   const { totalBucket, modelMap, unmappedModels } = aggregateStepsIntoBuckets(allSteps, { rootDir, strict, trackedChildConversationIds });
-  const totalIn = totalBucket.inputTokens + totalBucket.cacheReadTokens;
-  return {
-    conversationId: rootId,
-    calls: totalBucket.calls,
-    subagents: trackedChildConversationIds.size,
-    inputTokens: totalBucket.inputTokens,
-    cacheReadTokens: totalBucket.cacheReadTokens,
-    outputTokens: totalBucket.outputTokens,
-    cacheHitPct: totalIn > 0 ? Number(((totalBucket.cacheReadTokens / totalIn) * PERCENT_SCALE).toFixed(1)) : 0,
-    realUsd: Number(totalBucket.realUsd.toFixed(4)),
-    noCacheUsd: Number(totalBucket.noCacheUsd.toFixed(4)),
-    wallClockSeconds: computeWallClockSeconds(allSteps),
-    byModel: serializeModelBuckets(modelMap),
-    unmappedModels,
-  };
+  const summary = buildFinOpsMetricsSummary({ totalBucket, modelMap, unmappedModels, subagentsCount: trackedChildConversationIds.size, steps: allSteps });
+  return { conversationId: rootId, ...summary };
 }
 
 /**
@@ -387,12 +344,15 @@ const CLI_VALUE_HANDLERS = new Map([
   ['--deviations-pct', (args, raw) => { args.deviationsPct = parseBoundedMetric({ flagName: '--deviations-pct', rawValue: raw, min: 0, max: PERCENT_SCALE }); }],
   ['--spec-drift-pct', (args, raw) => { args.specDriftPct = parseBoundedMetric({ flagName: '--spec-drift-pct', rawValue: raw, min: 0, max: PERCENT_SCALE }); }],
   ['--tests-count', (args, raw) => { args.testsCount = parseBoundedMetric({ flagName: '--tests-count', rawValue: raw, min: 0, max: Number.MAX_SAFE_INTEGER, integer: true }); }],
+  ['--state-file', (args, raw) => { args.stateFile = path.resolve(raw); }],
+  ['--brain-dir', (args, raw) => { args.brainDir = path.resolve(raw); }],
 ]);
 
 const CLI_BOOL_FLAGS = new Map([
   ['--record', 'record'],
   ['--json', 'json'],
   ['--amend', 'amend'],
+  ['--post-commit', 'postCommit'],
   ['--strict-pricing', 'strictPricing'],
   ['--no-auto-sync', 'noAutoSync'],
 ]);
@@ -406,9 +366,9 @@ export function resolveCommitLabel(repoRoot = REPO_ROOT) {
   }
 }
 
-/** Inclui `docs/FINOPS_HISTORY.md` no commit HEAD via `git commit --amend --no-edit --no-verify`. */
+/** Inclui `docs/FINOPS_HISTORY.md` no commit HEAD via `git commit --amend --no-edit --no-verify` com guarda anti-loop (GF-01). */
 export function amendFinOpsHistoryDoc(docPath, repoRoot = REPO_ROOT) {
-  const opts = { cwd: repoRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] };
+  const opts = { cwd: repoRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, AEGIS_POST_COMMIT_ACTIVE: '1' } };
   execFileSync('git', ['add', '--', docPath], opts);
   execFileSync('git', ['commit', '--amend', '--no-edit', '--no-verify'], opts);
 }
@@ -418,7 +378,7 @@ export function amendFinOpsHistoryDoc(docPath, repoRoot = REPO_ROOT) {
  * @param {string[]} argv
  */
 export function parseCliArguments(argv) {
-  const args = { baseline: [], aegis: [], scenario: 'issue', label: null, record: false, json: false, amend: false, strictPricing: false, noAutoSync: false, defects: 0, deviationsPct: null, specDriftPct: null, testsCount: null };
+  const args = { baseline: [], aegis: [], scenario: 'issue', label: null, stateFile: null, brainDir: null, record: false, json: false, amend: false, postCommit: false, strictPricing: false, noAutoSync: false, defects: 0, deviationsPct: null, specDriftPct: null, testsCount: null };
   for (let idx = 0; idx < argv.length; idx += 1) {
     const token = argv[idx];
     const boolKey = CLI_BOOL_FLAGS.get(token);
@@ -462,8 +422,14 @@ async function runCli() {
     process.exitCode = 1;
     return;
   }
+  if (args.postCommit) {
+    const outcome = await runPostCommitFinOpsRecorder({ repoRoot: REPO_ROOT, brainDir: args.brainDir ?? undefined, statePath: args.stateFile ?? undefined, conversationIds: args.aegis, scenario: args.scenario, label: args.label, amend: args.amend, noAutoSync: args.noAutoSync, strictPricing: args.strictPricing, recordFn: recordFinOpsHistory, amendFn: amendFinOpsHistoryDoc });
+    if (args.json) { process.stdout.write(`${JSON.stringify(outcome, null, 2)}\n`); return; }
+    if (!outcome.skipped) process.stdout.write(`FinOps pós-commit: ${outcome.label} — US$ ${outcome.metrics.realUsd.toFixed(2)} | ${outcome.metrics.calls} calls | Cache Hit: ${outcome.metrics.cacheHitPct}%\n`);
+    return;
+  }
   if (args.aegis.length === 0) {
-    process.stderr.write('Uso: node scripts/compare-roi.mjs --aegis <id1,id2> [--baseline <id3,id4>] [--scenario issue|epic] [--label "..."] [--strict-pricing] [--no-auto-sync] [--record] [--amend] [--json]\n');
+    process.stderr.write('Uso: node scripts/compare-roi.mjs --aegis <id1,id2> [--baseline <id3,id4>] [--scenario issue|epic] [--label "..."] [--post-commit] [--strict-pricing] [--no-auto-sync] [--record] [--amend] [--json]\n');
     process.exitCode = 1;
     return;
   }

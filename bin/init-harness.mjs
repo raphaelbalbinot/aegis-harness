@@ -665,6 +665,11 @@ function resolveGitHooksDir(targetDir) {
   const norm = resolved.replace(/\\/g, '/');
   const normRoot = path.resolve(targetDir).replace(/\\/g, '/');
   if (!norm.startsWith(`${normRoot}/`) && !norm.includes('/.git/worktrees/')) return null;
+  const commonDirFile = path.join(resolved, 'commondir');
+  if (fs.existsSync(commonDirFile)) {
+    const commonRel = fs.readFileSync(commonDirFile, 'utf8').trim();
+    if (commonRel) return path.join(path.resolve(resolved, commonRel), 'hooks');
+  }
   return path.join(resolved, 'hooks');
 }
 
@@ -694,6 +699,41 @@ export function installGitPreCommitHook(targetDir, { force = false, upgrade = fa
     '  echo "Aegis Pre-Commit: instale Node.js (>=20) e garanta scripts/aegis-hook-guard.mjs." >&2',
     '  exit 1',
     'fi',
+    '',
+  ].join('\n');
+  fs.writeFileSync(hookPath, script, { encoding: 'utf8', mode: 0o755 });
+}
+
+/**
+ * Instala Git hook `.git/hooks/post-commit` para registro FinOps determinístico por delta (GF-01/GF-07).
+ * No `--upgrade` (sem `--force`), preserva hooks customizados que não pertençam ao Aegis.
+ * @param {string} targetDir
+ * @param {{ force?: boolean; upgrade?: boolean }} [options]
+ */
+export function installGitPostCommitHook(targetDir, { force = false, upgrade = false } = {}) {
+  const hooksDir = resolveGitHooksDir(targetDir);
+  if (!hooksDir) return;
+  fs.mkdirSync(hooksDir, { recursive: true });
+  const hookPath = path.join(hooksDir, 'post-commit');
+  if (fs.existsSync(hookPath) && !force) {
+    if (!upgrade) return;
+    const existing = fs.readFileSync(hookPath, 'utf8');
+    if (!existing.includes('compare-roi.mjs')) return;
+  }
+  const script = [
+    '#!/usr/bin/env sh',
+    '# Aegis Harness — Registro FinOps determinístico pós-commit (delta por watermark)',
+    'if [ "${AEGIS_POST_COMMIT_ACTIVE:-0}" = "1" ]; then',
+    '  exit 0',
+    'fi',
+    'if command -v node >/dev/null 2>&1; then',
+    '  if [ -f "scripts/compare-roi.mjs" ]; then',
+    '    node scripts/compare-roi.mjs --post-commit --no-auto-sync || true',
+    '  elif [ -f "templates/scripts/compare-roi.mjs" ]; then',
+    '    node templates/scripts/compare-roi.mjs --post-commit --no-auto-sync || true',
+    '  fi',
+    'fi',
+    'exit 0',
     '',
   ].join('\n');
   fs.writeFileSync(hookPath, script, { encoding: 'utf8', mode: 0o755 });
@@ -810,16 +850,19 @@ function finalizeBootstrapGitState({ targetDir, opts, gitState }) {
   const hookOpts = { force: opts.force, upgrade: opts.upgrade };
   if (!opts.commit) {
     installGitPreCommitHook(targetDir, hookOpts);
+    installGitPostCommitHook(targetDir, hookOpts);
     cliPrint('💡 [Próximo Passo] Revise `git status` e faça um commit isolado do Aegis antes da primeira feature (ou use `--commit` em árvores limpas).');
     return;
   }
   if (!gitState.isRepoRoot) {
     installGitPreCommitHook(targetDir, hookOpts);
+    installGitPostCommitHook(targetDir, hookOpts);
     cliPrint('⚠️  [Aegis --commit] Pasta alvo não é raiz de um repositório Git — commit ignorado.');
     return;
   }
   if (!gitState.wasClean) {
     installGitPreCommitHook(targetDir, hookOpts);
+    installGitPostCommitHook(targetDir, hookOpts);
     cliPrint('⚠️  [Aegis --commit] Árvore Git já possuía alterações prévias — commit automático recusado para preservar seu trabalho.');
     return;
   }
@@ -827,10 +870,12 @@ function finalizeBootstrapGitState({ targetDir, opts, gitState }) {
   if (!gitState.hadPreCommitHook) {
     commitBootstrapChanges({ targetDir, mode });
     installGitPreCommitHook(targetDir, hookOpts);
+    installGitPostCommitHook(targetDir, hookOpts);
     return;
   }
   installGitPreCommitHook(targetDir, hookOpts);
   commitBootstrapChanges({ targetDir, mode });
+  installGitPostCommitHook(targetDir, hookOpts);
 }
 
 async function reconcileMarkdownOnUpgrade({ targetPath, relPath, templateContent, force, upgrade, interactive, diffs }) {

@@ -4,12 +4,15 @@ Este documento centraliza o histórico real de consumo de tokens, tempo de máqu
 
 ## Como Registrar Medições (`scripts/compare-roi.mjs`)
 
+- **Automático pós-commit (padrão):** o hook `.git/hooks/post-commit` executa `node scripts/compare-roi.mjs --post-commit --no-auto-sync` após cada commit, contabilizando exclusivamente o delta de passos (`commit_n-1 → commit_n`) via *watermark* em `.git/aegis-finops-pending.json`.
+- **Manual / A/B:**
+
 ```powershell
-# Registrar entrega concluída no histórico contínuo (usa o título do commit HEAD e anexa via --amend)
-node scripts/compare-roi.mjs --aegis <conv-id-1,conv-id-2> --scenario issue --record --amend
+# Registrar entrega manual ou comparativo A/B no histórico contínuo
+node scripts/compare-roi.mjs --aegis <conv-id-1,conv-id-2> --scenario issue --record
 ```
 
-*(O script varre recursivamente o `transcript.jsonl` da conversa pai + todos os subagentes filhos invocados via `invoke_subagent` e persiste os dados brutos em `scratch/finops_history.jsonl`.)*
+*(O script varre recursivamente o `transcript.jsonl` da conversa pai + todos os subagentes filhos invocados via `invoke_subagent`, aplica precificação multi-provedor via `configs/finops-pricing.json` e persiste os dados brutos em `scratch/finops_history.jsonl`.)*
 
 ---
 

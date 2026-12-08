@@ -30,6 +30,8 @@
 | **Carimbo de Portão** | Selo criptográfico em `.git/aegis-gate-stamp.json` emitido por `audit-verify` e `review --verify-goldfish` que libera o `pre-commit`. | *flag de bypass*, *cache de commit* |
 | **Smart Upgrade** | Atualização via `--upgrade` que renova o motor preservando rules/docs customizados e emitindo `scratch/upgrade-diff-report.md`. | *reinstalação*, *overwrite* |
 | **Tríade Constitucional** | Conjunto dos 3 documentos vivos de estado atual (`docs/PRD.md`, `docs/ARCHITECTURE.md`, `docs/DIRETRIZES_DOMINIO.md`) mantidos *in-place*. | *wiki*, *spec estática* |
+| **Acervo Documental** | Conjunto completo da documentação viva e de vitrine do projeto: `README.md`, `README.pt-BR.md`, `docs/` (incluindo a Tríade Constitucional, arquivos raiz que atuam como índices/apontadores para subpastas temáticas quando particionados como `docs/prd/`, `docs/presentation/{index,en}.html`, `docs/FINOPS_HISTORY.md`, `docs/TCC_AEGIS_HARNESS_ABNT.md`) e `workspace/kb/THREAT_MODEL.md` (Mantis). | *docs soltos*, *documentação dispersa* |
+| **Watermark FinOps** | Marcador de estado local em `.git/aegis-finops-pending.json` que registra o último `step_index` contabilizado por conversa para que `.git/hooks/post-commit` grave apenas o delta exato entre commits (`commit_n-1 → commit_n`). | *custo por conversa inteira*, *registro manual* |
 | **Fatia DAG (*Slice*)** | Unidade atômica e testável do grafo de dependências no `implementation_plan.md`, com BDD 1:1 e onda de execução definida. | *subtarefa solta* |
 
 ---
