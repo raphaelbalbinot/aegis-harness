@@ -13,6 +13,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { setupRecommendedMcps } from './mcp-setup.mjs';
 import { detectCustomRuleOverlaps, diffMarkdownSections, resolveUpgradeDiffInteractive, writeUpgradeDiffReport } from './lib/upgrade-diff.mjs';
+import { verifyThreatSurfaceAndVaccines } from '../templates/scripts/audit-verify.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -77,7 +78,8 @@ const HUB_MAP = {
     'firebase-basics', 'firebase-firestore',
   ],
   'engineering-craft': [
-    'codebase-design', 'improve-codebase-architecture', 'prototype', 'retro', 'writing-for-agents',
+    'ast-grep-structural-search', 'codebase-design', 'improve-codebase-architecture',
+    'property-and-mutation-testing', 'prototype', 'retro', 'writing-for-agents',
   ],
 };
 const PRESERVE_SIBLING_MD_HUBS = new Set(['engineering-craft']);
@@ -1018,6 +1020,16 @@ function syncBootstrapSkills({ manifest, targetSkillsDir, opts, globalSkillNames
   if (!opts.allSkills) consolidateSkillHubs(targetSkillsDir);
 }
 
+function capturePreUpgradeThreatState(opts) {
+  if (!opts.upgrade) return false;
+  const prev = verifyThreatSurfaceAndVaccines(opts.target);
+  return !prev.skipped && prev.ok;
+}
+
+function resyncThreatHashIfClean(targetDir, wasCleanBeforeUpgrade) {
+  if (wasCleanBeforeUpgrade) verifyThreatSurfaceAndVaccines(targetDir, { sync: true });
+}
+
 async function runBootstrapCli() {
   const opts = parseCliOptions(process.argv);
   const gitState = inspectGitBootstrapState(opts.target);
@@ -1037,11 +1049,13 @@ async function runBootstrapCli() {
   }
 
   const upgradeDiffs = [];
+  const wasThreatClean = capturePreUpgradeThreatState(opts);
   copyTemplateScripts(opts.target, { force: forceMotor, hasPython: Boolean(stack.hasPython) });
   installDocsAndConfigs(opts.target, stack, { force: opts.force, forceHooks: forceMotor });
   await installModularRules(opts.target, { force: opts.force, upgrade: opts.upgrade, interactive: opts.interactive, diffs: upgradeDiffs });
   await writeHarnessAndConstitution(opts.target, stack, { force: opts.force, upgrade: opts.upgrade, interactive: opts.interactive, agentHost, diffs: upgradeDiffs });
   installHostBridges({ opts, stack, agentHost, forceMotor });
+  resyncThreatHashIfClean(opts.target, wasThreatClean);
   setupRecommendedMcps({ harnessRoot: HARNESS_ROOT, targetDir: opts.target, agentHost, setupMcp: opts.setupMcp, mcpGlobalPath: opts.mcpGlobalPath, print: cliPrint });
   finalizeBootstrapGitState({ targetDir: opts.target, opts, gitState });
   reportUpgradeDiffs(opts.target, upgradeDiffs);

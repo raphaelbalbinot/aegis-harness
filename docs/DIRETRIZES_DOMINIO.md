@@ -39,8 +39,8 @@
 ## 3. Rubricas de Qualidade & Contratos de Evolução do Próprio Aegis
 - **Fidelidade Estrutural 1:1:** Todo arquivo, hub, regra ou script citado em `README.md`, `README.pt-BR.md`, `docs/presentation/{index,en}.html` ou `templates/` deve corresponder ao caminho e contagem reais no código-fonte (`bin/init-harness.mjs` e `sources.manifest.json`).
 - **Tolerância Zero de Qualidade no Código do Motor:**
-  - `npm run audit:clean-code` (`--enforce-zero-rules`): **0 violações** nas 22 regras de *Clean Code* (incluindo `R15 ≤ 3` parâmetros posicionais e `CRAP < 10`).
-  - `npm test`: **100%** da suíte de governança verde (`tests/governance/*.test.mjs`).
+  - `npm run audit:clean-code` (`--enforce-zero-rules`): **0 violações** nas 22 regras de *Clean Code* (incluindo `R15 ≤ 3` parâmetros posicionais, `CRAP < 10` e instruções `→ Como corrigir:` auto-remediáveis).
+  - `npm test`: **100%** da suíte de governança verde (`tests/governance/*.test.mjs`), zero *Test Tampering* (`.skip`/`.only`), integridade de links do Acervo Documental (*Doc-Gardening* 0-token), segurança `.mcp.json`/Unicode Bidi (`ASI04`) e mutação diferencial transparente (`≥ 80%` / `0` sobreviventes em segurança).
   - `node scripts/simulate-efficacy.mjs`: **9/9** cenários adversariais mitigados.
   - Apresentação interativa (`docs/presentation/`): paridade bilíngue (`index.html` e `en.html`), 0 cores hex literais em SVGs (apenas tokens `var(--...)`) e 0 emojis como ícones.
 - **Skills Soberanas do Núcleo (`skills/sovereign/`):** `egm-goldfish-review`, `dag-slice-orchestrator`, `clean-code-audit`, `skill-studio`, `database-hub` e `engineering-craft`.

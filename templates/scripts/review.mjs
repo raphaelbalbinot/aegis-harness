@@ -15,6 +15,7 @@ import { execFile, execFileSync } from 'node:child_process';
 import { computeIssueFinOpsMarkdown } from './aegis-finops-telemetry.mjs';
 import { recordGateStamp } from './aegis-hook-guard.mjs';
 import { buildLivingDocsAuditSection } from './living-docs-check.mjs';
+import { buildReviewContextSignalsSection } from './review-context-signals.mjs';
 import {
   buildWiringAndUiAuditSection,
   detectTestOnlyExports,
@@ -349,6 +350,14 @@ function buildArchitecturalDriftSignal(root, statusContent) {
   return `### ⚠️ LIVING_DOCS_DRIFT_CHECK\n- Manifestos/schemas alterados sem atualização em \`docs/ARCHITECTURE.md\` ou \`docs/PRD.md\`: ${manifests.map((m) => `\`${m}\``).join(', ')}.\n- **Ação para o 2º Auditor Goldfish:** verifique se houve mudança arquitetural ou de stack que exige sincronia in-place na Tríade Viva.`;
 }
 
+function assembleAuditSections({ root, statusContent, diffContent, planContent }) {
+  const wiringBase = buildWiringAndUiAuditSection(root, statusContent, diffContent);
+  const contextSignals = buildReviewContextSignalsSection({ root, statusContent, diffContent, planContent });
+  const livingDocsSection = buildLivingDocsAuditSection(root, statusContent);
+  const driftSignal = buildArchitecturalDriftSignal(root, statusContent);
+  return [wiringBase, contextSignals, livingDocsSection, driftSignal].filter(Boolean).join('\n\n');
+}
+
 function finalizeReviewDossier({ root, issueId, planPath, issueContent, planContent, bddChecklistContent, openIssuesContent, statusContent, diffContent, telemetryContent }) {
   const issueOrPlanHeader = issueId
     ? `- Requisitos Exclusivos da Issue #${issueId}:`
@@ -356,10 +365,7 @@ function finalizeReviewDossier({ root, issueId, planPath, issueContent, planCont
       ? '- Requisitos Extraídos do Plano de Implementação:'
       : '- Contexto da Alteração Pontual (Sem Issue/Plano):';
 
-  const wiringBase = buildWiringAndUiAuditSection(root, statusContent, diffContent);
-  const livingDocsSection = buildLivingDocsAuditSection(root, statusContent);
-  const driftSignal = buildArchitecturalDriftSignal(root, statusContent);
-  const wiringAuditContent = [wiringBase, livingDocsSection, driftSignal].filter(Boolean).join('\n\n');
+  const wiringAuditContent = assembleAuditSections({ root, statusContent, diffContent, planContent: planContent || issueContent });
   const prompt = `${buildReviewPromptText({
     issueOrPlanHeader,
     issueOrPlanContent: issueId ? issueContent : planContent,

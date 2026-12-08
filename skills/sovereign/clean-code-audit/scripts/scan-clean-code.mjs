@@ -1429,6 +1429,7 @@ if (isMainModule) {
           );
           for (const v of zeroViolations) {
             process.stderr.write(`  - [${v.ruleId}] ${v.file}:${v.line} — ${v.message}\n`);
+            if (v.suggestion) process.stderr.write(`    → Como corrigir: ${v.suggestion}\n`);
           }
           process.exit(1);
         }

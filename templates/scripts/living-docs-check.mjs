@@ -1,24 +1,27 @@
 #!/usr/bin/env node
+// @ts-check
 /**
- * templates/scripts/living-docs-check.mjs — Governança Determinística da Tríade Viva (Estado Atual In-Place)
+ * templates/scripts/living-docs-check.mjs — Governança Determinística da Tríade Viva & Doc-Gardening 0-Token
  *
- * Detecta apêndices cronológicos/incrementais ("tripona") em docs/{PRD,ARCHITECTURE,DIRETRIZES_DOMINIO}.md,
- * emite avisos consultivos de tamanho e sinaliza possível drift documental para o 2º Auditor Goldfish.
+ * 1. Bloqueia apêndices cronológicos/incrementais ("tripona") em docs/{PRD,ARCHITECTURE,DIRETRIZES_DOMINIO}.md.
+ * 2. Doc-Gardening Síncrono: valida links relativos Markdown no Acervo Documental (bloqueia links quebrados
+ *    em documentos tocados no diff; avisa consultivamente sobre passivos em documentos intocados).
  */
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
-const LIVING_DOC_PATHS = [
-  'docs/PRD.md',
-  'docs/ARCHITECTURE.md',
-  'docs/DIRETRIZES_DOMINIO.md',
-];
+const LIVING_DOC_PATHS = ['docs/PRD.md', 'docs/ARCHITECTURE.md', 'docs/DIRETRIZES_DOMINIO.md'];
+const EXTRA_ACERVO_CANDIDATES = ['README.md', 'README.pt-BR.md'];
 
 const BYTES_PER_KB = 1024;
 const MAX_ADVISORY_DOC_BYTES = 25 * BYTES_PER_KB;
 const MAX_ADVISORY_DOC_LINES = 400;
 const MIN_PROD_FILES_FOR_STALE_WARN = 2;
 const STATUS_LINE_RE = /^\s*(\?\?|[MADRCU?!]{1,2})\s+(.+)$/;
+const MD_LINK_RE = /!?\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g;
+const SKIP_SCHEME_RE = /^(?:https?:|mailto:|mdc:|conversation:|data:|javascript:|tel:|file:)/i;
+const EXEMPT_PREFIX_RE = /^(?:scratch|workspace|\.git)\//i;
 
 const APPEND_HEADING_PATTERNS = [
   /^#{2,3}\s+(?:Atualiza[cç][aã]o|Atualiza[cç][oõ]es|Changelog|Fase\s+\d+|Sprint\s+\d+)\b/i,
@@ -38,18 +41,20 @@ function scanDocForAppendHeadings(relPath, content) {
   const violations = [];
   const lines = content.split(/\r?\n/);
   let inFence = false;
-  for (let i = 0; i < lines.length; i++) {
+  for (let i = 0; i < lines.length; i += 1) {
     const trimmed = lines[i].trim();
     if (trimmed.startsWith('```')) {
       inFence = !inFence;
       continue;
     }
     if (inFence || !isAppendOnlyHeading(trimmed)) continue;
+    const remediation = `Edite a seção correspondente de ${relPath} in-place mantendo apenas o estado atual e remova o cabeçalho cronológico.`;
     violations.push({
       file: relPath,
       line: i + 1,
       heading: trimmed,
-      reason: 'Cabeçalho cronológico/incremental detectado (Anti-Tripona): edite a seção correspondente in-place e remova o trecho obsoleto.',
+      reason: `Cabeçalho cronológico/incremental detectado (Anti-Tripona). → Como corrigir: ${remediation}`,
+      remediation,
     });
   }
   return { violations, lineCount: lines.length };
@@ -61,33 +66,6 @@ function buildSizeWarning(relPath, byteSize, lineCount) {
   return `${relPath} está extenso (${kb} KB, ${lineCount} linhas) — sugestão consultiva: consolide seções e remova trechos obsoletos.`;
 }
 
-/**
- * Audita a Tríade Viva (`docs/{PRD,ARCHITECTURE,DIRETRIZES_DOMINIO}.md`) contra append cronológico (bloqueante)
- * e emite sugestões consultivas de consolidação por tamanho (não-bloqueante).
- * Exemplo: const res = checkLivingDocsHealth(process.cwd());
- * @param {string} repoRoot
- */
-export function checkLivingDocsHealth(repoRoot) {
-  const checkedFiles = [];
-  const violations = [];
-  const warnings = [];
-  for (const relPath of LIVING_DOC_PATHS) {
-    const absPath = path.join(repoRoot, relPath);
-    if (!fs.existsSync(absPath)) continue;
-    checkedFiles.push(relPath);
-    const content = fs.readFileSync(absPath, 'utf8');
-    const byteSize = Buffer.byteLength(content, 'utf8');
-    const { violations: docViolations, lineCount } = scanDocForAppendHeadings(relPath, content);
-    violations.push(...docViolations);
-    const warn = buildSizeWarning(relPath, byteSize, lineCount);
-    if (warn) warnings.push(warn);
-  }
-  if (checkedFiles.length === 0) {
-    return { ok: true, skipped: true, checkedFiles, violations, warnings };
-  }
-  return { ok: violations.length === 0, skipped: false, checkedFiles, violations, warnings };
-}
-
 function extractStatusEntries(statusContent) {
   const entries = [];
   for (const raw of String(statusContent ?? '').split(/\r?\n/)) {
@@ -95,10 +73,119 @@ function extractStatusEntries(statusContent) {
     if (!match) continue;
     const code = match[1];
     const rel = match[2].trim().replace(/^"+|"+$/g, '').replace(/\\/g, '/');
-    const relPath = rel.includes(' -> ') ? rel.split(' -> ').pop().trim() : rel;
+    const relPath = rel.includes(' -> ') ? rel.split(' -> ').pop()?.trim() ?? '' : rel;
     if (relPath) entries.push({ code, relPath });
   }
   return entries;
+}
+
+function resolveGitTouchedSet(repoRoot, explicitTouched) {
+  if (Array.isArray(explicitTouched)) {
+    return new Set(explicitTouched.map((f) => f.replace(/\\/g, '/')));
+  }
+  if (!fs.existsSync(path.join(repoRoot, '.git'))) return new Set();
+  try {
+    const out = execFileSync('git', ['status', '--porcelain'], {
+      cwd: repoRoot,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+      shell: false,
+    });
+    return new Set(extractStatusEntries(out).map((e) => e.relPath));
+  } catch {
+    return new Set();
+  }
+}
+
+function isTargetGitIgnored(repoRoot, relTarget) {
+  if (EXEMPT_PREFIX_RE.test(relTarget)) return true;
+  if (fs.existsSync(path.join(repoRoot, '.git'))) {
+    try {
+      execFileSync('git', ['check-ignore', '-q', '--', relTarget], { cwd: repoRoot, stdio: 'ignore', shell: false });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  const gitignorePath = path.join(repoRoot, '.gitignore');
+  if (!fs.existsSync(gitignorePath)) return false;
+  const rules = fs.readFileSync(gitignorePath, 'utf8').split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
+  return rules.some((rule) => relTarget === rule.replace(/\/+$/, '') || relTarget.startsWith(`${rule.replace(/\/+$/, '')}/`));
+}
+
+function resolveCandidateLinkTarget(repoRoot, docRelPath, rawTarget) {
+  const cleaned = rawTarget.replace(/^<|>$/g, '').split(/[?#]/)[0].trim();
+  if (!cleaned || rawTarget.startsWith('#') || SKIP_SCHEME_RE.test(rawTarget)) return null;
+  if (cleaned.includes('{{') || cleaned.includes('<') || cleaned.includes('*')) return null;
+  const baseDir = cleaned.startsWith('/') ? repoRoot : path.dirname(path.join(repoRoot, docRelPath));
+  const resolvedAbs = path.resolve(baseDir, cleaned.replace(/^\/+/, ''));
+  const normRoot = path.resolve(repoRoot);
+  if (resolvedAbs !== normRoot && !resolvedAbs.startsWith(`${normRoot}${path.sep}`)) return null;
+  const relTarget = path.relative(normRoot, resolvedAbs).replace(/\\/g, '/');
+  return { resolvedAbs, relTarget };
+}
+
+function scanMarkdownLinksInDoc({ repoRoot, docRelPath, content, isTouched }) {
+  const violations = [];
+  const warnings = [];
+  const lines = content.split(/\r?\n/);
+  let inFence = false;
+  for (let idx = 0; idx < lines.length; idx += 1) {
+    const rawLine = lines[idx];
+    if (rawLine.trim().startsWith('```')) {
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence) continue;
+    const withoutInlineCode = rawLine.replace(/`[^`]*`/g, '');
+    for (const match of withoutInlineCode.matchAll(MD_LINK_RE)) {
+      const targetInfo = resolveCandidateLinkTarget(repoRoot, docRelPath, match[1]);
+      if (!targetInfo || fs.existsSync(targetInfo.resolvedAbs) || isTargetGitIgnored(repoRoot, targetInfo.relTarget)) continue;
+      const remediation = `Atualize o link "${match[1]}" em ${docRelPath}:${idx + 1} para um caminho existente ou remova a referência órfã.`;
+      const reason = `Link documental quebrado para "${targetInfo.relTarget}" em ${docRelPath}:${idx + 1}. → Como corrigir: ${remediation}`;
+      if (isTouched) violations.push({ file: docRelPath, line: idx + 1, heading: match[1], reason, remediation });
+      else warnings.push(reason);
+    }
+  }
+  return { violations, warnings };
+}
+
+/**
+ * Audita a Tríade Viva contra append cronológico (bloqueante) e executa Doc-Gardening 0-token de links Markdown.
+ * @param {string} repoRoot
+ * @param {{ touchedFiles?: string[] }} [options]
+ */
+export function checkLivingDocsHealth(repoRoot, options = {}) {
+  const checkedFiles = [];
+  const violations = [];
+  const warnings = [];
+  const touchedSet = resolveGitTouchedSet(repoRoot, options.touchedFiles);
+
+  for (const relPath of LIVING_DOC_PATHS) {
+    const absPath = path.join(repoRoot, relPath);
+    if (!fs.existsSync(absPath)) continue;
+    checkedFiles.push(relPath);
+    const content = fs.readFileSync(absPath, 'utf8');
+    const { violations: appendViolations, lineCount } = scanDocForAppendHeadings(relPath, content);
+    violations.push(...appendViolations);
+    const linkRes = scanMarkdownLinksInDoc({ repoRoot, docRelPath: relPath, content, isTouched: touchedSet.has(relPath) });
+    violations.push(...linkRes.violations);
+    warnings.push(...linkRes.warnings);
+    const warn = buildSizeWarning(relPath, Buffer.byteLength(content, 'utf8'), lineCount);
+    if (warn) warnings.push(warn);
+  }
+  for (const extraRel of EXTRA_ACERVO_CANDIDATES) {
+    const absExtra = path.join(repoRoot, extraRel);
+    if (!fs.existsSync(absExtra)) continue;
+    const content = fs.readFileSync(absExtra, 'utf8');
+    const linkRes = scanMarkdownLinksInDoc({ repoRoot, docRelPath: extraRel, content, isTouched: touchedSet.has(extraRel) });
+    violations.push(...linkRes.violations);
+    warnings.push(...linkRes.warnings);
+  }
+  if (checkedFiles.length === 0 && violations.length === 0 && warnings.length === 0) {
+    return { ok: true, skipped: true, checkedFiles, violations, warnings };
+  }
+  return { ok: violations.length === 0, skipped: false, checkedFiles, violations, warnings };
 }
 
 function isStructuralChangeCode(code) {
@@ -106,30 +193,29 @@ function isStructuralChangeCode(code) {
 }
 
 /**
- * Monta seção de cobrança documental (Anti-Tripona & Stale Docs) para o dossiê do 2º Auditor Goldfish.
- * Exemplo: const md = buildLivingDocsAuditSection(process.cwd(), statusOut);
+ * Monta seção de cobrança documental (Anti-Tripona, Links & Stale Docs) para o dossiê do 2º Auditor Goldfish.
  * @param {string} repoRoot
  * @param {string} statusContent
  */
 export function buildLivingDocsAuditSection(repoRoot, statusContent) {
-  const health = checkLivingDocsHealth(repoRoot);
-  if (health.skipped) return '';
   const entries = extractStatusEntries(statusContent);
+  const health = checkLivingDocsHealth(repoRoot, { touchedFiles: entries.map((e) => e.relPath) });
+  if (health.skipped) return '';
   const livingTouched = entries.some((item) => LIVING_DOC_PATHS.includes(item.relPath));
   const prodEntries = entries.filter((item) => !HARNESS_META_RE.test(item.relPath));
   const hasStructuralProd = prodEntries.some((item) => isStructuralChangeCode(item.code));
   const staleWarning = !livingTouched && (prodEntries.length >= MIN_PROD_FILES_FOR_STALE_WARN || hasStructuralProd);
   if (health.ok && health.warnings.length === 0 && !staleWarning) return '';
 
-  const lines = ['## 📚 Auditoria da Tríade Viva (Estado Atual In-Place)'];
+  const lines = ['## 📚 Auditoria da Tríade Viva & Doc-Gardening (Estado Atual In-Place)'];
   for (const v of health.violations) {
-    lines.push(`- ❌ **[ANTI-TRIPONA]** \`${v.file}:${v.line}\` — \`${v.heading}\` (${v.reason})`);
+    lines.push(`- ❌ **[DOC_VIOLATION]** \`${v.file}:${v.line}\` — \`${v.heading}\` (${v.reason})`);
   }
   if (staleWarning) {
     lines.push(`- ⚠️ **Alerta de Sincronia da Tríade Viva (Anti-Drift):** ${prodEntries.length} arquivo(s) de produção alterado(s)/criado(s) sem atualização em \`docs/{PRD,ARCHITECTURE,DIRETRIZES_DOMINIO}.md\`. Verifique se houve mudança funcional, arquitetural ou de domínio que exija atualização in-place.`);
   }
   for (const w of health.warnings) {
-    lines.push(`- ℹ️ **Sugestão Consultiva:** ${w}`);
+    lines.push(`- ℹ️ **Sugestão Consultiva / Passivo Documental:** ${w}`);
   }
   return lines.join('\n');
 }

@@ -11,7 +11,10 @@ import {
   recordGateStamp,
 } from './aegis-hook-guard.mjs';
 import { isSecuritySurfaceFile } from './blast-radius.mjs';
+import { runDifferentialMutationCheck } from './aegis-diff-mutator.mjs';
 import { checkLivingDocsHealth } from './living-docs-check.mjs';
+import { auditMcpAndGovernanceConfigs } from './mcp-config-audit.mjs';
+import { analyzeTestDiffIntegrity } from './test-integrity-guard.mjs';
 
 export { checkLivingDocsHealth };
 
@@ -559,21 +562,65 @@ function loadVerifiedConfig(repoRoot) {
   return { config, gates };
 }
 
-function assertPostGateChecks({ repoRoot, ruleBudget, threatRes, skillsBudget, livingDocsRes }) {
-  if (!ruleBudget.ok) process.exit(1);
-  if (!threatRes.ok) {
-    process.stderr.write(`${JSON.stringify({ event: 'threat_surface_failed', ...threatRes })}\n`);
+function failWithRemediationList(eventName, violations) {
+  process.stderr.write(`${JSON.stringify({ event: eventName, count: violations.length })}\n`);
+  for (const v of violations) {
+    const loc = v.line ? `${v.file}:${v.line}` : v.file;
+    const msg = v.message ?? v.reason ?? 'Violação detectada';
+    process.stderr.write(`  - ${loc} — ${msg}\n`);
+    if (v.remediation && !String(msg).includes('Como corrigir:')) {
+      process.stderr.write(`    → Como corrigir: ${v.remediation}\n`);
+    }
+  }
+  process.exit(1);
+}
+
+function collectGitTouchedRelPaths(repoRoot) {
+  if (!fs.existsSync(path.join(repoRoot, '.git'))) return [];
+  try {
+    const out = execFileSync('git', ['status', '--porcelain'], { cwd: repoRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], shell: false });
+    return out
+      .split(/\r?\n/)
+      .map((l) => l.replace(/^\s*(?:\?\?|[MADRCU?!]{1,2})\s+/, '').trim().replace(/^"+|"+$/g, ''))
+      .map((p) => (p.includes(' -> ') ? p.split(' -> ').pop()?.trim() ?? '' : p).replace(/\\/g, '/'))
+      .filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
+function runCrossCuttingSensors(repoRoot) {
+  const touchedFiles = collectGitTouchedRelPaths(repoRoot);
+  return {
+    ruleBudget: checkRuleFilesBudget(repoRoot),
+    threatRes: verifyThreatSurfaceAndVaccines(repoRoot),
+    skillsBudget: checkSkillsFrontmatterBudget(repoRoot),
+    livingDocsRes: checkLivingDocsHealth(repoRoot, { touchedFiles }),
+    testIntegrityRes: analyzeTestDiffIntegrity({ repoRoot }),
+    mcpRes: auditMcpAndGovernanceConfigs(repoRoot, { touchedFiles }),
+  };
+}
+
+function assertPostGateChecks({ repoRoot, sensors, mutationRes }) {
+  if (!sensors.ruleBudget.ok) process.exit(1);
+  if (!sensors.threatRes.ok) {
+    process.stderr.write(`${JSON.stringify({ event: 'threat_surface_failed', ...sensors.threatRes })}\n`);
     process.exit(1);
   }
-  if (livingDocsRes && !livingDocsRes.ok) {
-    process.stderr.write(`${JSON.stringify({ event: 'living_docs_failed', ...livingDocsRes })}\n`);
-    process.exit(1);
-  }
-  for (const warn of livingDocsRes?.warnings ?? []) {
-    process.stderr.write(`[WARN] ${warn}\n`);
-  }
-  if (skillsBudget.warn === true) process.stderr.write('[WARN] Limite de skills excedido\n');
-  recordGateStamp(repoRoot, 'auditVerifyPassedAt');
+  if (!sensors.livingDocsRes.ok) failWithRemediationList('living_docs_failed', sensors.livingDocsRes.violations);
+  if (!sensors.testIntegrityRes.ok) failWithRemediationList('test_integrity_failed', sensors.testIntegrityRes.violations);
+  if (!sensors.mcpRes.ok) failWithRemediationList('mcp_config_audit_failed', sensors.mcpRes.violations);
+  if (!mutationRes.ok) failWithRemediationList('differential_mutation_failed', mutationRes.violations);
+
+  const allWarnings = [
+    ...(sensors.livingDocsRes.warnings ?? []),
+    ...(sensors.testIntegrityRes.warnings ?? []),
+    ...(sensors.mcpRes.warnings ?? []),
+    ...(mutationRes.warnings ?? []),
+  ];
+  for (const warn of allWarnings) process.stderr.write(`[WARN] ${warn}\n`);
+  if (sensors.skillsBudget.warn === true) process.stderr.write('[WARN] Limite de skills excedido\n');
+  recordGateStamp(repoRoot, 'auditVerifyPassedAt', { mcpConfigHashes: sensors.mcpRes.mcpConfigHashes });
 }
 
 async function main() {
@@ -592,12 +639,10 @@ async function main() {
     repoRoot,
   };
   const gatesPromise = processGates(gates, issueId, gateOpts);
-  const ruleBudget = checkRuleFilesBudget(repoRoot);
-  const threatRes = verifyThreatSurfaceAndVaccines(repoRoot);
-  const skillsBudget = checkSkillsFrontmatterBudget(repoRoot);
-  const livingDocsRes = checkLivingDocsHealth(repoRoot);
+  const sensors = runCrossCuttingSensors(repoRoot);
   await gatesPromise;
-  assertPostGateChecks({ repoRoot, ruleBudget, threatRes, skillsBudget, livingDocsRes });
+  const mutationRes = runDifferentialMutationCheck({ repoRoot });
+  assertPostGateChecks({ repoRoot, sensors, mutationRes });
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

@@ -36,6 +36,11 @@ const PROTECTED_GUARDRAIL_SUFFIXES = [
   'scripts/review.',
   'scripts/goldfish-verifier.',
   'scripts/goldfish_verifier.',
+  'scripts/living-docs-check.',
+  'scripts/test-integrity-guard.',
+  'scripts/mcp-config-audit.',
+  'scripts/aegis-diff-mutator.',
+  'scripts/review-context-signals.',
 ];
 const WRITE_TOOL_NAMES = new Set([
   'write_file',
@@ -194,7 +199,7 @@ function readHeadShaOrUnborn(repoRoot) {
  * @param {string} repoRoot
  * @param {'auditVerifyPassedAt' | 'reviewDossierGeneratedAt' | string} stampField
  */
-export function recordGateStamp(repoRoot, stampField) {
+export function recordGateStamp(repoRoot, stampField, extraFields = undefined) {
   const gitDir = resolveGitDir(repoRoot);
   const stampPath = path.join(gitDir, 'aegis-gate-stamp.json');
   const headSha = readHeadShaOrUnborn(repoRoot);
@@ -204,6 +209,7 @@ export function recordGateStamp(repoRoot, stampField) {
 
   baseStamp.headSha = headSha;
   baseStamp[stampField] = new Date().toISOString();
+  if (extraFields && typeof extraFields === 'object') Object.assign(baseStamp, extraFields);
   if (stampField === 'auditVerifyPassedAt' || stampField === 'reviewDossierGeneratedAt') {
     baseStamp.verifiedBlobs = verifiedBlobs;
   }

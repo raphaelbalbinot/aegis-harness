@@ -1,13 +1,13 @@
 {
-  "_comment": "Template de configuração MCP do Aegis Harness para Antigravity (~/.gemini/antigravity/mcp_config.json ou .gemini/settings.json). Nota: se você não tiver chave do Brave Search, o agente usa a ferramenta nativa search_web do Antigravity com a mesma Trava de Confrontação Local.",
+  "_comment": "Template de configuração MCP do Aegis Harness com versões semver fixadas contra Rug Pulls (OWASP ASI04).",
   "mcpServers": {
     "chrome-devtools-mcp": {
       "command": "npx",
-      "args": ["-y", "chrome-devtools-mcp@latest"]
+      "args": ["-y", "chrome-devtools-mcp@0.21.0"]
     },
     "brave-search": {
       "command": "npx",
-      "args": ["-y", "@modelcontextprotocol/server-brave-search"],
+      "args": ["-y", "@modelcontextprotocol/server-brave-search@0.6.2"],
       "env": {
         "BRAVE_API_KEY": "${BRAVE_API_KEY}"
       }
