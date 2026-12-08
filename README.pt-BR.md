@@ -31,6 +31,19 @@ O **Aegis Harness** não é um pacote de prompts nem um SDK de chatbots. É um *
 | **Agent Framework** (LangChain, CrewAI) | Cria chatbots e fluxos de IA dentro do seu produto. | Não governa o ciclo de engenharia do repositório, diffs, AST ou commits. |
 | **Aegis Engineering Harness** | **Constituição (`< 22 KB`) + 75 Skills + Hooks `PreToolUse` + Duplo Auditor a Frio + Sandbox SHA-256 + 12 Portões.** | Bloqueia fisicamente planos sem auditoria, edições fora da fatia, portas de segurança sem vacina e commits sem carimbo em **8+ agentes de IA**. |
 
+### 📄 Spec-Driven Development (SDD) sem Alucinação de Legado & Context Bloat
+
+No SDD tradicional, cada entrega cria uma nova pasta de especificação dentro do repositório. Com o tempo, acumulam-se dezenas de specs históricas que inflam a janela de contexto (*Context Bloat*) e impedem o agente de distinguir o que é **vigente** do que é **passado** — por exemplo, após migrar de MariaDB para PostgreSQL, uma nova feature lê uma spec antiga e volta a gerar código para MariaDB.
+
+O Aegis resolve as principais falhas do SDD separando o fluxo em **duas camadas** + guardrails determinísticos:
+
+| Problema do SDD Tradicional | Como o Aegis Resolve |
+| :--- | :--- |
+| **Acúmulo de specs históricas & alucinação de legado** | **1. Histórico em Issues/Tasks** *(GitHub Issues / GitLab Tasks)*: fica fora do contexto permanente; a IA lê apenas a issue da vez e registra o plano na própria tarefa.<br>**2. Estado Vivo *in-place* em `docs/`** *(4 arquivos)*: **`PRD.md`** (*o quê e por quê*), **`ARCHITECTURE.md`** (*como*), **`DIRETRIZES_DOMINIO.md`** (*regras de negócio*) e **`FINOPS_HISTORY.md`** (*tokens, cache hit, US\$ e defeitos*) + alerta de drift arquitetural no 2º *Goldfish*. |
+| ***Context Bloat* & diluição de atenção** | Constituição `< 6 KB`, teto `< 22 KB` em `.agents/rules/`, **75 skills comprimidas em 14 hubs** (-81,3% na superfície raiz) e 1 subagente `self` limpo por issue. |
+| **Burocracia *Waterfall* em tarefas pequenas** | **Proporcionalidade via `blast-radius`**: tarefas pequenas seguem o *fast-track* `XS_EXPRESS` (sem `idea-refine` nem overhead multi-onda). |
+| ***Silent Pass* & paralisia *brownfield*** | **Duplo Auditor *Goldfish* (memória zero)** + 12 portões determinísticos, documentação incremental por módulo tocado e suporte a *baseline* de legado. |
+
 ---
 
 ## ⚡ Início Rápido (30 Segundos)
@@ -39,8 +52,8 @@ O **Aegis Harness** não é um pacote de prompts nem um SDK de chatbots. É um *
 
 ### Rodando direto via `npx` (sem clonar nada)
 ```bash
-# Dentro da pasta do seu projeto (rode `git init` antes em projetos zerados):
-npx github:raphaelbalbinot/aegis-harness --target . --agent all
+# Dentro da pasta do seu projeto (rode `git init` antes em projetos zerados; adicione `--commit` em árvore limpa para isolar o bootstrap em um commit):
+npx github:raphaelbalbinot/aegis-harness --target . --agent all --commit
 
 # Para atualizar apenas o motor depois (sem tocar na sua documentação):
 npx github:raphaelbalbinot/aegis-harness --target . --upgrade
@@ -135,7 +148,7 @@ Medido em sandboxes isolados via `scripts/compare-roi.mjs` (telemetria recursiva
 | **Feature 6 Módulos (`v3`, DAG `flash`+Neon vs. Neon)** | **`0%` vs `34.6%` / `26.9%`** | **`+189.7%` / `+154.5%`** | `+478.8%` / `+237.1%` | `+320.1%` / `+115.5%` |
 | **Calibragem DAG `v4` (`flash` declarativo vs. Neon 1:1)** | **`0%` ambos** | `8 vs 7` (`V4-A`) / `73 vs 24` (`V4-C`) | `+149.5%` (`V4-A`) / `+276%` (`V4-C`) | **`-36.9%` a `-41.3%`** *(declarativas/≤4 arqs)* / `+135.2%` *(10 mód. DAG vs. Sessão Única)* |
 
-*(Trilha completa de auditoria e comandos CLI em [`docs/FINOPS_HISTORY.md`](./docs/FINOPS_HISTORY.md) e nos Slides 13–14 da apresentação interativa.)*
+*(Trilha completa de auditoria e comandos CLI em [`docs/FINOPS_HISTORY.md`](./docs/FINOPS_HISTORY.md) e nos Slides 14–15 da apresentação interativa.)*
 
 ---
 
@@ -195,6 +208,7 @@ Todas as skills upstream são fixadas por commit SHA-40 em `sources.manifest.jso
 | **Sem flag (padrão)** | Instala apenas arquivos ausentes. | Tudo que já existe no projeto. |
 | **`--upgrade` *(recomendado)*** | Atualiza o **motor** (`scripts/`, `.agents/skills/`, hooks e pontes de IDE); preserva `AGENTS.md` e `.agents/rules/*.md` customizados gerando relatório de seções faltantes/removidas em `scratch/upgrade-diff-report.md`. | `docs/PRD.md`, `docs/ARCHITECTURE.md`, `docs/DIRETRIZES_DOMINIO.md`, `workspace/kb/THREAT_MODEL.md`, `harness.config.json`, `AGENTS.md` e `.agents/rules/*.md` customizados. |
 | **`--upgrade --interactive`** | Mesmo que `--upgrade`, perguntando interativamente por arquivo customizado (`[A]dicionar seções faltantes`, `[S]obrescrever`, `[M]anter local`). | Qualquer arquivo em que você optar por manter as customizações locais. |
+| **`--commit` *(opt-in)*** | Cria um commit isolado do bootstrap/upgrade **somente** se a árvore Git estava limpa antes (staging cirúrgico, sem `--no-verify`). | Qualquer alteração prévia não-commitada ou hook customizado (nunca força commit). |
 | **`--force`** | Sobrescreve 100% dos arquivos do harness. | Nada (use apenas com `git status` limpo). |
 
 </details>
@@ -203,7 +217,7 @@ Todas as skills upstream são fixadas por commit SHA-40 em `sources.manifest.jso
 
 ## 🎞️ Apresentação Interativa
 
-Quer apresentar o Aegis Harness para o seu time ou liderança? O repositório inclui uma **apresentação web widescreen de 15 slides** (em Português e Inglês) construída com **Hallmark (tema Kiln escuro/claro)** com diagramas SVG em zoom progressivo sobre as 6 etapas do ciclo, a arquitetura em 7 blocos, benchmarks FinOps/ROI e um slide de Hands-On pronto para testar:
+Quer apresentar o Aegis Harness para o seu time ou liderança? O repositório inclui uma **apresentação web widescreen de 16 slides** (em Português e Inglês) construída com **Hallmark (tema Kiln escuro/claro)** com diagramas SVG em zoom progressivo sobre SDD em 2 camadas, as 6 etapas do ciclo, a arquitetura em 7 blocos, benchmarks FinOps/ROI e um slide de Hands-On pronto para testar:
 
 - **Apresentação ao vivo (Português):** [https://raphaelbalbinot.github.io/aegis-harness/presentation/](https://raphaelbalbinot.github.io/aegis-harness/presentation/)
 - **Apresentação ao vivo (English):** [https://raphaelbalbinot.github.io/aegis-harness/presentation/en.html](https://raphaelbalbinot.github.io/aegis-harness/presentation/en.html)

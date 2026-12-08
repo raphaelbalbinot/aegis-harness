@@ -333,6 +333,22 @@ function writeReviewScratchFiles({ root, prompt, issueId, planPath }) {
   }
 }
 
+const ARCH_MANIFEST_RE = /(?:^|\/)(?:package\.json|pyproject\.toml|requirements\.txt|go\.mod|Cargo\.toml|Dockerfile(?:\.[^/]+)?|docker-compose[^/]*\.ya?ml|schema[^/]*\.prisma)$/i;
+
+function buildArchitecturalDriftSignal(root, statusContent) {
+  if (!fs.existsSync(path.join(root, 'docs', 'ARCHITECTURE.md'))) return '';
+  const touched = String(statusContent ?? '')
+    .split(/\r?\n/)
+    .map((line) => line.replace(/^\s*[A-Z?!]{1,2}\s+/, '').trim().replace(/^"+|"+$/g, ''))
+    .filter(Boolean)
+    .map((p) => (p.includes(' -> ') ? p.split(' -> ').pop().trim() : p).replace(/\\/g, '/'));
+  const manifests = touched.filter((p) => ARCH_MANIFEST_RE.test(p));
+  if (manifests.length === 0) return '';
+  const docsUpdated = touched.some((p) => p === 'docs/ARCHITECTURE.md' || p === 'docs/PRD.md');
+  if (docsUpdated) return '';
+  return `### ⚠️ LIVING_DOCS_DRIFT_CHECK\n- Manifestos/schemas alterados sem atualização em \`docs/ARCHITECTURE.md\` ou \`docs/PRD.md\`: ${manifests.map((m) => `\`${m}\``).join(', ')}.\n- **Ação para o 2º Auditor Goldfish:** verifique se houve mudança arquitetural ou de stack que exige sincronia in-place na Tríade Viva.`;
+}
+
 function finalizeReviewDossier({ root, issueId, planPath, issueContent, planContent, bddChecklistContent, openIssuesContent, statusContent, diffContent, telemetryContent }) {
   const issueOrPlanHeader = issueId
     ? `- Requisitos Exclusivos da Issue #${issueId}:`
@@ -342,7 +358,8 @@ function finalizeReviewDossier({ root, issueId, planPath, issueContent, planCont
 
   const wiringBase = buildWiringAndUiAuditSection(root, statusContent, diffContent);
   const livingDocsSection = buildLivingDocsAuditSection(root, statusContent);
-  const wiringAuditContent = livingDocsSection ? `${wiringBase}\n\n${livingDocsSection}` : wiringBase;
+  const driftSignal = buildArchitecturalDriftSignal(root, statusContent);
+  const wiringAuditContent = [wiringBase, livingDocsSection, driftSignal].filter(Boolean).join('\n\n');
   const prompt = `${buildReviewPromptText({
     issueOrPlanHeader,
     issueOrPlanContent: issueId ? issueContent : planContent,

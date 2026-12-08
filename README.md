@@ -31,6 +31,19 @@ Passive `.cursorrules` and prompt packs feel fast on **Day 1** and collapse by *
 | **Agent Framework** (LangChain, CrewAI) | Builds AI features/chatbots inside your product. | Does not govern your repository's engineering lifecycle, diffs, AST, or commits. |
 | **Aegis Engineering Harness** | **Constitution (`< 22 KB`) + 75 Skills + `PreToolUse` Hooks + Dual Cold Auditor + SHA-256 Sandbox + 12 Deterministic Gates.** | Physically blocks unapproved plans, out-of-scope edits, unverified security surfaces, and unstamped commits across **8+ AI agents**. |
 
+### 📄 Spec-Driven Development (SDD) Without Legacy Hallucinations & Context Bloat
+
+In traditional SDD, every delivery adds a new spec folder inside the repository. Over time, dozens of historical specs inflate the context window (*Context Bloat*) and prevent the AI from distinguishing **current state** from **history** — for instance, after migrating from MariaDB to PostgreSQL, a later feature reads an old spec and generates MariaDB code again.
+
+Aegis solves the core failure modes of SDD by splitting the workflow into **two layers** plus deterministic guardrails:
+
+| Traditional SDD Failure Mode | How Aegis Solves It |
+| :--- | :--- |
+| **Historical spec accumulation & legacy drift** | **1. Demand History in Issues/Tasks** *(GitHub Issues / GitLab Tasks)*: stays outside permanent repo context; AI reads only the active issue and logs the plan there.<br>**2. Living Source of Truth *in-place* in `docs/`** *(4 files)*: **`PRD.md`** (*what & why*), **`ARCHITECTURE.md`** (*how*), **`DIRETRIZES_DOMINIO.md`** (*domain rules*) and **`FINOPS_HISTORY.md`** (*tokens, cache hit, US\$, defects*) + architectural drift signal in the 2nd *Goldfish*. |
+| ***Context Bloat* & attention dilution** | `< 6 KB` root constitution, `< 22 KB` cap on `.agents/rules/`, **75 skills compressed into 14 hubs** (-81.3% discovery surface), and 1 fresh `self` subagent per issue. |
+| ***Waterfall* overhead on small tasks** | **Proportionality via `blast-radius`**: small isolated changes use the `XS_EXPRESS` fast-track (no `idea-refine` or multi-wave overhead). |
+| ***Silent Pass* & brownfield paralysis** | **Dual Memoryless *Goldfish* Auditors** + 12 deterministic gates, incremental per-module living docs, and brownfield baseline/ratchet support. |
+
 ---
 
 ## ⚡ Quick Start (30 Seconds)
@@ -39,8 +52,8 @@ Passive `.cursorrules` and prompt packs feel fast on **Day 1** and collapse by *
 
 ### Run directly via `npx` (no clone needed)
 ```bash
-# Inside your project folder (run `git init` first on a brand-new repo):
-npx github:raphaelbalbinot/aegis-harness --target . --agent all
+# Inside your project folder (run `git init` first on a brand-new repo; add `--commit` on a clean tree to create an isolated bootstrap commit):
+npx github:raphaelbalbinot/aegis-harness --target . --agent all --commit
 
 # Upgrade only the engine later (preserves your docs and config):
 npx github:raphaelbalbinot/aegis-harness --target . --upgrade
@@ -135,7 +148,7 @@ Measured across isolated worktrees using `scripts/compare-roi.mjs` (recursive `t
 | **6-Module Feature (`v3`, DAG `flash`+Neon vs. Neon)** | **`0%` vs `34.6%` / `26.9%`** | **`+189.7%` / `+154.5%`** | `+478.8%` / `+237.1%` | `+320.1%` / `+115.5%` |
 | **DAG Calibration `v4` (`flash` declarative vs. Neon 1:1)** | **`0%` both** | `8 vs 7` (`V4-A`) / `73 vs 24` (`V4-C`) | `+149.5%` (`V4-A`) / `+276%` (`V4-C`) | **`-36.9%` to `-41.3%`** *(declarative/≤4 files)* / `+135.2%` *(10-mod DAG vs. Single Session)* |
 
-*(Full audit trail and CLI commands in [`docs/FINOPS_HISTORY.md`](./docs/FINOPS_HISTORY.md) and Slides 13–14 of the interactive deck.)*
+*(Full audit trail and CLI commands in [`docs/FINOPS_HISTORY.md`](./docs/FINOPS_HISTORY.md) and Slides 14–15 of the interactive deck.)*
 
 ---
 
@@ -195,6 +208,7 @@ All upstream skills are pinned by SHA-40 commit in `sources.manifest.json` with 
 | **Default (no flag)** | Only missing files. | Everything already in your repo. |
 | **`--upgrade` *(recommended)*** | Engine (`scripts/`, `.agents/skills/`, hooks, IDE bridges); preserves customized `AGENTS.md` and `.agents/rules/*.md` and writes a section diff to `scratch/upgrade-diff-report.md`. | `docs/PRD.md`, `docs/ARCHITECTURE.md`, `docs/DIRETRIZES_DOMINIO.md`, `workspace/kb/THREAT_MODEL.md`, `harness.config.json`, customized `AGENTS.md` / `.agents/rules/*.md`. |
 | **`--upgrade --interactive`** | Same as `--upgrade`, prompting interactively per customized Markdown file (`[A]dd missing sections`, `[S]overwrite`, `[M]keep local`). | Any file where you choose to keep local customizations. |
+| **`--commit` *(opt-in)*** | Creates an isolated bootstrap/upgrade commit **only** if the Git working tree was clean beforehand (surgical staging, zero `--no-verify`). | Any dirty working tree or custom pre-commit hook (never forces commits). |
 | **`--force`** | Overwrites 100% of harness files. | Nothing (use on clean `git status`). |
 
 </details>
@@ -203,7 +217,7 @@ All upstream skills are pinned by SHA-40 commit in `sources.manifest.json` with 
 
 ## 🎞️ Interactive Presentation
 
-Want to present Aegis Harness to your team or leadership? The repo includes a **15-slide widescreen web presentation** (in English and Portuguese) built with **Hallmark (Kiln dark/light theme)** featuring progressive-zoom SVG diagrams for all 6 cycle stages, the 7-block architecture, FinOps ROI benchmarks, and a live Hands-On slide:
+Want to present Aegis Harness to your team or leadership? The repo includes a **16-slide widescreen web presentation** (in English and Portuguese) built with **Hallmark (Kiln dark/light theme)** featuring progressive-zoom SVG diagrams for 2-layer SDD, all 6 cycle stages, the 7-block architecture, FinOps ROI benchmarks, and a live Hands-On slide:
 
 - **Live slides (English):** [https://raphaelbalbinot.github.io/aegis-harness/presentation/en.html](https://raphaelbalbinot.github.io/aegis-harness/presentation/en.html)
 - **Live slides (Português):** [https://raphaelbalbinot.github.io/aegis-harness/presentation/](https://raphaelbalbinot.github.io/aegis-harness/presentation/)

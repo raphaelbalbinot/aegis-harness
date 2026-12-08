@@ -88,6 +88,7 @@ function cliPrint(message) {
   process.stdout.write(`${message}\n`);
 }
 
+const HARNESS_DISPLAY_VERSION = '2.1';
 const CLI_BOOL_FLAGS = {
   '--offline': 'offline',
   '--force': 'force',
@@ -98,36 +99,24 @@ const CLI_BOOL_FLAGS = {
   '--skip-global-duplicates': 'skipGlobalDuplicates',
   '--all-skills': 'allSkills',
   '--setup-mcp': 'setupMcp',
+  '--commit': 'commit',
+  '--strict-tools': 'strictTools',
 };
 
 function parseCliOptions(argv) {
-  const opts = {
-    target: process.cwd(),
-    agent: 'auto',
-    runtime: 'node',
-    offline: false,
-    force: false,
-    upgrade: false,
-    interactive: false,
-    updateCache: false,
-    skipGlobalDuplicates: false,
-    allSkills: false,
-    setupMcp: false,
-    mcpGlobalPath: '',
-  };
+  const boolDefaults = Object.fromEntries(Object.values(CLI_BOOL_FLAGS).map((key) => [key, false]));
+  const opts = { target: process.cwd(), agent: 'auto', runtime: 'node', mcpGlobalPath: '', ...boolDefaults };
   for (let i = 2; i < argv.length; i++) {
     const arg = argv[i];
     if (CLI_BOOL_FLAGS[arg]) opts[CLI_BOOL_FLAGS[arg]] = true;
     else if (arg === '--target' && argv[i + 1]) opts.target = path.resolve(argv[++i]);
     else if (arg === '--agent' && argv[i + 1]) opts.agent = String(argv[++i]).toLowerCase();
     else if (arg === '--runtime' && argv[i + 1]) {
-      const requested = String(argv[++i]).toLowerCase();
-      if (requested === 'python') {
+      if (String(argv[++i]).toLowerCase() === 'python') {
         cliPrint('⚠️  [Aegis] --runtime python foi depreciado; o motor Aegis agora opera exclusivamente em Node.js.');
       }
       opts.runtime = 'node';
-    }
-    else if (arg === '--mcp-global-path' && argv[i + 1]) opts.mcpGlobalPath = path.resolve(argv[++i]);
+    } else if (arg === '--mcp-global-path' && argv[i + 1]) opts.mcpGlobalPath = path.resolve(argv[++i]);
   }
   return opts;
 }
@@ -219,7 +208,7 @@ function discoverTestDomains(targetDir) {
   return Array.from(discovered).slice(0, MAX_TEST_DOMAINS);
 }
 
-function buildJsStackProfile(targetDir, hasFile) {
+function buildJsStackProfile(targetDir, hasFile, { strictTools = false } = {}) {
   const language = hasFile('tsconfig.json') ? 'typescript' : 'javascript';
   const pkg = JSON.parse(fs.readFileSync(path.join(targetDir, 'package.json'), 'utf8'));
   const deps = { ...(pkg.dependencies ?? {}), ...(pkg.devDependencies ?? {}) };
@@ -227,8 +216,8 @@ function buildJsStackProfile(targetDir, hasFile) {
   const gates = [
     { name: 'Lockfile Sync Check', command: 'node scripts/check-lockfile-sync.mjs' },
     { name: 'AST Guardrails (ast-grep)', command: 'npx -p @ast-grep/cli ast-grep scan' },
-    { name: 'Dead Code & Orphans (knip)', command: 'npx knip' },
-    { name: 'Module Boundaries (dependency-cruiser)', command: 'npx depcruise --config .dependency-cruiser.cjs .' },
+    ...(deps.knip || strictTools ? [{ name: 'Dead Code & Orphans (knip)', command: 'npx knip' }] : []),
+    ...(deps['dependency-cruiser'] || strictTools ? [{ name: 'Module Boundaries (dependency-cruiser)', command: 'npx depcruise --config .dependency-cruiser.cjs .' }] : []),
     ...(hasFile('tsconfig.json') ? [{ name: 'TypeScript Strict Typecheck', command: 'npx tsc --noEmit' }] : []),
     { name: 'Test Naming Governance', command: 'node scripts/check-test-naming-governance.mjs' },
     { name: 'Clean Code 22 Rules Scan', command: 'node scripts/scan-clean-code.mjs --changed --enforce-zero-rules' },
@@ -310,9 +299,9 @@ function buildSubdirJsProfile(dirPath, relPrefix) {
   return { language, stackSummary: `${summary} (${relPrefix})`, gates };
 }
 
-function detectSingleDirProfile(dirPath, relPrefix) {
+function detectSingleDirProfile(dirPath, relPrefix, { strictTools = false } = {}) {
   const hasFile = (rel) => fs.existsSync(path.join(dirPath, rel));
-  if (hasFile('package.json')) return relPrefix ? buildSubdirJsProfile(dirPath, relPrefix) : buildJsStackProfile(dirPath, hasFile);
+  if (hasFile('package.json')) return relPrefix ? buildSubdirJsProfile(dirPath, relPrefix) : buildJsStackProfile(dirPath, hasFile, { strictTools });
   if (hasFile('pyproject.toml') || hasFile('requirements.txt')) {
     const label = relPrefix ? `PYTHON (${relPrefix})` : 'PYTHON';
     const cmd = relPrefix ? `pytest ${relPrefix}` : 'pytest';
@@ -345,14 +334,14 @@ function mergePolyglotProfiles(profiles) {
  * Exemplo: const stack = detectProjectStack(process.cwd());
  * @param {string} targetDir
  */
-export function detectProjectStack(targetDir) {
+export function detectProjectStack(targetDir, { strictTools = false } = {}) {
   const detected = [];
-  const rootProfile = detectSingleDirProfile(targetDir, '');
+  const rootProfile = detectSingleDirProfile(targetDir, '', { strictTools });
   if (rootProfile) detected.push(rootProfile);
   for (const sub of MONOREPO_SUBDIRS) {
     const subDir = path.join(targetDir, sub);
     if (!fs.existsSync(subDir) || !fs.statSync(subDir).isDirectory()) continue;
-    const subProfile = detectSingleDirProfile(subDir, sub);
+    const subProfile = detectSingleDirProfile(subDir, sub, { strictTools });
     if (subProfile) detected.push(subProfile);
   }
   const hasPython = detected.some((item) => item.language === 'python');
@@ -651,16 +640,21 @@ function resolveGitHooksDir(targetDir) {
 
 /**
  * Instala Git hook `.git/hooks/pre-commit` compatível com worktrees (motor único Node.js, GF-05).
- * Exemplo: installGitPreCommitHook(targetDir, { force: false });
+ * No `--upgrade` (sem `--force`), preserva hooks customizados que não pertençam ao Aegis (GF-02).
+ * Exemplo: installGitPreCommitHook(targetDir, { force: false, upgrade: true });
  * @param {string} targetDir
- * @param {{ force?: boolean }} [options]
+ * @param {{ force?: boolean; upgrade?: boolean }} [options]
  */
-export function installGitPreCommitHook(targetDir, { force = false } = {}) {
+export function installGitPreCommitHook(targetDir, { force = false, upgrade = false } = {}) {
   const hooksDir = resolveGitHooksDir(targetDir);
   if (!hooksDir) return;
   fs.mkdirSync(hooksDir, { recursive: true });
   const hookPath = path.join(hooksDir, 'pre-commit');
-  if (fs.existsSync(hookPath) && !force) return;
+  if (fs.existsSync(hookPath) && !force) {
+    if (!upgrade) return;
+    const existing = fs.readFileSync(hookPath, 'utf8');
+    if (!existing.includes('aegis-hook-guard')) return;
+  }
   const script = [
     '#!/usr/bin/env sh',
     '# Aegis Harness — Trava física universal de pré-commit (Node.js | GF-05 safe)',
@@ -673,6 +667,140 @@ export function installGitPreCommitHook(targetDir, { force = false } = {}) {
     '',
   ].join('\n');
   fs.writeFileSync(hookPath, script, { encoding: 'utf8', mode: 0o755 });
+}
+
+function runGitSafe(targetDir, args, extra = {}) {
+  try {
+    const stdout = execFileSync('git', args, {
+      cwd: targetDir,
+      encoding: 'utf8',
+      stdio: ['pipe', 'pipe', 'pipe'],
+      ...extra,
+    });
+    return { ok: true, stdout: stdout ?? '', error: '' };
+  } catch (err) {
+    const stderr = typeof err?.stderr === 'string' ? err.stderr.trim() : '';
+    return { ok: false, stdout: '', error: stderr || String(err?.message ?? err) };
+  }
+}
+
+function normalizeFsPath(p) {
+  const real = typeof fs.realpathSync.native === 'function' ? fs.realpathSync.native(p) : fs.realpathSync(p);
+  return process.platform === 'win32' ? real.toLowerCase() : real;
+}
+
+function isTargetGitRoot(targetDir) {
+  if (!fs.existsSync(path.join(targetDir, '.git'))) return false;
+  const top = runGitSafe(targetDir, ['rev-parse', '--show-toplevel']);
+  if (!top.ok || !top.stdout.trim()) return false;
+  try {
+    return normalizeFsPath(top.stdout.trim()) === normalizeFsPath(targetDir);
+  } catch (err) {
+    if (process.env.AEGIS_DEBUG) cliPrint(`[debug] realpathSync falhou: ${err.message}`);
+    return false;
+  }
+}
+
+function hasExistingPreCommitHook(targetDir) {
+  const customHooks = runGitSafe(targetDir, ['config', '--get', 'core.hooksPath']);
+  if (customHooks.ok && customHooks.stdout.trim()) {
+    const customDir = path.resolve(targetDir, customHooks.stdout.trim());
+    if (fs.existsSync(path.join(customDir, 'pre-commit'))) return true;
+  }
+  const hooksDir = resolveGitHooksDir(targetDir);
+  return Boolean(hooksDir && fs.existsSync(path.join(hooksDir, 'pre-commit')));
+}
+
+function parsePorcelainZPaths(rawOutput) {
+  if (!rawOutput) return [];
+  const tokens = rawOutput.split('\0');
+  const seen = new Set();
+  for (let i = 0; i < tokens.length; i++) {
+    const entry = tokens[i];
+    if (entry.length < 4) continue;
+    const status = entry.slice(0, 2);
+    const filePath = entry.slice(3);
+    if (filePath) seen.add(filePath);
+    if ((status.includes('R') || status.includes('C')) && tokens[i + 1]) {
+      seen.add(tokens[i + 1]);
+      i += 1;
+    }
+  }
+  return Array.from(seen);
+}
+
+function inspectGitBootstrapState(targetDir) {
+  if (!isTargetGitRoot(targetDir)) {
+    return { isRepoRoot: false, wasClean: false, hadPreCommitHook: false };
+  }
+  const status = runGitSafe(targetDir, ['status', '--porcelain=v1', '-z', '-uall']);
+  return {
+    isRepoRoot: true,
+    wasClean: status.ok && status.stdout.length === 0,
+    hadPreCommitHook: hasExistingPreCommitHook(targetDir),
+  };
+}
+
+function rollbackStagedPaths(targetDir, paths) {
+  if (paths.length === 0) return;
+  const hasHead = runGitSafe(targetDir, ['rev-parse', '--verify', 'HEAD']).ok;
+  const CHUNK_SIZE = 50;
+  for (let i = 0; i < paths.length; i += CHUNK_SIZE) {
+    const chunk = paths.slice(i, i + CHUNK_SIZE);
+    const cmd = hasHead ? ['reset', '-q', 'HEAD', '--', ...chunk] : ['rm', '--cached', '-q', '--', ...chunk];
+    runGitSafe(targetDir, cmd);
+  }
+}
+
+function commitBootstrapChanges({ targetDir, mode }) {
+  const status = runGitSafe(targetDir, ['status', '--porcelain=v1', '-z', '-uall']);
+  if (!status.ok) return { committed: false, reason: status.error };
+  const paths = parsePorcelainZPaths(status.stdout);
+  if (paths.length === 0) {
+    cliPrint('ℹ️  [Aegis --commit] Nenhuma alteração rastreável para commitar.');
+    return { committed: false, reason: 'no_changes' };
+  }
+  const addRes = runGitSafe(targetDir, ['add', '--pathspec-from-file=-', '--pathspec-file-nul'], {
+    input: `${paths.join('\0')}\0`,
+  });
+  if (!addRes.ok) return { committed: false, reason: addRes.error };
+  const verb = mode === 'upgrade' ? 'upgrade' : 'install';
+  const msg = `chore(aegis): ${verb} Aegis Harness v${HARNESS_DISPLAY_VERSION}`;
+  const commitRes = runGitSafe(targetDir, ['commit', '-m', msg]);
+  if (!commitRes.ok) {
+    rollbackStagedPaths(targetDir, paths);
+    cliPrint(`⚠️  [Aegis --commit] Commit não concluído (staging revertido, sem --no-verify): ${commitRes.error.split('\n')[0]}`);
+    return { committed: false, reason: commitRes.error };
+  }
+  cliPrint(`✅ [Aegis --commit] Commit isolado criado (${paths.length} arquivo(s)): "${msg}"`);
+  return { committed: true, reason: '' };
+}
+
+function finalizeBootstrapGitState({ targetDir, opts, gitState }) {
+  const hookOpts = { force: opts.force, upgrade: opts.upgrade };
+  if (!opts.commit) {
+    installGitPreCommitHook(targetDir, hookOpts);
+    cliPrint('💡 [Próximo Passo] Revise `git status` e faça um commit isolado do Aegis antes da primeira feature (ou use `--commit` em árvores limpas).');
+    return;
+  }
+  if (!gitState.isRepoRoot) {
+    installGitPreCommitHook(targetDir, hookOpts);
+    cliPrint('⚠️  [Aegis --commit] Pasta alvo não é raiz de um repositório Git — commit ignorado.');
+    return;
+  }
+  if (!gitState.wasClean) {
+    installGitPreCommitHook(targetDir, hookOpts);
+    cliPrint('⚠️  [Aegis --commit] Árvore Git já possuía alterações prévias — commit automático recusado para preservar seu trabalho.');
+    return;
+  }
+  const mode = opts.upgrade ? 'upgrade' : 'install';
+  if (!gitState.hadPreCommitHook) {
+    commitBootstrapChanges({ targetDir, mode });
+    installGitPreCommitHook(targetDir, hookOpts);
+    return;
+  }
+  installGitPreCommitHook(targetDir, hookOpts);
+  commitBootstrapChanges({ targetDir, mode });
 }
 
 async function reconcileMarkdownOnUpgrade({ targetPath, relPath, templateContent, force, upgrade, interactive, diffs }) {
@@ -809,9 +937,10 @@ function reportUpgradeDiffs(targetDir, upgradeDiffs) {
 
 async function runBootstrapCli() {
   const opts = parseCliOptions(process.argv);
+  const gitState = inspectGitBootstrapState(opts.target);
   const forceMotor = opts.force || opts.upgrade;
   const agentHost = detectAgentHost(opts.target, opts.agent);
-  const stack = detectProjectStack(opts.target);
+  const stack = detectProjectStack(opts.target, { strictTools: Boolean(opts.strictTools) });
   const manifest = JSON.parse(fs.readFileSync(path.join(HARNESS_ROOT, 'sources.manifest.json'), 'utf8'));
   const globalSkillNames = collectInstalledGlobalSkillNames();
   const targetSkillsDir = path.join(opts.target, resolveAgentDirName(opts.target), 'skills');
@@ -833,10 +962,10 @@ async function runBootstrapCli() {
   await installModularRules(opts.target, { force: opts.force, upgrade: opts.upgrade, interactive: opts.interactive, diffs: upgradeDiffs });
   await writeHarnessAndConstitution(opts.target, stack, { force: opts.force, upgrade: opts.upgrade, interactive: opts.interactive, agentHost, diffs: upgradeDiffs });
   installHostBridges({ opts, stack, agentHost, forceMotor });
-  installGitPreCommitHook(opts.target, { force: forceMotor });
   setupRecommendedMcps({ harnessRoot: HARNESS_ROOT, targetDir: opts.target, agentHost, setupMcp: opts.setupMcp, mcpGlobalPath: opts.mcpGlobalPath, print: cliPrint });
+  finalizeBootstrapGitState({ targetDir: opts.target, opts, gitState });
   reportUpgradeDiffs(opts.target, upgradeDiffs);
-  cliPrint(`🎉 [Aegis Harness v2.1 | host=${agentHost} | stack=${stack.language}] ${opts.upgrade ? 'Upgrade do motor concluído' : 'Instalação concluída'} em ${opts.target}!`);
+  cliPrint(`🎉 [Aegis Harness v${HARNESS_DISPLAY_VERSION} | host=${agentHost} | stack=${stack.language}] ${opts.upgrade ? 'Upgrade do motor concluído' : 'Instalação concluída'} em ${opts.target}!`);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(__filename)) {

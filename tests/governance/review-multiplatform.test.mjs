@@ -305,3 +305,100 @@ test('Anti-Teatro 2º Goldfish (--verify-goldfish), ORPHAN_PRODUCTION_EXPORT e U
         fs.rmSync(brainTmp, { recursive: true, force: true });
     }
 });
+
+test('BDD-01 (Issue #1): LIVING_DOCS_DRIFT_CHECK sinaliza mudanca arquitetural sem atualizacao de docs/ARCHITECTURE.md', async () => {
+    const { execFileSync } = await import('node:child_process');
+    const tmpRepo = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-sdd-drift-'));
+    try {
+        execFileSync('git', ['init'], { cwd: tmpRepo, stdio: 'ignore' });
+        execFileSync('git', ['config', 'user.email', 'test@aegis.local'], { cwd: tmpRepo, stdio: 'ignore' });
+        execFileSync('git', ['config', 'user.name', 'Aegis Test'], { cwd: tmpRepo, stdio: 'ignore' });
+        fs.mkdirSync(path.join(tmpRepo, 'docs'), { recursive: true });
+        fs.writeFileSync(path.join(tmpRepo, '.gitignore'), 'scratch/\n', 'utf8');
+        fs.writeFileSync(path.join(tmpRepo, 'docs', 'ARCHITECTURE.md'), '# Arquitetura\nBanco: MariaDB\n', 'utf8');
+        fs.writeFileSync(path.join(tmpRepo, 'package.json'), JSON.stringify({ name: 'demo', dependencies: { mariadb: '1.0.0' } }), 'utf8');
+        execFileSync('git', ['add', '.'], { cwd: tmpRepo, stdio: 'ignore' });
+        execFileSync('git', ['commit', '-m', 'init'], { cwd: tmpRepo, stdio: 'ignore' });
+
+        // Altera manifesto arquitetural sem atualizar docs/ARCHITECTURE.md -> dispara alerta
+        fs.writeFileSync(path.join(tmpRepo, 'package.json'), JSON.stringify({ name: 'demo', dependencies: { pg: '8.0.0' } }), 'utf8');
+        const dossierDrift = generateReviewDossier({ context: 'Migracao DB', rootDir: tmpRepo });
+        assert.match(dossierDrift, /LIVING_DOCS_DRIFT_CHECK/, 'Deve emitir alerta de drift arquitetural');
+        assert.match(dossierDrift, /package\.json/, 'Deve listar o manifesto alterado');
+
+        // Atualiza docs/ARCHITECTURE.md -> alerta desaparece
+        fs.writeFileSync(path.join(tmpRepo, 'docs', 'ARCHITECTURE.md'), '# Arquitetura\nBanco: PostgreSQL\n', 'utf8');
+        const dossierSynced = generateReviewDossier({ context: 'Migracao DB sincronizada', rootDir: tmpRepo });
+        assert.doesNotMatch(dossierSynced, /LIVING_DOCS_DRIFT_CHECK/, 'Alerta deve desaparecer quando ARCHITECTURE.md acompanha a mudanca');
+    } finally {
+        fs.rmSync(tmpRepo, { recursive: true, force: true });
+    }
+});
+
+test('BDD-02 (Issue #1): audit-verify.mjs --baseline captura baseline estatico, aplica ratchet e nunca relaxa suite de testes', async () => {
+    const { execFileSync } = await import('node:child_process');
+    const tmpRepo = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-baseline-ratchet-'));
+    const auditScript = path.resolve('templates/scripts/audit-verify.mjs');
+    try {
+        execFileSync('git', ['init'], { cwd: tmpRepo, stdio: 'ignore' });
+        const failScript = path.join(tmpRepo, 'static-check.mjs');
+        fs.writeFileSync(failScript, 'const n = Number(process.env.ERR_COUNT ?? 2); for (let i = 1; i <= n; i++) process.stderr.write(`lint-err-${i}\\n`); process.exit(1);\n', 'utf8');
+        const cfg = {
+            gates: [
+                { name: 'Static Lint', command: 'node static-check.mjs' },
+            ],
+        };
+        fs.writeFileSync(path.join(tmpRepo, 'harness.config.json'), JSON.stringify(cfg, null, 2), 'utf8');
+
+        // 1) --baseline captura exatamente 2 linhas de erro
+        const baseOut = execFileSync(process.execPath, [auditScript, '--root', tmpRepo, '--baseline'], {
+            cwd: tmpRepo,
+            env: { ...process.env, ERR_COUNT: '2' },
+            encoding: 'utf8',
+        });
+        assert.match(baseOut, /Baseline gravado em .*\.aegis-baseline\.json/i);
+        const baselineJson = JSON.parse(fs.readFileSync(path.join(tmpRepo, '.aegis-baseline.json'), 'utf8'));
+        assert.equal(baselineJson.gates['Static Lint::node static-check.mjs'], 2);
+
+        // 2) Rodar com <= 2 erros passa via ratchet
+        const passOut = execFileSync(process.execPath, [auditScript, '--root', tmpRepo, '--no-cache'], {
+            cwd: tmpRepo,
+            env: { ...process.env, ERR_COUNT: '2' },
+            encoding: 'utf8',
+        });
+        assert.match(passOut, /\[baseline-ratchet: 2\/2\]/);
+
+        // 3) Aumentar para 3 erros bloqueia (ratchet nunca permite regressao)
+        assert.throws(
+            () => execFileSync(process.execPath, [auditScript, '--root', tmpRepo, '--no-cache'], {
+                cwd: tmpRepo,
+                env: { ...process.env, ERR_COUNT: '3' },
+                encoding: 'utf8',
+                stdio: ['ignore', 'pipe', 'pipe'],
+            }),
+            'Aumentar erros acima do baseline deve falhar'
+        );
+
+        // 4) Suite de testes (node --test) NUNCA e aceita pelo baseline
+        const testFailCfg = {
+            gates: [
+                { name: 'Unit Tests', command: 'node --test missing-file.test.mjs' },
+            ],
+        };
+        fs.writeFileSync(path.join(tmpRepo, 'harness.config.json'), JSON.stringify(testFailCfg, null, 2), 'utf8');
+        fs.writeFileSync(path.join(tmpRepo, '.aegis-baseline.json'), JSON.stringify({
+            schemaVersion: 1,
+            gates: { 'Unit Tests::node --test missing-file.test.mjs': 99 },
+        }), 'utf8');
+        assert.throws(
+            () => execFileSync(process.execPath, [auditScript, '--root', tmpRepo, '--no-cache'], {
+                cwd: tmpRepo,
+                encoding: 'utf8',
+                stdio: ['ignore', 'pipe', 'pipe'],
+            }),
+            'Suite de testes falhando nunca pode ser aceita por baseline'
+        );
+    } finally {
+        fs.rmSync(tmpRepo, { recursive: true, force: true });
+    }
+});

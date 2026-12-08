@@ -5,7 +5,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { copyTemplateScripts, detectProjectStack } from '../../bin/init-harness.mjs';
+import { copyTemplateScripts, detectProjectStack, installGitPreCommitHook } from '../../bin/init-harness.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -235,6 +235,111 @@ describe('Aegis Harness v2.0 — Multi-Agent & Multi-OS Bootstrapper (Fatia 4)',
       assert.deepEqual(pluginRes.missingGlobal, [], 'Detecta MCP ativo via plugin em ~/.gemini/antigravity/mcp/');
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('BDD-01..BDD-04 (GF-01..GF-08): lembrete padrão, flag --commit em árvore limpa (0 commits), recusa em árvore suja/sem .git e preservação de hook customizado no --upgrade', () => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-commit-flag-'));
+    const gitExec = (cwd, args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    const runInit = (target, extraArgs = []) => execFileSync(process.execPath, [INIT_SCRIPT_MJS, '--target', target, '--offline', ...extraArgs], { encoding: 'utf8' });
+    try {
+      // Reaproveita .agents/skills de sharedDir via .git/info/exclude para manter unborn HEAD (0 commits) com árvore limpa e execução rápida no Windows
+      const repoClean = path.join(tmpRoot, 'repo-clean');
+      fs.cpSync(path.join(sharedDir, '.agents', 'skills'), path.join(repoClean, '.agents', 'skills'), { recursive: true });
+      gitExec(repoClean, ['init']);
+      gitExec(repoClean, ['config', 'user.name', 'Aegis Test']);
+      gitExec(repoClean, ['config', 'user.email', 'aegis-test@example.com']);
+      fs.appendFileSync(path.join(repoClean, '.git', 'info', 'exclude'), '\n.agents/skills/\n', 'utf8');
+
+      // BDD-02 + GF-01 + GF-08: --commit em repo recém-inicializado (0 commits) cria commit limpo incluindo .mcp.json e deixa árvore limpa
+      const outCommit = runInit(repoClean, ['--agent', 'all', '--commit']);
+      assert.match(outCommit, /Commit isolado criado/i, 'BDD-02: deve confirmar commit isolado');
+      assert.equal(gitExec(repoClean, ['log', '-1', '--pretty=%s']).trim(), 'chore(aegis): install Aegis Harness v2.1');
+      assert.equal(gitExec(repoClean, ['status', '--porcelain=v1']).trim(), '', 'GF-01/GF-08: árvore Git deve ficar 100% limpa após --commit');
+      assert.ok(fs.existsSync(path.join(repoClean, '.git', 'hooks', 'pre-commit')), 'Hook pre-commit deve ser instalado após commit inicial');
+
+      // BDD-01: Padrão sem --commit imprime lembrete e não cria novo commit automático
+      const countBeforeDefault = gitExec(repoClean, ['rev-list', '--count', 'HEAD']).trim();
+      const outDefault = runInit(repoClean, ['--agent', 'antigravity']);
+      assert.match(outDefault, /Próximo Passo.*commit isolado/i, 'BDD-01: deve imprimir lembrete de commit isolado');
+      assert.equal(gitExec(repoClean, ['rev-list', '--count', 'HEAD']).trim(), countBeforeDefault, 'BDD-01: não deve criar commit sem --commit');
+
+      // BDD-03 (Idempotência): rodar --commit sem mudanças encerra com exit 0
+      const outIdem = runInit(repoClean, ['--agent', 'all', '--commit']);
+      assert.match(outIdem, /Nenhuma alteração rastreável/i, 'BDD-03: idempotência sem mudanças');
+
+      // BDD-03 (Árvore suja): recusa --commit e preserva arquivo prévio do usuário intacto
+      const wipPath = path.join(repoClean, 'wip.txt');
+      fs.writeFileSync(wipPath, 'trabalho em andamento\n', 'utf8');
+      const outDirty = runInit(repoClean, ['--agent', 'antigravity', '--commit']);
+      assert.match(outDirty, /alterações prévias.*recusado/i, 'BDD-03: deve recusar commit em árvore suja');
+      assert.equal(gitExec(repoClean, ['rev-list', '--count', 'HEAD']).trim(), countBeforeDefault, 'BDD-03: não deve commitar em árvore suja');
+      assert.equal(fs.readFileSync(wipPath, 'utf8'), 'trabalho em andamento\n', 'GF-08: arquivo dirty preservado intacto');
+      fs.rmSync(wipPath, { force: true });
+
+      // BDD-03 (Subpasta sem .git dentro de repo pai): não vaza commit para repo pai (GF-05)
+      const subNoGit = path.join(repoClean, 'nested-no-git');
+      fs.cpSync(path.join(repoClean, '.agents', 'skills'), path.join(subNoGit, '.agents', 'skills'), { recursive: true });
+      const outNoGit = runInit(subNoGit, ['--agent', 'antigravity', '--commit']);
+      assert.match(outNoGit, /não é raiz de um repositório Git/i, 'GF-05: não deve commitar em repo pai');
+      fs.rmSync(subNoGit, { recursive: true, force: true });
+
+      // BDD-04 (GF-02 + GF-03): preserva hook customizado no --upgrade e faz rollback limpo do staging quando hook bloqueia --commit
+      const customHookPath = path.join(repoClean, '.git', 'hooks', 'pre-commit');
+      const customHookBody = '#!/usr/bin/env sh\necho "custom hook blocked" >&2\nexit 1\n';
+      fs.writeFileSync(customHookPath, customHookBody, { encoding: 'utf8', mode: 0o755 });
+      installGitPreCommitHook(repoClean, { force: false, upgrade: true });
+      assert.equal(fs.readFileSync(customHookPath, 'utf8'), customHookBody, 'GF-02: hook customizado deve ser preservado no --upgrade');
+      fs.rmSync(path.join(repoClean, 'docs', 'PRD.md'), { force: true });
+      gitExec(repoClean, ['add', 'docs/PRD.md']);
+      gitExec(repoClean, ['commit', '--no-verify', '-m', 'test: remove PRD before re-install']);
+      const outHookBlock = runInit(repoClean, ['--agent', 'antigravity', '--commit']);
+      assert.match(outHookBlock, /Commit não concluído.*staging revertido/i, 'BDD-04: deve avisar bloqueio e rollback');
+      assert.equal(fs.readFileSync(customHookPath, 'utf8'), customHookBody, 'GF-02: hook customizado preservado após execução');
+      assert.equal(gitExec(repoClean, ['diff', '--cached', '--name-only']).trim(), '', 'GF-08: staging deve ficar vazio após rollback');
+    } finally {
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('BDD-03 (Issue #1): deteccao realista de gates JS/TS omite knip e depcruise quando ausentes e ativa com dependencia ou --strict-tools', () => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-smart-js-gates-'));
+    try {
+      // 1) Repo TS sem knip nem dependency-cruiser no package.json
+      const minimalTs = path.join(tmpRoot, 'minimal-ts');
+      fs.mkdirSync(minimalTs, { recursive: true });
+      fs.writeFileSync(path.join(minimalTs, 'package.json'), JSON.stringify({
+        name: 'minimal-ts',
+        scripts: { test: 'vitest run' },
+        devDependencies: { typescript: '^5.0.0' },
+      }), 'utf8');
+      fs.writeFileSync(path.join(minimalTs, 'tsconfig.json'), '{}', 'utf8');
+
+      const defaultStack = detectProjectStack(minimalTs);
+      const defaultCmds = defaultStack.gates.map((g) => g.command);
+      assert.ok(defaultCmds.some((c) => c.includes('tsc --noEmit')), 'Deve incluir tsc quando tsconfig existe');
+      assert.equal(defaultCmds.some((c) => c.includes('knip')), false, 'Nao deve incluir npx knip quando ausente no package.json');
+      assert.equal(defaultCmds.some((c) => c.includes('depcruise')), false, 'Nao deve incluir npx depcruise quando ausente no package.json');
+
+      // 2) Mesmo repo com { strictTools: true } inclui knip e depcruise
+      const strictStack = detectProjectStack(minimalTs, { strictTools: true });
+      const strictCmds = strictStack.gates.map((g) => g.command);
+      assert.ok(strictCmds.some((c) => c.includes('knip')), '--strict-tools deve incluir npx knip');
+      assert.ok(strictCmds.some((c) => c.includes('depcruise')), '--strict-tools deve incluir npx depcruise');
+
+      // 3) Repo com knip e dependency-cruiser declarados em devDependencies inclui ambos automaticamente
+      const fullTs = path.join(tmpRoot, 'full-ts');
+      fs.mkdirSync(fullTs, { recursive: true });
+      fs.writeFileSync(path.join(fullTs, 'package.json'), JSON.stringify({
+        name: 'full-ts',
+        scripts: { test: 'vitest run' },
+        devDependencies: { typescript: '^5.0.0', knip: '^5.0.0', 'dependency-cruiser': '^16.0.0' },
+      }), 'utf8');
+      const fullCmds = detectProjectStack(fullTs).gates.map((g) => g.command);
+      assert.ok(fullCmds.some((c) => c.includes('knip')), 'Deve incluir npx knip quando presente em devDependencies');
+      assert.ok(fullCmds.some((c) => c.includes('depcruise')), 'Deve incluir npx depcruise quando presente em devDependencies');
+    } finally {
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
     }
   });
 });
