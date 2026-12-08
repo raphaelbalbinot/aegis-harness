@@ -33,7 +33,7 @@ describe('Aegis Harness v2.0 — Multi-Agent & Multi-OS Bootstrapper (Fatia 4)',
     
     // Verifica idempotência
     const stat1 = fs.statSync(path.join(sharedDir, 'AGENTS.md'));
-    execFileSync(process.execPath, [INIT_SCRIPT_MJS, '--target', sharedDir, '--offline', '--skip-global-duplicates'], { stdio: 'ignore' });
+    execFileSync(process.execPath, [INIT_SCRIPT_MJS, '--target', sharedDir, '--offline', '--skip-global-duplicates', '--skip-skills'], { stdio: 'ignore' });
     const stat2 = fs.statSync(path.join(sharedDir, 'AGENTS.md'));
     assert.equal(stat1.mtimeMs, stat2.mtimeMs, 'Não deve sobrescrever sem --force');
   });
@@ -41,7 +41,7 @@ describe('Aegis Harness v2.0 — Multi-Agent & Multi-OS Bootstrapper (Fatia 4)',
   it('Deve suportar detecção de stack PHP e Python e gerar gates corretos', () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-test-php-'));
     fs.writeFileSync(path.join(tmpDir, 'composer.json'), JSON.stringify({ name: 'php-app' }));
-    execFileSync(process.execPath, [INIT_SCRIPT_MJS, '--target', tmpDir, '--offline', '--skip-global-duplicates'], { stdio: 'ignore' });
+    execFileSync(process.execPath, [INIT_SCRIPT_MJS, '--target', tmpDir, '--offline', '--skip-global-duplicates', '--skip-skills'], { stdio: 'ignore' });
     const cfg = JSON.parse(fs.readFileSync(path.join(tmpDir, 'harness.config.json'), 'utf-8'));
     assert.equal(cfg.language, 'php', 'Linguagem PHP detectada');
     assert.ok(cfg.gates.some(g => g.name === 'Composer Validate'), 'Gate PHP configurado');
@@ -59,7 +59,7 @@ describe('Aegis Harness v2.0 — Multi-Agent & Multi-OS Bootstrapper (Fatia 4)',
       fs.mkdirSync(path.dirname(customWorkflow), { recursive: true });
       fs.writeFileSync(customWorkflow, '# custom-preserved-workflow\n', 'utf8');
 
-      execFileSync(process.execPath, [INIT_SCRIPT_MJS, '--target', tmpDir, '--offline', '--skip-global-duplicates'], { stdio: 'ignore' });
+      execFileSync(process.execPath, [INIT_SCRIPT_MJS, '--target', tmpDir, '--offline', '--skip-global-duplicates', '--skip-skills'], { stdio: 'ignore' });
       const cfg = JSON.parse(fs.readFileSync(path.join(tmpDir, 'harness.config.json'), 'utf8'));
       assert.equal(cfg.language, 'python', 'Linguagem Python detectada');
       assert.equal(cfg.gates.some((g) => /audit-verify/i.test(g.command)), false, 'BDD-01/GF-01: nenhum gate pode invocar audit-verify.mjs');
@@ -116,7 +116,7 @@ describe('Aegis Harness v2.0 — Multi-Agent & Multi-OS Bootstrapper (Fatia 4)',
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-upgrade-test-'));
     try {
       fs.writeFileSync(path.join(tmpDir, 'package.json'), JSON.stringify({ name: 'upgrade-app' }), 'utf8');
-      execFileSync(process.execPath, [INIT_SCRIPT_MJS, '--target', tmpDir, '--offline'], { stdio: 'pipe' });
+      execFileSync(process.execPath, [INIT_SCRIPT_MJS, '--target', tmpDir, '--offline', '--skip-skills'], { stdio: 'pipe' });
       const prdPath = path.join(tmpDir, 'docs', 'PRD.md');
       const tmPath = path.join(tmpDir, 'workspace', 'kb', 'THREAT_MODEL.md');
       const cfgPath = path.join(tmpDir, 'harness.config.json');
@@ -257,15 +257,13 @@ describe('Aegis Harness v2.0 — Multi-Agent & Multi-OS Bootstrapper (Fatia 4)',
   it('BDD-01..BDD-04 (GF-01..GF-08): lembrete padrão, flag --commit em árvore limpa (0 commits), recusa em árvore suja/sem .git e preservação de hook customizado no --upgrade', () => {
     const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-commit-flag-'));
     const gitExec = (cwd, args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-    const runInit = (target, extraArgs = []) => execFileSync(process.execPath, [INIT_SCRIPT_MJS, '--target', target, '--offline', ...extraArgs], { encoding: 'utf8' });
+    const runInit = (target, extraArgs = []) => execFileSync(process.execPath, [INIT_SCRIPT_MJS, '--target', target, '--offline', '--skip-skills', ...extraArgs], { encoding: 'utf8' });
     try {
-      // Reaproveita .agents/skills de sharedDir via .git/info/exclude para manter unborn HEAD (0 commits) com árvore limpa e execução rápida no Windows
       const repoClean = path.join(tmpRoot, 'repo-clean');
-      fs.cpSync(path.join(sharedDir, '.agents', 'skills'), path.join(repoClean, '.agents', 'skills'), { recursive: true });
+      fs.mkdirSync(repoClean, { recursive: true });
       gitExec(repoClean, ['init']);
       gitExec(repoClean, ['config', 'user.name', 'Aegis Test']);
       gitExec(repoClean, ['config', 'user.email', 'aegis-test@example.com']);
-      fs.appendFileSync(path.join(repoClean, '.git', 'info', 'exclude'), '\n.agents/skills/\n', 'utf8');
 
       // BDD-02 + GF-01 + GF-08: --commit em repo recém-inicializado (0 commits) cria commit limpo incluindo .mcp.json e deixa árvore limpa
       const outCommit = runInit(repoClean, ['--agent', 'all', '--commit']);
@@ -295,7 +293,7 @@ describe('Aegis Harness v2.0 — Multi-Agent & Multi-OS Bootstrapper (Fatia 4)',
 
       // BDD-03 (Subpasta sem .git dentro de repo pai): não vaza commit para repo pai (GF-05)
       const subNoGit = path.join(repoClean, 'nested-no-git');
-      fs.cpSync(path.join(repoClean, '.agents', 'skills'), path.join(subNoGit, '.agents', 'skills'), { recursive: true });
+      fs.mkdirSync(subNoGit, { recursive: true });
       const outNoGit = runInit(subNoGit, ['--agent', 'antigravity', '--commit']);
       assert.match(outNoGit, /não é raiz de um repositório Git/i, 'GF-05: não deve commitar em repo pai');
       fs.rmSync(subNoGit, { recursive: true, force: true });

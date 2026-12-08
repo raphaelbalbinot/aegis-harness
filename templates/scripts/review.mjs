@@ -370,7 +370,7 @@ function finalizeReviewDossier({ root, issueId, planPath, issueContent, planCont
     diffContent,
     wiringAuditContent,
     telemetryContent,
-  })}\n\n${computeIssueFinOpsMarkdown()}`;
+  })}\n\n${computeIssueFinOpsMarkdown(undefined, { rootDir: root })}`;
 
   writeReviewScratchFiles({ root, prompt, issueId, planPath });
   recordReviewGateStamp(root);

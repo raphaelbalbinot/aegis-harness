@@ -56,6 +56,8 @@ describe('scripts/compare-roi.mjs — Instrumentação de ROI Real & Histórico 
       assert.equal(metrics.outputTokens, 3000);
       assert.equal(metrics.wallClockSeconds, 120);
       assert.ok(metrics.realUsd > 0 && metrics.realUsd < metrics.noCacheUsd);
+      assert.equal(metrics.byModel.length, 2);
+      assert.deepEqual(metrics.unmappedModels, []);
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }

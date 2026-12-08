@@ -14,6 +14,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { aggregateStepsIntoBuckets, formatTokensCompact } from './aegis-finops-telemetry.mjs';
+import { ensurePricingSyncedAsync } from './sync-finops-pricing.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -103,33 +104,74 @@ function resolveTranscriptPath(brainDir, conversationId) {
   return path.join(brainDir, safeId, '.system_generated', 'logs', 'transcript.jsonl');
 }
 
-/**
- * Coleta métricas de uma única conversa e todos os seus subagentes filhos (sem ciclos).
- * @param {{ rootId: string; brainDir: string; visited: Set<string> }} options
- */
-function collectSingleRootTree({ rootId, brainDir, visited }) {
+function serializeModelBuckets(modelMap) {
+  return Array.from(modelMap.values())
+    .filter((row) => row.calls > 0)
+    .map((row) => ({
+      model: row.label,
+      canonicalModel: row.canonicalModel,
+      modality: row.modality,
+      tierLabel: row.tierLabel,
+      matched: row.matched,
+      calls: row.calls,
+      mediaUnits: row.mediaUnits,
+      inputTokens: row.inputTokens,
+      cacheReadTokens: row.cacheReadTokens,
+      outputTokens: row.outputTokens,
+      realUsd: Number(row.realUsd.toFixed(4)),
+      noCacheUsd: Number(row.noCacheUsd.toFixed(4)),
+    }));
+}
+
+function accumulateModelRow(merged, item) {
+  const prev = merged.get(item.model);
+  if (!prev) {
+    merged.set(item.model, { ...item });
+    return;
+  }
+  prev.calls += item.calls;
+  prev.mediaUnits += item.mediaUnits;
+  prev.inputTokens += item.inputTokens;
+  prev.cacheReadTokens += item.cacheReadTokens;
+  prev.outputTokens += item.outputTokens;
+  prev.realUsd = Number((prev.realUsd + item.realUsd).toFixed(4));
+  prev.noCacheUsd = Number((prev.noCacheUsd + item.noCacheUsd).toFixed(4));
+}
+
+function mergeByModelLists(conversations) {
+  const merged = new Map();
+  for (const item of conversations.flatMap((conv) => conv.byModel ?? [])) {
+    accumulateModelRow(merged, item);
+  }
+  return Array.from(merged.values());
+}
+
+function walkConversationTree({ rootId, brainDir, visited }) {
   const queue = [{ id: rootId, depth: 0 }];
   const allSteps = [];
-  let subagents = 0;
-
+  const trackedChildConversationIds = new Set();
   while (queue.length > 0) {
     const current = queue.shift();
     if (!current || visited.has(current.id)) continue;
     visited.add(current.id);
     const steps = parseTranscriptLines(resolveTranscriptPath(brainDir, current.id));
-    if (current.depth > 0 && steps.length > 0) subagents += 1;
+    if (current.depth > 0 && steps.length > 0) trackedChildConversationIds.add(current.id);
     allSteps.push(...steps);
     for (const childId of extractChildConversationIds(steps)) {
       if (!visited.has(childId)) queue.push({ id: childId, depth: current.depth + 1 });
     }
   }
+  return { allSteps, trackedChildConversationIds };
+}
 
-  const { totalBucket } = aggregateStepsIntoBuckets(allSteps);
+function collectSingleRootTree({ rootId, brainDir, visited, rootDir, strict }) {
+  const { allSteps, trackedChildConversationIds } = walkConversationTree({ rootId, brainDir, visited });
+  const { totalBucket, modelMap, unmappedModels } = aggregateStepsIntoBuckets(allSteps, { rootDir, strict, trackedChildConversationIds });
   const totalIn = totalBucket.inputTokens + totalBucket.cacheReadTokens;
   return {
     conversationId: rootId,
     calls: totalBucket.calls,
-    subagents,
+    subagents: trackedChildConversationIds.size,
     inputTokens: totalBucket.inputTokens,
     cacheReadTokens: totalBucket.cacheReadTokens,
     outputTokens: totalBucket.outputTokens,
@@ -137,18 +179,20 @@ function collectSingleRootTree({ rootId, brainDir, visited }) {
     realUsd: Number(totalBucket.realUsd.toFixed(4)),
     noCacheUsd: Number(totalBucket.noCacheUsd.toFixed(4)),
     wallClockSeconds: computeWallClockSeconds(allSteps),
+    byModel: serializeModelBuckets(modelMap),
+    unmappedModels,
   };
 }
 
 /**
  * Agrega métricas de uma lista de conversas (issue única ou épico multi-issue) incluindo subagentes.
- * @param {{ conversationIds: string[]; brainDir?: string }} options
+ * @param {{ conversationIds: string[]; brainDir?: string; rootDir?: string; strict?: boolean }} options
  */
-export function collectConversationTreeMetrics({ conversationIds, brainDir }) {
+export function collectConversationTreeMetrics({ conversationIds, brainDir, rootDir, strict }) {
   const resolvedBrainDir = brainDir ?? path.join(os.homedir(), '.gemini', 'antigravity', 'brain');
   const visited = new Set();
   const perConversation = conversationIds.map((rootId) =>
-    collectSingleRootTree({ rootId, brainDir: resolvedBrainDir, visited }),
+    collectSingleRootTree({ rootId, brainDir: resolvedBrainDir, visited, rootDir: rootDir ?? REPO_ROOT, strict }),
   );
   const totals = perConversation.reduce(
     (acc, item) => ({
@@ -165,7 +209,8 @@ export function collectConversationTreeMetrics({ conversationIds, brainDir }) {
   );
   const totalIn = totals.inputTokens + totals.cacheReadTokens;
   const cacheHitPct = totalIn > 0 ? Number(((totals.cacheReadTokens / totalIn) * PERCENT_SCALE).toFixed(1)) : 0;
-  return { ...totals, cacheHitPct, perConversation };
+  const unmappedModels = Array.from(new Set(perConversation.flatMap((c) => c.unmappedModels ?? [])));
+  return { ...totals, cacheHitPct, byModel: mergeByModelLists(perConversation), unmappedModels, perConversation };
 }
 
 /**
@@ -238,6 +283,11 @@ function formatOptionalCell(numericValue, suffix = '') {
   return `\`${numericValue}${suffix}\``;
 }
 
+function formatUsdCell(metrics) {
+  const warn = (metrics?.unmappedModels?.length ?? 0) > 0 ? ' ⚠️' : '';
+  return `US$ ${Number(metrics?.realUsd ?? 0).toFixed(2)}${warn}`;
+}
+
 /**
  * Monta linha Markdown para a tabela A/B respeitando cabeçalho legado (7 cols) ou enriquecido (>=10 cols).
  * @param {{ dateStr: string; record: Record<string, any>; columnsCount: number }} options
@@ -247,11 +297,13 @@ function buildAbHistoryRow({ dateStr, record, columnsCount }) {
   const safeScenario = sanitizeMarkdownCell(record.scenario);
   const safeLabel = sanitizeMarkdownCell(record.label);
   const deltaUsd = formatDeltaPercent(record.baseline.realUsd, record.aegis.realUsd);
+  const baseUsd = formatUsdCell(record.baseline);
+  const aegisUsd = formatUsdCell(record.aegis);
   if (columnsCount < ENRICHED_AB_MIN_COLS) {
-    return `| ${dateStr} | \`${safeScenario}\` | ${safeLabel} | \`US$ ${record.baseline.realUsd.toFixed(2)}\` | \`US$ ${record.aegis.realUsd.toFixed(2)}\` | **\`${deltaUsd}\`** | \`${record.defects ?? 0}\` |`;
+    return `| ${dateStr} | \`${safeScenario}\` | ${safeLabel} | \`${baseUsd}\` | \`${aegisUsd}\` | **\`${deltaUsd}\`** | \`${record.defects ?? 0}\` |`;
   }
   const deltaTime = formatDeltaPercent(record.baseline.wallClockSeconds, record.aegis.wallClockSeconds);
-  return `| ${dateStr} | \`${safeScenario}\` | ${safeLabel} | \`US$ ${record.baseline.realUsd.toFixed(2)}\` | \`US$ ${record.aegis.realUsd.toFixed(2)}\` | **\`${deltaUsd}\`** | \`${deltaTime}\` | ${formatOptionalCell(record.deviationsPct, '%')} | ${formatOptionalCell(record.testsCount)} | ${formatOptionalCell(record.specDriftPct, '%')} |`;
+  return `| ${dateStr} | \`${safeScenario}\` | ${safeLabel} | \`${baseUsd}\` | \`${aegisUsd}\` | **\`${deltaUsd}\`** | \`${deltaTime}\` | ${formatOptionalCell(record.deviationsPct, '%')} | ${formatOptionalCell(record.testsCount)} | ${formatOptionalCell(record.specDriftPct, '%')} |`;
 }
 
 /**
@@ -263,7 +315,7 @@ function buildPassiveHistoryRow({ dateStr, record, columnsCount }) {
   const metrics = record.aegis;
   const safeScenario = sanitizeMarkdownCell(record.scenario);
   const safeLabel = sanitizeMarkdownCell(record.label);
-  const base = `| ${dateStr} | \`${safeScenario}\` | ${safeLabel} | \`${metrics.calls}\` | \`${metrics.subagents}\` | \`${formatTokensCompact(metrics.inputTokens)}\` | \`${metrics.cacheHitPct}%\` | \`${formatTokensCompact(metrics.outputTokens)}\` | **\`US$ ${metrics.realUsd.toFixed(2)}\`** | \`${record.defects ?? 0}\``;
+  const base = `| ${dateStr} | \`${safeScenario}\` | ${safeLabel} | \`${metrics.calls}\` | \`${metrics.subagents}\` | \`${formatTokensCompact(metrics.inputTokens)}\` | \`${metrics.cacheHitPct}%\` | \`${formatTokensCompact(metrics.outputTokens)}\` | **\`${formatUsdCell(metrics)}\`** | \`${record.defects ?? 0}\``;
   if (columnsCount < ENRICHED_PASSIVE_MIN_COLS) return `${base} |`;
   return `${base} | \`${metrics.wallClockSeconds}s\` | ${formatOptionalCell(record.deviationsPct, '%')} | ${formatOptionalCell(record.testsCount)} |`;
 }
@@ -341,6 +393,8 @@ const CLI_BOOL_FLAGS = new Map([
   ['--record', 'record'],
   ['--json', 'json'],
   ['--amend', 'amend'],
+  ['--strict-pricing', 'strictPricing'],
+  ['--no-auto-sync', 'noAutoSync'],
 ]);
 
 /** Resolve o título do commit HEAD como rótulo padrão quando `--label` não é informado. */
@@ -364,7 +418,7 @@ export function amendFinOpsHistoryDoc(docPath, repoRoot = REPO_ROOT) {
  * @param {string[]} argv
  */
 export function parseCliArguments(argv) {
-  const args = { baseline: [], aegis: [], scenario: 'issue', label: null, record: false, json: false, amend: false, defects: 0, deviationsPct: null, specDriftPct: null, testsCount: null };
+  const args = { baseline: [], aegis: [], scenario: 'issue', label: null, record: false, json: false, amend: false, strictPricing: false, noAutoSync: false, defects: 0, deviationsPct: null, specDriftPct: null, testsCount: null };
   for (let idx = 0; idx < argv.length; idx += 1) {
     const token = argv[idx];
     const boolKey = CLI_BOOL_FLAGS.get(token);
@@ -399,7 +453,7 @@ function persistAndFormatCliResult({ args, resolvedLabel, aegis, baseline }) {
     : `Registrado: ${resolvedLabel} (${args.scenario}) — US$ ${aegis.realUsd.toFixed(2)} | ${aegis.wallClockSeconds}s | Cache Hit: ${aegis.cacheHitPct}% | Subagentes: ${aegis.subagents}${amendSuffix}`;
 }
 
-function runCli() {
+async function runCli() {
   let args;
   try {
     args = parseCliArguments(process.argv.slice(2));
@@ -409,15 +463,19 @@ function runCli() {
     return;
   }
   if (args.aegis.length === 0) {
-    process.stderr.write('Uso: node scripts/compare-roi.mjs --aegis <id1,id2> [--baseline <id3,id4>] [--scenario issue|epic] [--label "..."] [--deviations-pct 0..100] [--tests-count N] [--spec-drift-pct 0..100] [--record] [--amend] [--json]\n');
+    process.stderr.write('Uso: node scripts/compare-roi.mjs --aegis <id1,id2> [--baseline <id3,id4>] [--scenario issue|epic] [--label "..."] [--strict-pricing] [--no-auto-sync] [--record] [--amend] [--json]\n');
     process.exitCode = 1;
     return;
   }
-  const aegis = collectConversationTreeMetrics({ conversationIds: args.aegis });
-  const baseline = args.baseline.length > 0 ? collectConversationTreeMetrics({ conversationIds: args.baseline }) : null;
+  await ensurePricingSyncedAsync({ rootDir: REPO_ROOT, noAutoSync: args.noAutoSync });
+  const aegis = collectConversationTreeMetrics({ conversationIds: args.aegis, strict: args.strictPricing });
+  const baseline = args.baseline.length > 0 ? collectConversationTreeMetrics({ conversationIds: args.baseline, strict: args.strictPricing }) : null;
   process.stdout.write(`${persistAndFormatCliResult({ args, resolvedLabel: args.label ?? resolveCommitLabel(), aegis, baseline })}\n`);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
-  runCli();
+  runCli().catch((err) => {
+    process.stderr.write(`${err instanceof Error ? err.message : String(err)}\n`);
+    process.exitCode = 1;
+  });
 }

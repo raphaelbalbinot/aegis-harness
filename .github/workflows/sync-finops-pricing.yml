@@ -1,0 +1,45 @@
+name: Sync FinOps Model Pricing Catalog
+
+on:
+  schedule:
+    - cron: '0 9 1 * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync-pricing:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout main (full history)
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Sync model pricing catalog from LiteLLM
+        run: node templates/scripts/sync-finops-pricing.mjs --write-base
+
+      - name: Verify governance test suite
+        env:
+          AEGIS_FINOPS_OFFLINE: '1'
+        run: npm test
+
+      - name: Backup previous main and commit pricing update
+        run: |
+          if git diff --quiet templates/configs/finops-pricing.json; then
+            echo "Nenhuma alteração de preço detectada."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git push origin HEAD:refs/heads/backup/finops-pricing-previous --force
+          git add templates/configs/finops-pricing.json
+          git commit -m "chore(finops): sync monthly model pricing catalog via LiteLLM"
+          git push origin main

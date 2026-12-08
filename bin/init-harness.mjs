@@ -105,6 +105,7 @@ const CLI_BOOL_FLAGS = {
   '--setup-mcp': 'setupMcp',
   '--commit': 'commit',
   '--strict-tools': 'strictTools',
+  '--skip-skills': 'skipSkills',
 };
 
 function parseCliOptions(argv) {
@@ -589,6 +590,7 @@ function installDocsAndConfigs(targetDir, stack, { force = false, forceHooks = f
     copyFileIfAllowed(path.join(cfgDir, '.dependency-cruiser.cjs'), path.join(targetDir, '.dependency-cruiser.cjs'), force);
   }
   copyFileIfAllowed(path.join(cfgDir, 'repomix.config.json'), path.join(targetDir, 'repomix.config.json'), force);
+  copyFileIfAllowed(path.join(cfgDir, 'finops-pricing.json'), path.join(targetDir, 'configs', 'finops-pricing.json'), forceHooks);
   const agentDir = path.join(targetDir, resolveAgentDirName(targetDir));
   copyFileIfAllowed(path.join(cfgDir, 'mcp-servers.template.json'), path.join(agentDir, 'mcp-servers.template.json'), force);
   writeHookConfigFile(path.join(HARNESS_ROOT, 'templates', 'hooks.template.json'), path.join(agentDir, 'hooks.json'), { force: forceHooks });
@@ -963,6 +965,14 @@ function reportUpgradeDiffs(targetDir, upgradeDiffs) {
   }
 }
 
+function syncBootstrapSkills({ manifest, targetSkillsDir, opts, globalSkillNames }) {
+  if (opts.skipSkills) return;
+  for (const upstream of manifest.upstreams ?? []) {
+    syncUpstreamSkills(upstream, targetSkillsDir, { ...opts, globalSkillNames });
+  }
+  if (!opts.allSkills) consolidateSkillHubs(targetSkillsDir);
+}
+
 async function runBootstrapCli() {
   const opts = parseCliOptions(process.argv);
   const gitState = inspectGitBootstrapState(opts.target);
@@ -974,10 +984,7 @@ async function runBootstrapCli() {
   const targetSkillsDir = path.join(opts.target, resolveAgentDirName(opts.target), 'skills');
   fs.mkdirSync(targetSkillsDir, { recursive: true });
 
-  for (const upstream of manifest.upstreams ?? []) {
-    syncUpstreamSkills(upstream, targetSkillsDir, { ...opts, globalSkillNames });
-  }
-  if (!opts.allSkills) consolidateSkillHubs(targetSkillsDir);
+  syncBootstrapSkills({ manifest, targetSkillsDir, opts, globalSkillNames });
 
   const colliding = fs.readdirSync(targetSkillsDir).filter((name) => globalSkillNames.has(name));
   if (colliding.length > 0 && !opts.skipGlobalDuplicates) {
