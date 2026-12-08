@@ -723,16 +723,16 @@ export function installGitPostCommitHook(targetDir, { force = false, upgrade = f
     if (!existing.includes('compare-roi.mjs')) return;
   }
   const script = [
-    '#!/usr/bin/env sh',
+    '#!/bin/sh',
     '# Aegis Harness — Registro FinOps determinístico pós-commit (delta por watermark)',
     'if [ "${AEGIS_POST_COMMIT_ACTIVE:-0}" = "1" ]; then',
     '  exit 0',
     'fi',
     'if command -v node >/dev/null 2>&1; then',
     '  if [ -f "scripts/compare-roi.mjs" ]; then',
-    '    node scripts/compare-roi.mjs --post-commit --no-auto-sync || true',
+    '    node scripts/compare-roi.mjs --post-commit --amend --no-auto-sync || true',
     '  elif [ -f "templates/scripts/compare-roi.mjs" ]; then',
-    '    node templates/scripts/compare-roi.mjs --post-commit --no-auto-sync || true',
+    '    node templates/scripts/compare-roi.mjs --post-commit --amend --no-auto-sync || true',
     '  fi',
     'fi',
     'exit 0',

@@ -366,11 +366,16 @@ export function resolveCommitLabel(repoRoot = REPO_ROOT) {
   }
 }
 
-/** Inclui `docs/FINOPS_HISTORY.md` no commit HEAD via `git commit --amend --no-edit --no-verify` com guarda anti-loop (GF-01). */
+/** Inclui `docs/FINOPS_HISTORY.md` no commit HEAD via `git commit --amend --no-edit --no-verify` com guarda anti-loop e rollback de index (GF-01). */
 export function amendFinOpsHistoryDoc(docPath, repoRoot = REPO_ROOT) {
   const opts = { cwd: repoRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, AEGIS_POST_COMMIT_ACTIVE: '1' } };
   execFileSync('git', ['add', '--', docPath], opts);
-  execFileSync('git', ['commit', '--amend', '--no-edit', '--no-verify'], opts);
+  try {
+    execFileSync('git', ['commit', '--amend', '--no-edit', '--no-verify'], opts);
+  } catch (err) {
+    try { execFileSync('git', ['reset', '-q', 'HEAD', '--', docPath], opts); } catch { /* best-effort index rollback */ }
+    throw err;
+  }
 }
 
 /**
@@ -425,7 +430,11 @@ async function runCli() {
   if (args.postCommit) {
     const outcome = await runPostCommitFinOpsRecorder({ repoRoot: REPO_ROOT, brainDir: args.brainDir ?? undefined, statePath: args.stateFile ?? undefined, conversationIds: args.aegis, scenario: args.scenario, label: args.label, amend: args.amend, noAutoSync: args.noAutoSync, strictPricing: args.strictPricing, recordFn: recordFinOpsHistory, amendFn: amendFinOpsHistoryDoc });
     if (args.json) { process.stdout.write(`${JSON.stringify(outcome, null, 2)}\n`); return; }
-    if (!outcome.skipped) process.stdout.write(`FinOps pós-commit: ${outcome.label} — US$ ${outcome.metrics.realUsd.toFixed(2)} | ${outcome.metrics.calls} calls | Cache Hit: ${outcome.metrics.cacheHitPct}%\n`);
+    if (!outcome.skipped) {
+      const suffix = outcome.amended ? ' [amended em HEAD]' : '';
+      process.stdout.write(`FinOps pós-commit: ${outcome.label} — US$ ${outcome.metrics.realUsd.toFixed(2)} | ${outcome.metrics.calls} calls | Cache Hit: ${outcome.metrics.cacheHitPct}%${suffix}\n`);
+      if (outcome.amendError) process.stderr.write(`Aviso FinOps (--amend ignorado, watermark preservado): ${outcome.amendError}\n`);
+    }
     return;
   }
   if (args.aegis.length === 0) {

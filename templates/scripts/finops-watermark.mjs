@@ -22,7 +22,9 @@ const CONVERSATION_ID_REGEX = /^[0-9a-zA-Z_-]+$/;
 const RESERVED_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const UUID_SUBAGENT_REGEX = /\\*"conversationId\\*"\s*:\s*\\*"([0-9a-f-]{8,64})\\*"/gi;
 const GIT_ACTIVE_OP_MARKERS = ['rebase-merge', 'rebase-apply', 'MERGE_HEAD', 'CHERRY_PICK_HEAD', 'BISECT_LOG'];
-const DEFAULT_BRAIN_DIR = path.join(os.homedir(), '.gemini', 'antigravity', 'brain');
+const DEFAULT_BRAIN_DIR = process.env.AEGIS_FINOPS_BRAIN_DIR
+  ? path.resolve(process.env.AEGIS_FINOPS_BRAIN_DIR)
+  : path.join(os.homedir(), '.gemini', 'antigravity', 'brain');
 
 function createEmptyWatermarkState() {
   return { schemaVersion: SCHEMA_VERSION, lastCommitHash: '', lastCommitAt: '', watermarks: Object.create(null), recordedCommits: [] };
@@ -124,6 +126,7 @@ function normalizePathForMatch(rawPath) {
 function buildRepoPathPatterns(repoRoot) {
   const candidates = new Set([normalizePathForMatch(path.resolve(repoRoot))]);
   try { candidates.add(normalizePathForMatch(fs.realpathSync(repoRoot))); } catch { /* fallback */ }
+  try { candidates.add(normalizePathForMatch(fs.realpathSync.native(repoRoot))); } catch { /* fallback */ }
   const flags = process.platform === 'win32' ? 'i' : '';
   return Array.from(candidates)
     .filter(Boolean)
@@ -264,22 +267,44 @@ function computeDiscoveryCutoffs({ exists, state, repoRoot }) {
   return { discoveryCutoffMs: cutoffMs, initialStepCutoffMs: prevCommitMs > 0 ? cutoffMs : 0 };
 }
 
+function hasUnstagedDocDiff(repoRoot, relDoc) {
+  const diffRes = runGitQuiet(repoRoot, ['diff', '--name-only', '--', relDoc]);
+  return diffRes.ok && diffRes.stdout.length > 0;
+}
+
+function tryAmendHistoryDoc({ canAmend, amendFn, targetDoc, repoRoot }) {
+  if (!canAmend) return { amended: false, amendError: '' };
+  try {
+    amendFn(targetDoc, repoRoot);
+    return { amended: true, amendError: '' };
+  } catch (err) {
+    return { amended: false, amendError: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+function shouldAutoAmend({ options, repoRoot, relDoc, hasPreExistingDocDiff }) {
+  if (!options.amend || !options.amendFn) return false;
+  if (process.env.AEGIS_FINOPS_NO_AMEND === '1' || hasPreExistingDocDiff) return false;
+  return !isPathGitIgnored(repoRoot, relDoc) && isSafeToAmend(repoRoot);
+}
+
 function persistDeltaOutcome({ options, repoRoot, statePath, targetDoc, targetJsonl, head, state, nextWatermarks, metrics }) {
   const nowIso = new Date().toISOString();
   const recordedCommits = head.hash ? [...state.recordedCommits, head.hash] : [...state.recordedCommits];
   const label = options.label ?? head.subject;
   const scenario = options.scenario ?? 'issue';
+  const relDoc = path.relative(repoRoot, targetDoc).replace(/\\/g, '/');
+  const hasPreExistingDocDiff = hasUnstagedDocDiff(repoRoot, relDoc);
   options.recordFn({
     historyDocPath: targetDoc, jsonlPath: targetJsonl,
     record: { date: nowIso.slice(0, 10), mode: 'passive', scenario, label, commitHash: head.hash, defects: 0, deviationsPct: null, testsCount: null, specDriftPct: null, baseline: null, aegis: metrics },
   });
-  const relDoc = path.relative(repoRoot, targetDoc).replace(/\\/g, '/');
-  const canAmend = Boolean(options.amend && options.amendFn && !isPathGitIgnored(repoRoot, relDoc) && isSafeToAmend(repoRoot));
-  if (canAmend) options.amendFn(targetDoc, repoRoot);
-  const finalHeadHash = canAmend ? (resolveHeadCommitInfo(repoRoot).hash || head.hash) : head.hash;
+  const canAmend = shouldAutoAmend({ options, repoRoot, relDoc, hasPreExistingDocDiff });
+  const { amended, amendError } = tryAmendHistoryDoc({ canAmend, amendFn: options.amendFn, targetDoc, repoRoot });
+  const finalHeadHash = amended ? (resolveHeadCommitInfo(repoRoot).hash || head.hash) : head.hash;
   if (finalHeadHash && !recordedCommits.includes(finalHeadHash)) recordedCommits.push(finalHeadHash);
   saveFinOpsWatermarkState(statePath, { schemaVersion: SCHEMA_VERSION, lastCommitHash: finalHeadHash, lastCommitAt: nowIso, watermarks: nextWatermarks, recordedCommits });
-  return { skipped: false, amended: canAmend, commitHash: finalHeadHash, label, scenario, metrics };
+  return { skipped: false, amended, ...(amendError ? { amendError } : {}), commitHash: finalHeadHash, label, scenario, metrics };
 }
 
 /** Resolve o caminho padrão do watermark dentro do `.git` (nunca suja `git status`, mesmo sem `.gitignore`). */

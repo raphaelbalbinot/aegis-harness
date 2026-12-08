@@ -221,18 +221,144 @@ describe('FinOps Post-Commit Watermark Auto-Recorder (GF-01..GF-08)', () => {
     assert.ok(saved.recordedCommits.includes(hashAfter));
   });
 
-  it('installGitPostCommitHook instala novo hook e preserva hook customizado de terceiros no --upgrade (GF-07)', () => {
+  it('installGitPostCommitHook instala hook com --amend, atualiza hook legado no --upgrade e preserva customizado (GF-07/BDD-04)', () => {
     const repo = createTempGitRepo('aegis-finops-hook-');
     createdDirs.push(repo);
     const hookPath = path.join(repo, '.git', 'hooks', 'post-commit');
 
     installGitPostCommitHook(repo, { force: false, upgrade: false });
     assert.ok(fs.existsSync(hookPath));
-    assert.match(fs.readFileSync(hookPath, 'utf8'), /compare-roi\.mjs --post-commit --no-auto-sync/);
+    assert.match(fs.readFileSync(hookPath, 'utf8'), /compare-roi\.mjs --post-commit --amend --no-auto-sync/);
+
+    fs.writeFileSync(hookPath, '#!/usr/bin/env sh\nnode scripts/compare-roi.mjs --post-commit --no-auto-sync || true\n', 'utf8');
+    installGitPostCommitHook(repo, { force: false, upgrade: true });
+    assert.match(fs.readFileSync(hookPath, 'utf8'), /compare-roi\.mjs --post-commit --amend --no-auto-sync/);
 
     fs.writeFileSync(hookPath, '#!/usr/bin/env sh\necho custom-user-hook\n', 'utf8');
     installGitPostCommitHook(repo, { force: false, upgrade: true });
     assert.match(fs.readFileSync(hookPath, 'utf8'), /custom-user-hook/);
+  });
+
+  it('Hook post-commit real incorpora docs/FINOPS_HISTORY.md no HEAD, deixa árvore limpa e sem loop (BDD-01)', () => {
+    const repo = createTempGitRepo('aegis-finops-e2e-');
+    const fakeHome = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-home-e2e-'));
+    createdDirs.push(repo, fakeHome);
+
+    const scriptsDir = path.join(repo, 'scripts');
+    const configsDir = path.join(repo, 'configs');
+    fs.mkdirSync(scriptsDir, { recursive: true });
+    fs.mkdirSync(configsDir, { recursive: true });
+    const repoRootSrc = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', '..');
+    for (const file of ['compare-roi.mjs', 'finops-watermark.mjs', 'aegis-finops-telemetry.mjs', 'finops-pricing-engine.mjs', 'sync-finops-pricing.mjs']) {
+      fs.copyFileSync(path.join(repoRootSrc, 'templates', 'scripts', file), path.join(scriptsDir, file));
+    }
+    fs.copyFileSync(path.join(repoRootSrc, 'templates', 'configs', 'finops-pricing.json'), path.join(configsDir, 'finops-pricing.json'));
+    execFileSync('git', ['add', 'scripts', 'configs'], { cwd: repo, stdio: 'ignore' });
+    execFileSync('git', ['commit', '-m', 'chore: install finops scripts'], { cwd: repo, stdio: 'ignore' });
+
+    installGitPostCommitHook(repo, { force: true });
+    const fakeBrainDir = path.join(fakeHome, '.gemini', 'antigravity', 'brain');
+    const canonicalRepo = fs.realpathSync.native(repo);
+    const t1 = new Date(Date.now() + 2000).toISOString();
+    writeTranscript(fakeBrainDir, 'conv-e2e-hook', [
+      { step_index: 0, type: 'USER_INPUT', created_at: t1, content: `Repo: ${canonicalRepo}` },
+      modelStep(1, t1, { input: 45000, output: 4500 }),
+    ]);
+
+    fs.writeFileSync(path.join(repo, 'feature.txt'), 'deliverable\n', 'utf8');
+    execFileSync('git', ['add', 'feature.txt'], { cwd: repo, stdio: 'ignore' });
+    execFileSync('git', ['commit', '-m', 'feat: e2e auto amend'], {
+      cwd: repo,
+      stdio: 'ignore',
+      env: { ...process.env, HOME: fakeHome, USERPROFILE: fakeHome, AEGIS_FINOPS_BRAIN_DIR: fakeBrainDir, AEGIS_FINOPS_OFFLINE: '1' },
+    });
+
+    const porcelain = execFileSync('git', ['status', '--porcelain'], { cwd: repo, encoding: 'utf8' }).trim();
+    assert.equal(porcelain, '');
+    const committedFiles = execFileSync('git', ['show', '--name-only', '--pretty='], { cwd: repo, encoding: 'utf8' }).trim().split(/\r?\n/);
+    assert.ok(committedFiles.includes('feature.txt'));
+    assert.ok(committedFiles.includes('docs/FINOPS_HISTORY.md'));
+
+    const docRows = fs.readFileSync(path.join(repo, 'docs', 'FINOPS_HISTORY.md'), 'utf8')
+      .split(/\r?\n/)
+      .filter((line) => line.includes('feat: e2e auto amend'));
+    assert.equal(docRows.length, 1);
+
+    const saved = loadFinOpsWatermarkState(path.join(repo, '.git', 'aegis-finops-pending.json')).state;
+    assert.equal(saved.recordedCommits.length, 2);
+    assert.equal(saved.lastCommitHash, resolveHeadCommitInfo(repo).hash);
+  });
+
+  it('Falha no git commit --amend faz rollback do index e preserva watermark (GF-01/BDD-02)', async () => {
+    const repo = createTempGitRepo('aegis-finops-rollback-');
+    const brainDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-brain-rollback-'));
+    createdDirs.push(repo, brainDir);
+
+    const t1 = new Date(Date.now() + 2000).toISOString();
+    writeTranscript(brainDir, 'conv-rb', [modelStep(0, t1, { input: 25000, output: 2500, content: repo })]);
+    makeCommit(repo, { fileName: 'rb.txt', content: 'v1', message: 'feat: amend fail rollback' });
+    const hashBefore = resolveHeadCommitInfo(repo).hash;
+
+    execFileSync('git', ['config', 'commit.gpgsign', 'true'], { cwd: repo, stdio: 'ignore' });
+    execFileSync('git', ['config', 'gpg.program', 'false'], { cwd: repo, stdio: 'ignore' });
+
+    const res = await runPostCommitFinOpsRecorder({
+      repoRoot: repo, brainDir, noAutoSync: true, amend: true, recordFn: recordFinOpsHistory, amendFn: amendFinOpsHistoryDoc,
+    });
+    assert.equal(res.skipped, false);
+    assert.equal(res.amended, false);
+    assert.ok(Boolean(res.amendError));
+    assert.equal(res.commitHash, hashBefore);
+
+    const staged = execFileSync('git', ['diff', '--cached', '--name-only'], { cwd: repo, encoding: 'utf8' }).trim();
+    assert.equal(staged, '');
+    const saved = loadFinOpsWatermarkState(path.join(repo, '.git', 'aegis-finops-pending.json')).state;
+    assert.equal(saved.lastCommitHash, hashBefore);
+    assert.ok(saved.recordedCommits.includes(hashBefore));
+  });
+
+  it('Opt-out AEGIS_FINOPS_NO_AMEND=1, MERGE_HEAD ativo e docs/FINOPS_HISTORY.md sujo pulam amend com segurança (GF-02/BDD-03)', async () => {
+    const repo = createTempGitRepo('aegis-finops-guards-');
+    const brainDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-brain-guards-'));
+    createdDirs.push(repo, brainDir);
+
+    let amendCalls = 0;
+    const spyAmend = () => { amendCalls += 1; };
+
+    const t1 = new Date(Date.now() + 2000).toISOString();
+    writeTranscript(brainDir, 'conv-g1', [modelStep(0, t1, { input: 10000, output: 1000, content: repo })]);
+    makeCommit(repo, { fileName: 'g1.txt', content: '1', message: 'feat: opt-out env' });
+    process.env.AEGIS_FINOPS_NO_AMEND = '1';
+    try {
+      const r1 = await runPostCommitFinOpsRecorder({ repoRoot: repo, brainDir, noAutoSync: true, amend: true, recordFn: recordFinOpsHistory, amendFn: spyAmend });
+      assert.equal(r1.amended, false);
+      assert.equal(amendCalls, 0);
+    } finally {
+      delete process.env.AEGIS_FINOPS_NO_AMEND;
+    }
+
+    const t2 = new Date(Date.now() + 5000).toISOString();
+    writeTranscript(brainDir, 'conv-g2', [modelStep(0, t2, { input: 10000, output: 1000, content: repo })]);
+    execFileSync('git', ['checkout', '--', 'docs/FINOPS_HISTORY.md'], { cwd: repo, stdio: 'ignore' });
+    makeCommit(repo, { fileName: 'g2.txt', content: '2', message: 'feat: merge active' });
+    const mergeHeadPath = path.join(repo, '.git', 'MERGE_HEAD');
+    fs.writeFileSync(mergeHeadPath, `${resolveHeadCommitInfo(repo).hash}\n`, 'utf8');
+    try {
+      const r2 = await runPostCommitFinOpsRecorder({ repoRoot: repo, brainDir, noAutoSync: true, amend: true, recordFn: recordFinOpsHistory, amendFn: spyAmend });
+      assert.equal(r2.amended, false);
+      assert.equal(amendCalls, 0);
+    } finally {
+      fs.rmSync(mergeHeadPath, { force: true });
+    }
+
+    const t3 = new Date(Date.now() + 8000).toISOString();
+    writeTranscript(brainDir, 'conv-g3', [modelStep(0, t3, { input: 10000, output: 1000, content: repo })]);
+    execFileSync('git', ['checkout', '--', 'docs/FINOPS_HISTORY.md'], { cwd: repo, stdio: 'ignore' });
+    makeCommit(repo, { fileName: 'g3.txt', content: '3', message: 'feat: pre-dirty history doc' });
+    fs.appendFileSync(path.join(repo, 'docs', 'FINOPS_HISTORY.md'), '\n<!-- manual unstaged note -->\n', 'utf8');
+    const r3 = await runPostCommitFinOpsRecorder({ repoRoot: repo, brainDir, noAutoSync: true, amend: true, recordFn: recordFinOpsHistory, amendFn: spyAmend });
+    assert.equal(r3.amended, false);
+    assert.equal(amendCalls, 0);
   });
 
   it('loadFinOpsWatermarkState rejeita chaves de Prototype Pollution (__proto__, constructor) (GF-08)', () => {

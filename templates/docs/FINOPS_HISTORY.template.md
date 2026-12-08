@@ -4,7 +4,7 @@ Este documento centraliza o histórico real de consumo de tokens, tempo de máqu
 
 ## Como Registrar Medições (`scripts/compare-roi.mjs`)
 
-- **Automático pós-commit (padrão):** o hook `.git/hooks/post-commit` executa `node scripts/compare-roi.mjs --post-commit --no-auto-sync` após cada commit, contabilizando exclusivamente o delta de passos (`commit_n-1 → commit_n`) via *watermark* em `.git/aegis-finops-pending.json`.
+- **Automático pós-commit (padrão):** o hook `.git/hooks/post-commit` executa `node scripts/compare-roi.mjs --post-commit --amend --no-auto-sync` após cada commit, contabilizando exclusivamente o delta de passos (`commit_n-1 → commit_n`) via *watermark* em `.git/aegis-finops-pending.json` e incorporando `docs/FINOPS_HISTORY.md` ao próprio commit `HEAD` via `--amend --no-edit --no-verify` com guarda anti-loop `AEGIS_POST_COMMIT_ACTIVE=1` (opt-out pontual via `AEGIS_FINOPS_NO_AMEND=1`).
 - **Manual / A/B:**
 
 ```powershell
