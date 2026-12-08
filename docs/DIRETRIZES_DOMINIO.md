@@ -24,7 +24,7 @@
 | **Consolidação Hub-Skill** | Topologia hierárquica idempotente que comprime 81 *Agent Skills* em 15 hubs sob *Progressive Disclosure* (-81,5% na superfície raiz). | *Catálogo plano de plugins* |
 | **Alarme de Porta Nova** | Verificação determinística via `aegis-surface-hash` que bloqueia alterações em superfícies sensíveis sem revisão de `THREAT_MODEL.md`. | *Checklist manual de segurança* |
 | **Vacina Permanente** | Artefato executável (`rules/*.yml` `ast-grep` ou teste real em `tests/**`) vinculado obrigatoriamente a cada nova ameaça `TM-*`. | *Aviso textual de mitigação* |
-| **Skill Studio (`skill-studio`)** | Hub soberano de criação (`skill-creator`) e auditoria em duas linhas (`SkillSpector` + revisão semântica em 10 eixos) de *skills*. | `skill-inspector` *(aposentado)* |
+| **Skill Studio (`skill-studio`)** | Hub soberano de criação (`skill-creator` com diretriz *Compare-First*) e auditoria em três linhas (Linha 0 determinística `validate-skill.mjs` + `SkillSpector` + revisão semântica em 10 eixos) de *skills*. | `skill-inspector` *(aposentado)* |
 | **Sub-Skill Consolidada** | *Skill* empacotada dentro de `references/` de um hub canônico (em arquivo único `.md` ou subpasta com irmãos `.md`). | *estágio solto*, *plugin avulso* |
 | **Ratchet de Baseline (`--baseline`)** | Modo do `audit-verify` que congela a dívida estática atual em `.aegis-baseline.json` para bloquear regressões em legados (nunca isenta testes). | *whitelist*, *ignore list* |
 | **Carimbo de Portão** | Selo criptográfico em `.git/aegis-gate-stamp.json` emitido por `audit-verify` e `review --verify-goldfish` que libera o `pre-commit`. | *flag de bypass*, *cache de commit* |

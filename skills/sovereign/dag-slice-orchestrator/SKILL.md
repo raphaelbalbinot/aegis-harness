@@ -123,6 +123,7 @@ A obediência à `Allowed Files Whitelist` é fiscalizada fisicamente via hash `
 3. **Proibição de Re-Execução no Orquestrador entre Ondas (`Single-Execution Gate`):**
    - Se o `slice-executor` já retornou o output verde do teste unitário da sua fatia e `verify-slice` retornou `ok: true`, o **🐘 Elephant NÃO re-executa o teste unitário nem roda `scan-clean-code` / `audit-verify` entre ondas**: marca `[x]` imediatamente e dispara a próxima onda!
    - O Orquestrador só intervém se o `slice-executor` reportar falha (**Tier 1 `flash` → `inherit` já na 1ª falha**; **Tier 2 `inherit` → Tier 3 `"pro"` na 2ª falha consecutiva**).
+   - **Contrato de *Dead-End Handoff* no Retry Escalation (máx. 3 linhas):** ao escalar uma fatia para um modelo superior, o prompt do novo `slice-executor` DEVE incluir um bloco `Dead-End Handoff` resumindo em até 3 linhas: (1) abordagem(ns) já tentada(s), (2) erro literal do micro-gate/teste e (3) hipótese descartada para não ser repetida.
 
 ### Trava 5 — Portão Final Consolidado Único do Orquestrador (`1x` por Entrega — Políglota | `GF-02`)
 Quando **100% das ondas do grafo DAG estiverem `[x]`**, o **🐘 Elephant** executa **uma única vez** no processo principal:

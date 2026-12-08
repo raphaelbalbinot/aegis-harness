@@ -8,7 +8,7 @@
 
 ## 1. Decisões Arquiteturais Imutáveis & Fronteiras
 - **Repository-Native Engineering Harness (Não-Runtime):** O Aegis não substitui o *runtime* do agente (Antigravity, Claude Code, Codex, Cursor, OpenCode, Kiro); ele opera como uma camada aberta, versionada no repositório Git, que disciplina qualquer *runtime* via *Guides* (*feedforward*) e *Sensors / Guardrails* (*feedback* determinístico).
-- **Zero Servidor Externo & Zero Dependências de Runtime:** Todos os scripts do motor (`bin/`, `templates/scripts/`, `skills/sovereign/clean-code-audit/scripts/`) usam exclusivamente módulos nativos do Node.js (`node:fs`, `node:path`, `node:crypto`, `node:child_process`, `node:url`), garantindo execução instantânea via `npx` ou offline.
+- **Zero Servidor Externo & Zero Dependências de Runtime:** Todos os scripts do motor (`bin/`, `templates/scripts/`, `skills/sovereign/clean-code-audit/scripts/`, `skills/sovereign/skill-studio/scripts/`) usam exclusivamente módulos nativos do Node.js (`node:fs`, `node:path`, `node:crypto`, `node:child_process`, `node:url`), garantindo execução instantânea via `npx` ou offline.
 - **Separação Estrita entre Motor do Repositório e Templates Instaláveis:**
   - `bin/` — Bootstrapper e motor de upgrade inteligente (`init-harness.mjs`, `mcp-setup.mjs`, `lib/upgrade-diff.mjs`).
   - `templates/` — Artefatos instalados nos repositórios alvo (`AGENTS.template.md`, `rules/`, `scripts/`, `scripts-python/`, `docs/`, `configs/`, `github/`, `claude-agents/`, `opencode/`, `kiro/`).

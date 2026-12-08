@@ -7,8 +7,8 @@ description: Unified hub to create local domain/business AI agent skills (via of
 
 Unified lifecycle hub for AI agent skills inside Aegis Harness. It operates in two modes:
 
-1. **Mode 1 — Create Local Skill (`create`):** Scaffolds or refines a local domain/business skill using the official Anthropic `skill-creator` protocol consolidated at `references/skill-creator.md`, then **MANDATORILY** runs **Mode 2 (`inspect`)** automatically before completing.
-2. **Mode 2 — Inspect / Audit Skill (`inspect`):** Evaluates any local or third-party skill using two independent review lines (SkillSpector static scan + 10-axis semantic review) and issues a strict verdict: `APPROVE`, `CAUTION`, or `REJECT`.
+1. **Mode 1 — Create Local Skill (`create`):** Scaffolds or refines a local domain/business skill using the official Anthropic `skill-creator` protocol consolidated at `references/skill-creator.md` (following **Compare-First & Umbrella Consolidation**), then **MANDATORILY** runs **Mode 2 (`inspect`)** automatically before completing.
+2. **Mode 2 — Inspect / Audit Skill (`inspect`):** Evaluates any local or third-party skill using three lines — **Line 0 deterministic structural linter (`scripts/validate-skill.mjs`)** + **SkillSpector static scan** + **10-axis semantic review** — and issues a strict verdict: `APPROVE`, `CAUTION`, or `REJECT`.
 
 ---
 
@@ -17,9 +17,10 @@ Unified lifecycle hub for AI agent skills inside Aegis Harness. It operates in t
 When asked to create or update a local skill for the repository's business domain:
 
 1. **Load Official Authoring Protocol:** Read `references/skill-creator.md` (and any companion references under `references/skill-creator/`) before drafting the skill.
-2. **Enforce Aegis FinOps & Scope Guardrails:**
-   - Keep `SKILL.md` concise (`<= 300` lines ideal; push large examples/tables into `references/`).
-   - Write a razor-sharp YAML `description` so the skill triggers ONLY on its true domain (zero broad trigger hijacking).
+2. **Enforce Aegis FinOps, Compare-First & Scope Guardrails:**
+   - **Compare-First & Umbrella Consolidation:** before creating a new local skill or rule in `.agents/rules/project-*.md`, scan existing local skills and rules; prefer patching an existing class-level umbrella (citing concrete session evidence) over spawning one-session micro-skills or fragmented rule files. **Never** silently edit `<!-- aegis:managed -->` or upstream skills.
+   - Keep `SKILL.md` concise (`<= 300` lines ideal, hard cap `500`; push large examples/tables into `references/`).
+   - Write a razor-sharp YAML `description` with an explicit trigger cue (`Use when...` / `Use ao...`, `<= 500` chars recommended, hard cap `1024`) so the skill triggers ONLY on its true domain (zero broad trigger hijacking).
    - Never contradict `AGENTS.md` or `.agents/rules/*` invariants (no proactive commits, no shell interpolation, no secrets in logs).
 3. **Mandatory Automatic Post-Creation Gate (`inspect`):**
    - Immediately after creating or editing the skill files, **run Mode 2 (`inspect`) on the new skill directory**.
@@ -54,7 +55,12 @@ Do not rely on the numeric score alone. A low score can miss semantic risk, and 
 ### Review Workflow
 
 1. **Resolve the target:** Accept a local skill directory, downloaded archive, or repository URL (clone to temp dir without running installer scripts).
-2. **Run the static scan (if `skillspector` is available):**
+2. **Line 0 — Deterministic Structural Linter (`0` tokens, mandatory first gate):**
+   ```bash
+   node .agents/skills/skill-studio/scripts/validate-skill.mjs "$TARGET" --json
+   ```
+   Validates YAML frontmatter, explicit trigger cue and routing budget, body line cap, unresolved placeholders, local absolute path leaks, orphan subfiles, and broken/traversal pointers before invoking any external scanner or LLM review. Any blocking error (`ok: false`) must be fixed before `APPROVE`.
+3. **Run the static scan (if `skillspector` is available):**
    ```bash
    # Linux / macOS:
    skillspector scan "$TARGET" --no-llm --format json --output /tmp/skill-studio-report.json

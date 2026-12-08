@@ -1,6 +1,6 @@
 ---
 name: clean-code-audit
-description: Audita a qualidade do código contra 22 regras enxutas de Clean Code, AI-Friendly Engineering, Serverless Anti-Freeze e Engenharia Comportamental (funções/arquivos pequenos, SRP, nomes significativos, comentários com proveniência vs. óbvios, disciplina de tipos e estados ilegais irrepresentáveis, DRY, estrutura previsível, Dependency Injection e testes comportamentais de domínio anti-stage/cluster/teatrais, aninhamento raso e índice CRAP < 10, erros com contexto, logging JSON, zero silent catch, zero magic numbers, limite de parâmetros, imutabilidade, Anti-Freeze Cloud Run, Fail-Fast, Stateless, Parse Don't Validate, zero ciclos e zero ternários aninhados). Gera Matriz Resumo com Facilidade/Risco de Regressão (🟢 Quick Win, 🟡 Local, 🔴 Estrutural), Ranking Top 5 Hotspots e suporta modo incremental --changed.
+description: Use ao auditar a qualidade do código contra 22 regras enxutas de Clean Code, AI-Friendly Engineering, Serverless Anti-Freeze e Engenharia Comportamental (funções/arquivos pequenos, SRP, nomes significativos, comentários com proveniência vs. óbvios, disciplina de tipos e estados ilegais irrepresentáveis, DRY, estrutura previsível, Dependency Injection e testes comportamentais de domínio anti-stage/cluster/teatrais, aninhamento raso e índice CRAP < 10, erros com contexto, logging JSON, zero silent catch, zero magic numbers, limite de parâmetros, imutabilidade, Anti-Freeze Cloud Run, Fail-Fast, Stateless, Parse Don't Validate, zero ciclos e zero ternários aninhados). Gera Matriz Resumo com Facilidade/Risco de Regressão (🟢 Quick Win, 🟡 Local, 🔴 Estrutural), Ranking Top 5 Hotspots e suporta modo incremental --changed.
 ---
 
 # Clean Code, AI-Friendly & Serverless Audit (`clean-code-audit` — 22 Regras)
@@ -67,6 +67,8 @@ Para evitar que a correção de uma regra faça surgir desvios colaterais em out
 ---
 
 ## Como Executar o Scanner (`scan-clean-code.mjs`)
+
+As regras AST declarativas e a rubrica detalhada das 22 regras residem em `references/ast-rules.yml` e `references/rules-rubric.md`.
 
 ```bash
 # Auditar um diretório ou arquivo específico:
