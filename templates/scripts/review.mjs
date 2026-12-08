@@ -307,10 +307,10 @@ function buildReviewPromptText(sections) {
     '## 🔬 TELEMETRIA DETERMINÍSTICA PRÉ-INJETADA (AST / CRAP / 22 Regras)\n```json',
     `${sections.telemetryContent}\n\`\`\``,
     'Objetivo e Matriz de Avaliação nos 4 Eixos Inegociáveis:',
-    '1. [Eixo 1 - Rastreabilidade BDD 1:1, Costura Real e Anti-Stub]: Cada cláusula "Então" possui asserção real? Há stubs locais, callbacks no-op (`() => {}`), props opcionais omitidas, dados descartados ou testes apenas em função pura sem costura real?',
-    '2. [Eixo 2 - Zero Spec Drift, Wiring de Produção e UI Smoke]: Todo novo símbolo exportado está conectado em produção (0 `ORPHAN_PRODUCTION_EXPORT`)? Se tocou UI, há evidência de clique/execução real no navegador (zero erros de console)?',
-    '3. [Eixo 3 - Segurança Serverless, Subprocessos e Tipagem]: Zero CWE-78, zero fire-and-forget e uso de "??" sobre "||".',
-    '4. [Eixo 4 - Simulação de Execução Mental]: Existem bugs lógicos, race conditions, Strict Mode / DOM lifecycle bugs ou quebras de borda?',
+    '1. [Eixo 1 - Rastreabilidade BDD 1:1, Costura Real, Anti-Stub & Higiene de Testes]: Cada cláusula "Então" possui asserção real (sem stubs/no-op/costura ausente)? Os testes são offline-safe, com cleanup determinístico (`try/finally` ou `after`) e sem I/O redundante que ameace timeout?',
+    '2. [Eixo 2 - Zero Spec Drift, Wiring, Acervo Documental, Glossário, Estado Legado & UI Smoke]: Zero `ORPHAN_PRODUCTION_EXPORT`? Tríade Viva e Acervo Documental atualizados in-place respeitando o Glossário (zero termos banidos)? Estado legado em disco/banco degrada com segurança? Se tocou UI, há evidência real no navegador (zero erros de console)?',
+    '3. [Eixo 3 - Segurança Defensiva, Runtime & Tipagem]: Zero CWE-78 (execFileSync sem shell), zero SSRF (CWE-918), zero Prototype Pollution (`__proto__`/`constructor`/`prototype`), zero falha de AuthZ/IDOR (CWE-284/CWE-639), zero segredos/PII em logs, zero fire-and-forget e uso de "??" sobre "||".',
+    '4. [Eixo 4 - Simulação de Execução Mental & CRAP < 10]: Simulação linha a linha buscando bugs lógicos, race conditions, Strict Mode / DOM lifecycle bugs, quebras de borda e funções com CRAP >= 10.',
     'Diretriz: Seja conciso. Categorize apontamentos reais com arquivo/linha. Se íntegro, responda apenas "APROVADO".',
   ].join('\n');
 }

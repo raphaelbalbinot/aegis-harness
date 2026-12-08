@@ -47,20 +47,18 @@ Esta skill codifica o protocolo operacional completo da separação cognitiva en
 ## 🛡️ 2. O 1º Portão: Cold Spec Review na Fase `PLAN` (Regra 1.3.7)
 
 ### Quando Acionar
-Sempre que `node scripts/blast-radius.mjs <arquivos> --json` retornar `ceremonyTier: "FULL_EGM_DAG"`.
+Obrigatório em **todo `implementation_plan.md`** (`goldfishRequired: true`, sem exceção por `riskLevel` ou `ceremonyTier` — `GF-06`).
 
 ### Passo a Passo de Execução (Fase `PLAN`)
 1. **Preparação pelo 🐘 Elephant:**
    - Executar `node scripts/blast-radius.mjs <arquivos> --json` e `node scripts/plan-collision.mjs register --issue <ID> --files <csv>`.
-   - Elaborar o `implementation_plan.md` abrindo com o cabeçalho (`Status`, `Issue Oficial`, `Próxima Fatia`) e **`## 💡 Objetivo`** (2–3 frases explicando o propósito e valor da entrega sem jargão técnico), seguido de `## 🎯 Confidence Gate (≥ 95%)`, **Boost Trade-off Matrix (`Opção A vs. Opção B`)** e cenários **BDD Gherkin (`Dado / Quando / Então`)** espelhados 1:1 com a Issue.
-2. **Invocação do 🐠 Goldfish Cold Spec Auditor:**
-   - Despachar o subagente conforme a **Matriz Multi-Host (Seção 1.2)** passando exclusivamente:
-     - O caminho absoluto do `implementation_plan.md`;
-     - O output do `blast-radius.mjs`;
-     - A lista de arquivos-alvo reais no disco para leitura;
-     - A exigência de responder obrigatoriamente às **Duas Provocações Boost**:
-       1. **Pre-Mortem de Produção:** *"Se esta implementação falhar em produção sob carga (ex.: race condition, CPU throttling pós-resposta serverless, estouro de memória em `/tmp`, Command Injection CWE-78 ou falha de streaming/webhook), qual será a linha ou causa raiz mais provável?"*
-       2. **Navalha de Occam (Simplificação Radical):** *"Existe uma forma de entregar exatamente o mesmo comportamento com menos código, menos estado ou menos acoplamento?"*
+   - Elaborar o `implementation_plan.md` abrindo com o cabeçalho (`Status`, `Issue Oficial`, `Próxima Fatia`) e **`## 💡 Objetivo`** (2–3 frases explicando o propósito e valor da entrega sem jargão técnico), seguido de `## 🎯 Confidence Gate (≥ 95%)`, **Boost Trade-off Matrix (`Opção A vs. Opção B`)**, cenários **BDD Gherkin (`Dado / Quando / Então`)** espelhados 1:1 com a Issue e **passo/fatia final obrigatório avaliando e atualizando o Acervo Documental** (quando houver impacto).
+2. **Invocação do 🐠 Goldfish Cold Spec Auditor (4 Eixos Fixos do Portão 1):**
+   - Despachar o subagente conforme a **Matriz Multi-Host (Seção 1.2)** passando exclusivamente o caminho absoluto do `implementation_plan.md`, o output do `blast-radius.mjs` e a lista de arquivos-alvo reais no disco, exigindo auditoria nos **4 Eixos do 1º Portão**:
+     1. **Eixo P1 — Pre-Mortem, Cold Start & Multi-OS:** concorrência, *race conditions*, idempotência, primeira execução em base já existente (*cold start*), reset/truncamento, CPU throttling serverless, estouro de `/tmp`, injeção CWE e compatibilidade Windows/Linux/macOS.
+     2. **Eixo P2 — Navalha de Occam & Orçamento Estrutural:** simplificação radical (menos código, menos estado, menos acoplamento) e verificação preventiva de arquivos-alvo próximos ao teto de Clean Code (`500` linhas / `CRAP < 10`).
+     3. **Eixo P3 — Efeitos Colaterais no Repositório & Ambiente:** impedir criação de arquivos fora de `.git/` que sujem `git status` em repos sem `.gitignore`, conflitos com hooks (`pre-commit`/`post-commit`) e gargalos de I/O.
+     4. **Eixo P4 — DAG, BDD 1:1 & Acervo Documental Obrigatório:** paralelismo real entre ondas, roteamento Tier 1 (`flash`) em fatias `XS/S`, cobertura BDD 1:1 por fatia e presença obrigatória de passo final avaliando/atualizando o **Acervo Documental** e o Glossário.
 3. **Trava Anti-Inferência Silenciosa & Tabela `GF-01..N`:**
    - O **🐘 Elephant NUNCA altera silenciosamente o pedido do usuário** por conta própria.
    - Ele anexa ao `implementation_plan.md` (e resume no chat) a tabela padronizada:
@@ -107,9 +105,9 @@ O motor `review.mjs` extrai de forma 100% blindada contra Command Injection (`CW
 
 ### Invocação do Subagente Revisor, Os 4 Eixos Inegociáveis & Verificação Criptográfica (`--verify-goldfish`)
 Despachar o auditor **🐠 Goldfish** conforme a **Matriz Multi-Host (Seção 1.2)** instruindo avaliação estrita nos 4 Eixos:
-1. **Eixo 1 — Rastreabilidade BDD 1:1, Costura Real & Anti-Stub:** Cada cláusula `Então` possui asserção real nos testes do Diff? Rejeitar testes apenas em funções puras sem costura real (componente/container ↔ serviço/API), stubs locais, callbacks no-op (`() => {}`), props opcionais omitidas ou dados descartados.
-2. **Eixo 2 — Zero Spec Drift, Tríade Viva *In-Place*, Wiring (`0 ORPHAN_PRODUCTION_EXPORT`) & UI Smoke:** Todo novo símbolo exportado no diff está conectado em produção (zero alertas `ORPHAN_PRODUCTION_EXPORT`)? Quando houver mudança funcional, arquitetural ou de domínio, a Tríade Viva (`docs/{PRD,ARCHITECTURE,DIRETRIZES_DOMINIO}.md`) foi atualizada **in-place** (sem apêndice cronológico/"tripona" e sem seções obsoletas contraditórias)? Se o diff tocou arquivos de UI (`*.tsx`, `*.jsx`, `*.html`, `*.css`), exigir evidência de validação em navegador real (`chrome-devtools-mcp` com `0` erros de console ou teste E2E real).
-3. **Eixo 3 — Segurança Serverless, Subprocessos (`CWE-78`) & Tipagem:** Zero promessas sem `await` pós-resposta HTTP, zero estado mutável em memória global, limpeza `finally` de `/tmp`, uso de `execFileSync` sem shell interpolation e uso estrito de `??` sobre `||`.
+1. **Eixo 1 — Rastreabilidade BDD 1:1, Costura Real, Anti-Stub & Higiene de Testes:** Cada cláusula `Então` possui asserção real nos testes do Diff? Rejeitar testes apenas em funções puras sem costura real (componente/container ↔ serviço/API), stubs locais, callbacks no-op (`() => {}`), props opcionais omitidas ou dados descartados. Exigir testes **100% offline-safe** (zero rede externa), **cleanup determinístico** (`try/finally` / `after`) de temporários/env vars e sem I/O redundante pesado que ameace timeout.
+2. **Eixo 2 — Zero Spec Drift, Wiring (`0 ORPHAN_PRODUCTION_EXPORT`), Acervo Documental, Glossário & Estado Legado:** Todo novo símbolo exportado no diff está conectado em produção (zero alertas `ORPHAN_PRODUCTION_EXPORT`)? A Tríade Viva (`docs/{PRD,ARCHITECTURE,DIRETRIZES_DOMINIO}.md`) e o **Acervo Documental** foram atualizados **in-place** quando impactados (sem apêndice cronológico/"tripona"), respeitando o **Glossário** (zero termos banidos)? Arquivos/registros legados sem campos novos degradam com segurança? Se tocou UI (`*.tsx`, `*.jsx`, `*.html`, `*.css`), exigir evidência real em navegador (`chrome-devtools-mcp` com `0` erros de console ou E2E real).
+3. **Eixo 3 — Segurança Defensiva, Runtime & Tipagem:** Zero Command Injection (`CWE-78` — `execFileSync` sem shell), zero SSRF (`CWE-918` — validar HTTPS e bloquear IPs privados/loopback em URLs configuráveis), zero **Prototype Pollution / desserialização insegura** (`Object.create(null)`, rejeitar `__proto__`/`constructor`/`prototype`), zero falha de **AuthZ / IDOR** (`CWE-284`/`CWE-639`), zero vazamento de segredos/PII em logs, zero promessas sem `await` pós-resposta HTTP, zero estado mutável global, limpeza `finally` de `/tmp` e uso estrito de `??` sobre `||`.
 4. **Eixo 4 — Simulação de Execução Mental & Telemetria AST/CRAP:** Simulação linha a linha das funções completas do Diff cruzada com o relatório pré-injetado do `scan-clean-code.mjs` ($\text{CRAP}(m) < 10$), buscando bugs lógicos, *race conditions*, ciclo de vida DOM / React Strict Mode ou crashes em casos de borda.
 
 #### Carimbo Obrigatório Pós-Aprovação (`goldfishApprovedAt` — Anti-Teatro)

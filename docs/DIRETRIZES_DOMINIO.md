@@ -19,7 +19,7 @@
 | :--- | :--- | :--- |
 | **Engineering Harness** *(Repository-Native)* | Camada determinística versionada no repositório Git que governa agentes de IA por meio de *Guides*, *Sensors* e *Guardrails*. | *Prompt pack*, *rules pack*, *chatbot framework* |
 | **Agente Elefante** | Sessão principal do agente que acumula o contexto completo de ideação, planejamento e construção da *issue*. | *Main chat*, *session agent* |
-| **Auditor Goldfish** | Subagente independente instanciado com **memória zero** para auditar planos (1º Portão) e *diffs* (2º Portão) a partir de artefatos objetivos. | *Self-review*, *revisor inline* |
+| **Auditor Goldfish** | Subagente independente instanciado com **memória zero** para auditar planos (1º Portão — 4 Eixos `P1..P4`) e *diffs* (2º Portão — 4 Eixos expandidos de BDD/higiene, wiring/Glossário/Acervo Documental, segurança defensiva `CWE-78/918/284`/Prototype Pollution e simulação mental `CRAP < 10`) em paridade multi-IDE. | *Self-review*, *revisor inline* |
 | **Hard Sandbox SHA-256** | Mecanismo criptográfico (`snapshot-slice` / `verify-slice`) que bloqueia e reverte edições fora da fatia DAG autorizada. | *Soft scope*, *instrução de escopo* |
 | **Consolidação Hub-Skill** | Topologia hierárquica idempotente que comprime 81 *Agent Skills* em 15 hubs sob *Progressive Disclosure* (-81,5% na superfície raiz). | *Catálogo plano de plugins* |
 | **Alarme de Porta Nova** | Verificação determinística via `aegis-surface-hash` que bloqueia alterações em superfícies sensíveis sem revisão de `THREAT_MODEL.md`. | *Checklist manual de segurança* |

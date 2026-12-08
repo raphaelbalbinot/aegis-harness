@@ -496,6 +496,15 @@ function validateDagBddCoverage(planText) {
   return { ok: true, reason: '' };
 }
 
+function validateAcervoDocumentalStep(planText) {
+  if (/\bXS_EXPRESS\b/.test(planText)) return { ok: true, reason: '' };
+  if (/Acervo Documental/i.test(planText)) return { ok: true, reason: '' };
+  return {
+    ok: false,
+    reason: 'Plano (fora XS_EXPRESS) exige avaliação explícita do "Acervo Documental" antes de RequestFeedback: true.',
+  };
+}
+
 function validateFinalPlanContent(planText) {
   const gateMatch = planText.match(/## 🎯 Confidence Gate[\s\S]*?(?=\r?\n##\s|$)/);
   if (!gateMatch) {
@@ -524,7 +533,7 @@ function validateFinalPlanContent(planText) {
       reason: '1º Portão Goldfish bloqueado: há item marcado como "❓ Requer decisão humana". Rode interview-me com o usuário antes de submeter o plano.',
     };
   }
-  return { ok: true, reason: '' };
+  return validateAcervoDocumentalStep(planText);
 }
 
 function isPrePlanAllowedPath(filePath, repoRoot) {

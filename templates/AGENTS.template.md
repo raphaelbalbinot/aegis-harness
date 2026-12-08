@@ -24,14 +24,14 @@ Antes de planejar, refatorar ou codificar neste repositório, obedeça a este hu
 
 ### 1.1 Sem Commit Proativo & Staging Cirúrgico
 - **NUNCA** execute `git commit` ou `git push` sem comando expresso do usuário.
-- **Proibido `git add .`/`-A` e `commit -a`:** staging cirúrgico (`<type>(<scope>): <desc> (#<ID>)`), `plan-collision release --issue <ID>` e FinOps pós-commit (`compare-roi.mjs --aegis <id> --record --amend`).
+- **Proibido `git add .`/`-A` e `commit -a`:** staging cirúrgico (`<type>(<scope>): <desc> (#<ID>)`), `plan-collision release --issue <ID>` e FinOps automático (`.git/hooks/post-commit`).
 
 ### 1.2 Alinhamento, Confidence Gate (≥ 95%) & Gherkin
 - **NUNCA** inicie `BUILD` sem autorização expressa do usuário.
 - **Confidence Gate (≥ 95%):** antes de `RequestFeedback: true` (inclusive `XS_EXPRESS`), arquitetura, escopo, contrato e UX devem ter **≥ 95% de certeza**; `< 95%` exige `interview-me`.
 - Todo `implementation_plan.md` (`<appDataDir>/brain/<conversation-id>/`) **DEVE** abrir com **`## 💡 Objetivo`** (2–3 frases sem jargão), `## 🎯 Confidence Gate (≥ 95%)` e **BDD Gherkin (`Dado / Quando / Então`)**. Nunca grave em `tasks/todo.md`.
 - **`idea-refine` condicional:** só em feature nova (`docs/PRD.md`), pós-`interview-me` em aberto ou pedido exploratório (off em bugfix/refactor/`XS_EXPRESS`).
-- **Tríade Viva *In-Place* (`docs/`):** atualize `PRD.md`, `ARCHITECTURE.md` e `DIRETRIZES_DOMINIO.md` **in-place** (remova obsoletos; proibido append cronológico/`Changelog`).
+- **Tríade Viva & Acervo Documental:** atualize `PRD.md`, `ARCHITECTURE.md` e `DIRETRIZES_DOMINIO.md` **in-place** (sem append/`Changelog`); todo plano deve incluir passo final avaliando o **Acervo Documental**.
 - **Veto Humano (1º Goldfish):** se marcar `❓ Requer decisão humana`, é **proibido** suprimir ou auto-resolver — consulte o usuário (`ask_question`) antes de `RequestFeedback: true`.
 
 ### 1.3 Duplo Portão 🐠 Goldfish Universal & Proporcionalidade (`blast-radius`)

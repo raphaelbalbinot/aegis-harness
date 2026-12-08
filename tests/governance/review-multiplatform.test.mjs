@@ -6,6 +6,8 @@ import path from 'node:path';
 import { generateReviewDossier } from '../../templates/scripts/review.mjs';
 import { generateRepoAuditDossier } from '../../templates/scripts/audit-repo.mjs';
 
+const MAX_COMPACT_CONSTITUTION_BYTES = 6000;
+
 test('GF-06 / BDD Extraction from Plan (including Markdown headings and bold bullets)', () => {
     const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-review-bdd-'));
     try {
@@ -400,5 +402,38 @@ test('BDD-02 (Issue #1): audit-verify.mjs --baseline captura baseline estatico, 
         );
     } finally {
         fs.rmSync(tmpRepo, { recursive: true, force: true });
+    }
+});
+
+test('BDD-01..BDD-03 (GF-01..GF-06): paridade cross-IDE dos 4 Eixos do 1º e 2º Portão Goldfish + Acervo Documental', () => {
+    const repoRoot = process.cwd();
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-goldfish-parity-'));
+    try {
+        generateReviewDossier({ context: 'Paridade dos 4 eixos Goldfish', rootDir: tmpDir });
+        const dossier = fs.readFileSync(path.join(tmpDir, 'scratch', 'review_prompt.md'), 'utf8');
+        const skill = fs.readFileSync(path.join(repoRoot, 'skills', 'sovereign', 'egm-goldfish-review', 'SKILL.md'), 'utf8');
+        const claude = fs.readFileSync(path.join(repoRoot, 'templates', 'claude-agents', 'goldfish-auditor.md'), 'utf8');
+        const opencode = fs.readFileSync(path.join(repoRoot, 'templates', 'opencode', 'agents', 'goldfish-auditor.md'), 'utf8');
+        const agentsTpl = fs.readFileSync(path.join(repoRoot, 'templates', 'AGENTS.template.md'), 'utf8');
+
+        const gate1Patterns = [/pre-?mortem|cold start/i, /occam/i, /efeitos colaterais|git status/i, /acervo documental/i];
+        for (const [name, content] of [['SKILL.md', skill], ['claude-auditor', claude], ['opencode-auditor', opencode]]) {
+            for (const rx of gate1Patterns) assert.match(content, rx, `Portão 1 em ${name} deve cobrir ${rx}`);
+        }
+
+        const gate2Patterns = [
+            /offline-?safe/i, /cleanup|finally/i,
+            /ORPHAN_PRODUCTION_EXPORT/i, /gloss[aá]rio/i, /estado legado|legados?/i, /UI Smoke|navegador/i,
+            /CWE-78/i, /CWE-918|SSRF/i, /prototype pollution|__proto__/i, /CWE-284|AuthZ|IDOR/i,
+            /simula[cç][aã]o.*mental/i, /CRAP/i,
+        ];
+        for (const [name, content] of [['review_prompt.md', dossier], ['SKILL.md', skill], ['claude-auditor', claude], ['opencode-auditor', opencode]]) {
+            for (const rx of gate2Patterns) assert.match(content, rx, `Portão 2 em ${name} deve cobrir ${rx}`);
+        }
+
+        assert.match(agentsTpl, /Acervo Documental/i, 'AGENTS.template.md deve exigir checagem de Acervo Documental no plano');
+        assert.ok(Buffer.byteLength(agentsTpl, 'utf8') <= MAX_COMPACT_CONSTITUTION_BYTES, `AGENTS.template.md deve permanecer <= ${MAX_COMPACT_CONSTITUTION_BYTES} bytes`);
+    } finally {
+        fs.rmSync(tmpDir, { recursive: true, force: true });
     }
 });

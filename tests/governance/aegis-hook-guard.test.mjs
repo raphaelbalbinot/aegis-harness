@@ -101,7 +101,7 @@ describe('aegis-hook-guard.mjs — Guardrail Determinístico Nativo (GF-01, GF-0
       // Caso 1: Arquivo no disco já tem Confidence Gate + Gherkin + relatório Goldfish e o edit_file só altera o topo
       fs.writeFileSync(
         planFile,
-        '# Plano\nStatus: DRAFT\n\n## 🎯 Confidence Gate (≥ 95%)\n- Escopo: 98%\n\n## Cenários Gherkin\nDado X Quando Y Então Z\n\n## 🐠 Relatório Cold Spec Review (EGM Goldfish)\n| **GF-01** | Cat | Achado | OK | Proceed |\n',
+        '# Plano\nStatus: DRAFT\n\n## 🎯 Confidence Gate (≥ 95%)\n- Escopo: 98%\n\n## Cenários Gherkin\nDado X Quando Y Então Z\n\n## Acervo Documental\n- Avaliado\n\n## 🐠 Relatório Cold Spec Review (EGM Goldfish)\n| **GF-01** | Cat | Achado | OK | Proceed |\n',
         'utf8'
       );
       const allowRes = evaluatePreToolUseHook({
@@ -250,7 +250,7 @@ describe('aegis-hook-guard.mjs — Guardrail Determinístico Nativo (GF-01, GF-0
           name: 'write_file',
           args: {
             Path: path.join(tmpDir, 'implementation_plan.md'),
-            Content: '# Plano Tier 0\n## 🎯 Confidence Gate (≥ 95%)\n- Escopo isolado: 100%\n## Cenários Gherkin\nDado X Quando Y Então Z\n## 🐠 Relatório Cold Spec Review\n| GF-01 | OK |\n',
+            Content: '# Plano XS_EXPRESS (Tier 0)\n## 🎯 Confidence Gate (≥ 95%)\n- Escopo isolado: 100%\n## Cenários Gherkin\nDado X Quando Y Então Z\n## 🐠 Relatório Cold Spec Review\n| GF-01 | OK |\n',
             ArtifactMetadata: { RequestFeedback: true, Summary: 'Tier 0', UserFacing: true },
           },
         },
@@ -589,7 +589,7 @@ describe('aegis-hook-guard.mjs — Guardrail Determinístico Nativo (GF-01, GF-0
     assert.equal(denyNode.decision, 'deny');
     assert.match(denyNode.reason ?? '', /Cobertura BDD insuficiente/i);
 
-    const strongDagPlan = `${weakDagPlan}\nBDD-01, BDD-02, BDD-03, BDD-04`;
+    const strongDagPlan = `${weakDagPlan}\nBDD-01, BDD-02, BDD-03, BDD-04\n## Acervo Documental\n- Avaliado`;
     const allowNode = evaluatePreToolUseHook({
       cwd: REPO_ROOT,
       toolCall: {
@@ -700,6 +700,8 @@ describe('aegis-hook-guard.mjs — Guardrail Determinístico Nativo (GF-01, GF-0
         '- Escopo: 98%',
         '## Cenários BDD',
         'Dado X Quando Y Então Z',
+        '## Acervo Documental',
+        '- Avaliado',
         '## 🐠 Relatório Cold Spec Review (EGM Goldfish)',
         '| **GF-01** | OK | Sem pendências |',
       ].join('\n');
@@ -726,5 +728,45 @@ describe('aegis-hook-guard.mjs — Guardrail Determinístico Nativo (GF-01, GF-0
     } finally {
       fs.rmSync(tmpRepo, { recursive: true, force: true });
     }
+  });
+
+  it('Cenário 16: Gate determinístico exige avaliação explícita do Acervo Documental fora de XS_EXPRESS antes de RequestFeedback: true', () => {
+    const basePlan = [
+      '# Plano Multi-Fatia',
+      '## 🎯 Confidence Gate (≥ 95%)',
+      '- Escopo: 98%',
+      '## Cenários BDD',
+      'Dado X Quando Y Então Z',
+      '## 🐠 Relatório Cold Spec Review (EGM Goldfish)',
+      '| **GF-01** | OK | Sem pendências |',
+    ].join('\n');
+
+    const denyWithoutAcervo = evaluatePreToolUseHook({
+      cwd: REPO_ROOT,
+      toolCall: {
+        name: 'write_file',
+        args: { Path: 'C:/tmp/brain/997/implementation_plan.md', Content: basePlan, ArtifactMetadata: { RequestFeedback: true, Summary: 'Sem Acervo', UserFacing: true } },
+      },
+    });
+    assert.equal(denyWithoutAcervo.decision, 'deny');
+    assert.match(denyWithoutAcervo.reason ?? '', /Acervo Documental/i);
+
+    const allowWithAcervo = evaluatePreToolUseHook({
+      cwd: REPO_ROOT,
+      toolCall: {
+        name: 'write_file',
+        args: { Path: 'C:/tmp/brain/997/implementation_plan.md', Content: `${basePlan}\n## Acervo Documental\n- Revisar docs/`, ArtifactMetadata: { RequestFeedback: true, Summary: 'Com Acervo', UserFacing: true } },
+      },
+    });
+    assert.equal(allowWithAcervo.decision, 'allow');
+
+    const allowXsExpress = evaluatePreToolUseHook({
+      cwd: REPO_ROOT,
+      toolCall: {
+        name: 'write_file',
+        args: { Path: 'C:/tmp/brain/997/implementation_plan.md', Content: `Ceremony Tier: XS_EXPRESS\n${basePlan}`, ArtifactMetadata: { RequestFeedback: true, Summary: 'XS_EXPRESS', UserFacing: true } },
+      },
+    });
+    assert.equal(allowXsExpress.decision, 'allow');
   });
 });
