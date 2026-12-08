@@ -106,6 +106,16 @@ describe('Aegis Harness v2.0 — Multi-Agent & Multi-OS Bootstrapper (Fatia 4)',
     assert.match(craftSkillMd, /references\/prototype\/SKILL\.md/, 'GF-02: índice aponta caminho relativo real em subpasta após idempotência');
     assert.match(craftSkillMd, /references\/retro\.md/, 'GF-02: índice aponta retro.md após idempotência');
     assert.doesNotMatch(craftSkillMd, /\.md\.md/, 'GF-02: nunca duplica sufixo .md no índice do hub');
+    assert.match(craftSkillMd, /automatic on full project\/architecture reviews/i, 'BDD-02: frontmatter ativa improve-codebase-architecture automaticamente em revisões completas/arquiteturais');
+    assert.match(craftSkillMd, /Load ONLY the single reference/i, 'GF-02: reforço de progressive disclosure para evitar bloat');
+    assert.match(craftSkillMd, /XS_EXPRESS[\s\S]*never execute `improve-codebase-architecture` autonomously/i, 'BDD-02/GF-06: preserva trava FinOps em ciclos de feature pontuais');
+    assert.match(craftSkillMd, /before committing[\s\S]*never run `retro` autonomously[\s\S]*1-line suggestion[\s\S]*MUST NEVER modify repository skills/i, 'BDD-02: retro pré-commit apenas sugerida em 1 linha se houve fricção e nunca edita skills de repositórios');
+    const MAX_COMPACT_CONSTITUTION_BYTES = 6000;
+    const generatedAgentsMd = fs.readFileSync(path.join(sharedDir, 'AGENTS.md'), 'utf8');
+    assert.ok(Buffer.byteLength(generatedAgentsMd, 'utf8') <= MAX_COMPACT_CONSTITUTION_BYTES, `BDD-01/GF-01: AGENTS.md gerado respeita orçamento <= ${MAX_COMPACT_CONSTITUTION_BYTES} bytes`);
+    assert.match(generatedAgentsMd, /`PLAN`:.*`engineering-craft`\s*\(`codebase-design`\)/, 'BDD-01: PLAN roteia engineering-craft (codebase-design)');
+    assert.match(generatedAgentsMd, /`VERIFY \/ REVIEW`:.*Profunda\/Arq:.*`engineering-craft`\s*\(`improve-codebase-architecture`\)/, 'BDD-01/GF-03: VERIFY/REVIEW roteia engineering-craft em revisões completas/arquiteturais');
+    assert.match(generatedAgentsMd, /`SHIP`, Dados & Skills:.*`engineering-craft`\s*\(`retro` pré-commit: sugira em 1 linha se houve fricção, sem editar skills/, 'BDD-01: SHIP roteia retro pré-commit como sugestão em 1 linha sem editar skills');
     assert.ok(fs.existsSync(path.join(skillsDir, 'safe-anything', 'SKILL.md')), 'Hub safe-anything instalado (fallback offline)');
     assert.ok(fs.existsSync(path.join(skillsDir, 'deep-research', 'SKILL.md')), 'Hub deep-research instalado (fallback offline)');
     assert.equal(fs.existsSync(path.join(skillsDir, 'mcp-ecosystem-guide')), false, 'Skill aposentada removida');

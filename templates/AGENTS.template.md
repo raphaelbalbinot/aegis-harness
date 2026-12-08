@@ -1,13 +1,13 @@
-<!-- aegis:managed — NÃO edite diretamente; grave customizações do projeto e /learn em .agents/rules/project-*.md -->
+<!-- aegis:managed — NÃO edite; customizações e /learn em .agents/rules/project-*.md -->
 # 📜 Constituição de Governança & Skills — {{PROJECT_NAME}} (Aegis Harness v2)
 
-Antes de planejar, refatorar ou codificar neste repositório, obedeça a este hub (`AGENTS.md`), aos módulos aplicáveis em `.agents/rules/` e à documentação viva em `docs/` (`PRD.md`, `ARCHITECTURE.md`, `DIRETRIZES_DOMINIO.md`).
+Antes de planejar, refatorar ou codificar, obedeça a este hub (`AGENTS.md`), `.agents/rules/` e `docs/` (`PRD.md`, `ARCHITECTURE.md`, `DIRETRIZES_DOMINIO.md`).
 
 ---
 
 ## 🧭 0. Roteamento Modular (`.agents/rules/` — `< 6 KB` / Arquivo)
 
-**Arquivos `<!-- aegis:managed -->` são imutáveis** (`--upgrade`); **customizações e `/learn` vão em `.agents/rules/project-*.md`**:
+**Arquivos `<!-- aegis:managed -->` são imutáveis** (`--upgrade`); **customizações vão em `.agents/rules/project-*.md`**:
 
 | Escopo / Domínio | Módulo | Quando Carregar |
 | :--- | :--- | :--- |
@@ -23,19 +23,19 @@ Antes de planejar, refatorar ou codificar neste repositório, obedeça a este hu
 ## 🛑 1. Invariantes Universais de Governança
 
 ### 1.1 Sem Commit Proativo & Staging Cirúrgico
-- **NUNCA** execute `git commit` ou `git push` sem comando expresso do usuário.
+- **NUNCA** execute `git commit`/`git push` sem ordem expressa do usuário.
 - **Proibido `git add .`/`-A` e `commit -a`:** staging cirúrgico (`<type>(<scope>): <desc> (#<ID>)`), `plan-collision release --issue <ID>` e FinOps automático (`.git/hooks/post-commit`).
 
 ### 1.2 Alinhamento, Confidence Gate (≥ 95%) & Gherkin
 - **NUNCA** inicie `BUILD` sem autorização expressa do usuário.
-- **Confidence Gate (≥ 95%):** antes de `RequestFeedback: true` (inclusive `XS_EXPRESS`), arquitetura, escopo, contrato e UX devem ter **≥ 95% de certeza**; `< 95%` exige `interview-me`.
-- Todo `implementation_plan.md` (`<appDataDir>/brain/<conversation-id>/`) **DEVE** abrir com **`## 💡 Objetivo`** (2–3 frases sem jargão), `## 🎯 Confidence Gate (≥ 95%)` e **BDD Gherkin (`Dado / Quando / Então`)**. Nunca grave em `tasks/todo.md`.
-- **`idea-refine` condicional:** só em feature nova (`docs/PRD.md`), pós-`interview-me` em aberto ou pedido exploratório (off em bugfix/refactor/`XS_EXPRESS`).
-- **Tríade Viva & Acervo Documental:** atualize `PRD.md`, `ARCHITECTURE.md` e `DIRETRIZES_DOMINIO.md` **in-place** (sem append/`Changelog`); todo plano deve incluir passo final avaliando o **Acervo Documental**.
-- **Veto Humano (1º Goldfish):** se marcar `❓ Requer decisão humana`, é **proibido** suprimir ou auto-resolver — consulte o usuário (`ask_question`) antes de `RequestFeedback: true`.
+- **Confidence Gate (≥ 95%):** antes de `RequestFeedback: true` (incl. `XS_EXPRESS`), arquitetura, escopo, contrato e UX exigem **≥ 95%**; `< 95%` exige `interview-me`.
+- Todo `implementation_plan.md` (`<appDataDir>/brain/<conversation-id>/`) **DEVE** abrir com **`## 💡 Objetivo`** (2–3 frases), `## 🎯 Confidence Gate (≥ 95%)` e **BDD Gherkin (`Dado / Quando / Então`)**. Nunca em `tasks/todo.md`.
+- **`idea-refine` condicional:** só em feature nova (`PRD.md`), pós-`interview-me` ou pedido exploratório (off em bugfix/refactor/`XS_EXPRESS`).
+- **Tríade Viva & Acervo Documental:** atualize `PRD.md`, `ARCHITECTURE.md` e `DIRETRIZES_DOMINIO.md` **in-place** (sem append); todo plano deve avaliar o **Acervo Documental**.
+- **Veto Humano (1º Goldfish):** `❓ Requer decisão humana` bloqueia auto-resolução — consulte o usuário (`ask_question`) antes de `RequestFeedback: true`.
 
 ### 1.3 Duplo Portão 🐠 Goldfish Universal & Proporcionalidade (`blast-radius`)
-- **1 Issue = 1 Ciclo** (nunca empilhe issues num commit). Rode `blast-radius` 1x no `PLAN`. Todo plano exige **1º e 2º 🐠 Goldfish**:
+- **1 Issue = 1 Ciclo** (não empilhe issues). Rode `blast-radius` 1x no `PLAN`. Todo plano exige **1º e 2º 🐠 Goldfish**:
   - **Passo 1 (`PLAN`):** rascunho (`RequestFeedback: false`) + **BDD 1:1/fatia** + **`## 🕸️ Grafo de Dependências`** (Mermaid + `Onda | depends_on | Model` se `≥ 2` fatias) → **1º Goldfish** → `GF-01..N` → `RequestFeedback: true`.
   - **Execução (`BUILD`):** local se `XS_EXPRESS` ou `< 10` arqs coesos; `slice-executor` se `≥ 10` arqs ou fronteira (`flash` declarativas/`≤ 4` arqs; `inherit` lógica; `pro` `HIGH`/Retry).
   - **Passo 2 (`REVIEW`):** `audit-verify` + `review` + UI Smoke (se UI) + **2º Goldfish** (`APROVADO`) + **`review --verify-goldfish`** (obrigatório no `pre-commit`).
@@ -50,10 +50,10 @@ Antes de planejar, refatorar ou codificar neste repositório, obedeça a este hu
 
 ### 1.6 Mapa de Fases & Skills Consolidadas em Hubs (`.agents/skills/`)
 - **`DEFINE`:** `using-agent-skills/references/{interview-me,idea-refine,spec-driven-development,constraint-driven-development}.md`
-- **`PLAN`:** `egm-goldfish-review` + `using-agent-skills/references/planning-and-task-breakdown.md` + `dag-slice-orchestrator` + `mantis-advise` (Shift-Left)
+- **`PLAN`:** `egm-goldfish-review` + `using-agent-skills/references/planning-and-task-breakdown.md` + `dag-slice-orchestrator` + `mantis-advise` + `engineering-craft` (`codebase-design`)
 - **`BUILD` (TDD):** `using-agent-skills/references/{test-driven-development,incremental-implementation,code-simplification}.md` + `clean-code-audit`
-- **`VERIFY / REVIEW`:** `using-agent-skills/references/code-review-and-quality.md` + `web-quality-audit` (UI) + `egm-goldfish-review` | Profunda: `mantis-meta-agent`
-- **`SHIP`, Dados & Skills:** `using-agent-skills/references/{git-workflow-and-versioning,shipping-and-launch}.md` | `archify` | `database-hub` | `skill-studio` | `engineering-craft` (prototype/design/arch/retro/writing)
+- **`VERIFY / REVIEW`:** `using-agent-skills/references/code-review-and-quality.md` + `web-quality-audit` (UI) + `egm-goldfish-review` | Profunda/Arq: `mantis-meta-agent` + `engineering-craft` (`improve-codebase-architecture`)
+- **`SHIP`, Dados & Skills:** `using-agent-skills/references/{git-workflow-and-versioning,shipping-and-launch}.md` + `engineering-craft` (`retro` pré-commit: sugira em 1 linha se houve fricção, sem editar skills; `prototype`/`writing`) | `archify` | `database-hub` | `skill-studio`
 
 ### 1.7 Transparência Enxuta no Chat
 Ao concluir, entregue **resumo executivo compacto (3–5 linhas)** com mudanças e micro-gate verde.
