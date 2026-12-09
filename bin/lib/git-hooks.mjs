@@ -9,10 +9,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { writeTextResilient } from './skill-sync.mjs';
 
 const HOOK_EXECUTABLE_MODE = 0o755;
 const MIN_PORCELAIN_ENTRY_LEN = 4;
 const GIT_ROLLBACK_CHUNK_SIZE = 50;
+const MAX_COMMIT_ERROR_LINES = 2;
 
 const HUSKY_PRE_START = '# >>> AEGIS-HARNESS PRE-COMMIT (managed) >>>';
 const HUSKY_PRE_END = '# <<< AEGIS-HARNESS PRE-COMMIT <<<';
@@ -198,15 +200,15 @@ function replaceManagedBlock(content, { startMarker, endMarker, block }) {
 
 function integrateHuskyHookFile({ hookPath, block, startMarker, endMarker, legacyMarker, force, upgrade }) {
   if (!fs.existsSync(hookPath)) {
-    fs.writeFileSync(hookPath, `#!/usr/bin/env sh\n${block}\n`, { encoding: 'utf8', mode: HOOK_EXECUTABLE_MODE });
+    writeTextResilient(hookPath, `#!/usr/bin/env sh\n${block}\n`, { encoding: 'utf8', mode: HOOK_EXECUTABLE_MODE });
     tryChmodExecutable(hookPath);
     return;
   }
   const normalized = fs.readFileSync(hookPath, 'utf8').replace(/\r\n/g, '\n');
   const replaced = replaceManagedBlock(normalized, { startMarker, endMarker, block });
   if (replaced !== null) {
-    if (force || upgrade) {
-      fs.writeFileSync(hookPath, replaced, { encoding: 'utf8', mode: HOOK_EXECUTABLE_MODE });
+    if ((force || upgrade) && replaced !== normalized) {
+      writeTextResilient(hookPath, replaced, { encoding: 'utf8', mode: HOOK_EXECUTABLE_MODE });
       tryChmodExecutable(hookPath);
     }
     return;
@@ -214,7 +216,7 @@ function integrateHuskyHookFile({ hookPath, block, startMarker, endMarker, legac
   if (normalized.includes(legacyMarker) && !force) return;
   const trimmedEnd = normalized.replace(/\n+$/, '');
   const nextContent = `${trimmedEnd}\n\n${block}\n`;
-  fs.writeFileSync(hookPath, nextContent, { encoding: 'utf8', mode: HOOK_EXECUTABLE_MODE });
+  writeTextResilient(hookPath, nextContent, { encoding: 'utf8', mode: HOOK_EXECUTABLE_MODE });
   tryChmodExecutable(hookPath);
 }
 
@@ -242,7 +244,7 @@ export function installGitPreCommitHook(targetDir, { force = false, upgrade = fa
     return;
   }
   if (!canOverwriteHookFile({ hookPath, force, upgrade, marker: 'aegis-hook-guard' })) return;
-  fs.writeFileSync(hookPath, PRE_COMMIT_HOOK_SCRIPT, { encoding: 'utf8', mode: HOOK_EXECUTABLE_MODE });
+  writeTextResilient(hookPath, PRE_COMMIT_HOOK_SCRIPT, { encoding: 'utf8', mode: HOOK_EXECUTABLE_MODE });
   tryChmodExecutable(hookPath);
 }
 
@@ -269,7 +271,7 @@ export function installGitPostCommitHook(targetDir, { force = false, upgrade = f
     return;
   }
   if (!canOverwriteHookFile({ hookPath, force, upgrade, marker: 'compare-roi.mjs' })) return;
-  fs.writeFileSync(hookPath, POST_COMMIT_HOOK_SCRIPT, { encoding: 'utf8', mode: HOOK_EXECUTABLE_MODE });
+  writeTextResilient(hookPath, POST_COMMIT_HOOK_SCRIPT, { encoding: 'utf8', mode: HOOK_EXECUTABLE_MODE });
   tryChmodExecutable(hookPath);
 }
 
@@ -344,6 +346,14 @@ function rollbackStagedPaths(targetDir, paths) {
   }
 }
 
+function formatCommitFailureDetail(rawError) {
+  const lines = String(rawError ?? '')
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  return lines.slice(0, MAX_COMMIT_ERROR_LINES).join(' | ') || 'erro desconhecido no git commit';
+}
+
 function commitBootstrapChanges({ targetDir, mode, displayVersion, print }) {
   const status = runGitSafe(targetDir, ['status', '--porcelain=v1', '-z', '-uall']);
   if (!status.ok) return { committed: false, reason: status.error };
@@ -358,10 +368,11 @@ function commitBootstrapChanges({ targetDir, mode, displayVersion, print }) {
   if (!addRes.ok) return { committed: false, reason: addRes.error };
   const verb = mode === 'upgrade' ? 'upgrade' : 'install';
   const msg = `chore(aegis): ${verb} Aegis Harness v${displayVersion}`;
-  const commitRes = runGitSafe(targetDir, ['commit', '-m', msg]);
+  const commitEnv = { ...process.env, AEGIS_BOOTSTRAP_COMMIT: '1', AEGIS_POST_COMMIT_ACTIVE: '1' };
+  const commitRes = runGitSafe(targetDir, ['commit', '-m', msg], { env: commitEnv });
   if (!commitRes.ok) {
     rollbackStagedPaths(targetDir, paths);
-    print(`⚠️  [Aegis --commit] Commit não concluído (staging revertido, sem --no-verify): ${commitRes.error.split('\n')[0]}`);
+    print(`⚠️  [Aegis --commit] Commit não concluído (staging revertido, sem --no-verify): ${formatCommitFailureDetail(commitRes.error)}`);
     return { committed: false, reason: commitRes.error };
   }
   print(`✅ [Aegis --commit] Commit isolado criado (${paths.length} arquivo(s)): "${msg}"`);

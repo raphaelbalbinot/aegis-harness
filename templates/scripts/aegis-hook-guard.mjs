@@ -82,7 +82,7 @@ const PRE_PLAN_ALLOWED_DIR_RE = /^(?:docs|scratch|workspace|\.agents?|\.claude|\
 const PRE_PLAN_ALLOWED_FILE_RE = /^(?:implementation_plan\.md|README[^/]*\.md|CHANGELOG\.md|\.gitignore)$/i;
 
 const ENV_BYPASS_CMD_RE =
-  /(?:^|[;&|\s("'`])(?:export\s+|env\s+)?(?:AEGIS_PLAN_BYPASS|AEGIS_ALLOW_GUARDRAIL_EDIT)\s*=|\$env:(?:AEGIS_PLAN_BYPASS|AEGIS_ALLOW_GUARDRAIL_EDIT)\s*=|\bSet-Item\s+Env:(?:AEGIS_PLAN_BYPASS|AEGIS_ALLOW_GUARDRAIL_EDIT)\b/i;
+  /(?:^|[;&|\s("'`])(?:export\s+|env\s+)?(?:AEGIS_PLAN_BYPASS|AEGIS_ALLOW_GUARDRAIL_EDIT|AEGIS_BOOTSTRAP_COMMIT)\s*=|\$env:(?:AEGIS_PLAN_BYPASS|AEGIS_ALLOW_GUARDRAIL_EDIT|AEGIS_BOOTSTRAP_COMMIT)\s*=|\bSet-Item\s+Env:(?:AEGIS_PLAN_BYPASS|AEGIS_ALLOW_GUARDRAIL_EDIT|AEGIS_BOOTSTRAP_COMMIT)\b/i;
 const SUBSHELL_WRAPPER_RE =
   /^\s*(?:sh|bash|zsh|cmd(?:\.exe)?|powershell(?:\.exe)?|pwsh(?:\.exe)?)\s+(?:-[A-Za-z]+\s+|\/[CcDdSs]+\s+)*(["'])([\s\S]+)\1\s*$/i;
 const NULL_REDIRECT_SINKS = new Set(['/dev/null', 'nul', '$null']);
@@ -770,7 +770,9 @@ function evaluateParsedShellSegments(segments, rawCommand, repoRoot) {
 
 function evaluateShellCommandGuard(rawCommand, cwd) {
   if (ENV_BYPASS_CMD_RE.test(rawCommand)) {
-    return buildDenyDecision('Bypass bloqueado (F-07): proibido definir AEGIS_PLAN_BYPASS ou AEGIS_ALLOW_GUARDRAIL_EDIT via shell.');
+    return buildDenyDecision(
+      'Bypass bloqueado (F-07): proibido definir AEGIS_PLAN_BYPASS, AEGIS_ALLOW_GUARDRAIL_EDIT ou AEGIS_BOOTSTRAP_COMMIT via shell.',
+    );
   }
   const repoRoot = resolveRepoRoot(cwd);
   const subshellMatch = rawCommand.match(SUBSHELL_WRAPPER_RE);
@@ -795,6 +797,7 @@ function hasBannedCommitFlags(rawCommand) {
 }
 
 const HARNESS_META_COMMIT_RE = /^(?:(?:\.agents?|\.claude|\.cursor|\.opencode|\.kiro|\.github|docs|rules|scripts|workspace)\/|AGENTS\.md$|CLAUDE\.md$|harness\.config\.json$|knip\.jsonc?$|\.dependency-cruiser\.c?js$|sgconfig\.yml$)/;
+const BOOTSTRAP_STAGED_RE = /^(?:(?:\.agents?|\.claude|\.cursor|\.opencode|\.kiro|\.github|configs|docs|rules|scripts|workspace)\/|AGENTS\.md$|CLAUDE\.md$|harness\.config\.json$|\.mcp\.json$|\.gitignore$|knip\.jsonc?$|\.dependency-cruiser\.c?js$|sgconfig\.yml$|repomix\.config\.json$)/;
 
 function isDocOrChoreStagedFile(relFile) {
   if (!relFile || GOVERNANCE_STAGED_RE.test(relFile)) return false;
@@ -935,6 +938,23 @@ export function evaluatePreToolUseHook(payload) {
   }
 }
 
+function evaluateBootstrapPreCommitIfActive(cwd) {
+  if (process.env.AEGIS_BOOTSTRAP_COMMIT !== '1') return null;
+  const repoRoot = resolveRepoRoot(cwd);
+  const budget = checkRuleFilesBudget(repoRoot);
+  if (!budget.ok) return buildDenyDecision(budget.error ?? 'Rule files exceed budget');
+  try {
+    const raw = runGitSafe(['diff', '--cached', '--name-only', '-z'], repoRoot);
+    const stagedPaths = raw.split('\0').map((p) => p.replace(/\\/g, '/')).filter(Boolean);
+    if (stagedPaths.length > 0 && stagedPaths.every((relFile) => BOOTSTRAP_STAGED_RE.test(relFile))) {
+      return buildAllowDecision();
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
 function handleCliFlagMode(argv) {
   if (argv.includes('--check-rules')) {
     const check = checkRuleFilesBudget(resolveRepoRoot(process.cwd()));
@@ -943,7 +963,7 @@ function handleCliFlagMode(argv) {
     return check.ok ? 0 : 1;
   }
   if (argv.includes('--pre-commit')) {
-    const res = evaluateGitCommitGuard('git commit', process.cwd());
+    const res = evaluateBootstrapPreCommitIfActive(process.cwd()) ?? evaluateGitCommitGuard('git commit', process.cwd());
     if (res.decision === 'deny') process.stderr.write(`${JSON.stringify({ event: 'pre_commit_blocked', reason: res.reason })}\n`);
     return res.decision === 'deny' ? 1 : 0;
   }
@@ -975,7 +995,19 @@ export function runCli(argv = process.argv.slice(2), explicitStdin = undefined) 
   }
 }
 
-const isDirectMain = process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
+function normalizeEntryComparePath(filePath) {
+  try {
+    const real = typeof fs.realpathSync.native === 'function' ? fs.realpathSync.native(filePath) : fs.realpathSync(filePath);
+    return process.platform === 'win32' ? real.toLowerCase() : real;
+  } catch {
+    const resolved = path.resolve(filePath);
+    return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+  }
+}
+
+const isDirectMain = Boolean(
+  process.argv[1] && normalizeEntryComparePath(process.argv[1]) === normalizeEntryComparePath(fileURLToPath(import.meta.url)),
+);
 if (isDirectMain) {
   runCli();
 }

@@ -607,4 +607,54 @@ describe('Aegis Harness v2.2 — Multi-Agent & Multi-OS Bootstrapper (Fatia 6)',
       fs.rmSync(tmpRoot, { recursive: true, force: true });
     }
   });
+
+  it('Regressão --upgrade --commit: commita upgrade com pre-commit Aegis ativo, ignora scratch/, limpa .agent/hooks.json duplicado e migra ast-grep + version', () => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-upgrade-commit-'));
+    const gitExec = (cwd, args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    try {
+      gitExec(tmpRoot, ['init']);
+      gitExec(tmpRoot, ['config', 'user.name', 'Aegis Test']);
+      gitExec(tmpRoot, ['config', 'user.email', 'aegis@test.local']);
+      fs.writeFileSync(path.join(tmpRoot, 'package.json'), JSON.stringify({ name: 'upg-app', devDependencies: { '@ast-grep/cli': '^0.30.0' } }), 'utf8');
+      gitExec(tmpRoot, ['add', 'package.json']);
+      gitExec(tmpRoot, ['commit', '-m', 'init']);
+
+      // 1. Instalação inicial com --commit (instala .git/hooks/pre-commit do Aegis e garante scratch/ no .gitignore)
+      const installOut = execFileSync(process.execPath, [INIT_SCRIPT_MJS, '--target', tmpRoot, '--agent', 'antigravity', '--skip-skills', '--commit'], { encoding: 'utf8' });
+      assert.match(installOut, /Commit isolado criado/i);
+      assert.equal(gitExec(tmpRoot, ['status', '--porcelain=v1']).trim(), '');
+
+      // 2. Simula estado legado antes do upgrade: AGENTS.md customizado, harness.config v2.1.0 com npx -p e pasta irmã .agent/hooks.json obsoleta
+      fs.writeFileSync(path.join(tmpRoot, 'AGENTS.md'), '# Minha Constituição Customizada\n\n## Seção Própria\nRegra local.\n', 'utf8');
+      fs.writeFileSync(path.join(tmpRoot, 'harness.config.json'), JSON.stringify({
+        harness: 'aegis-harness',
+        version: '2.1.0',
+        customFlag: true,
+        gates: [{ name: 'AST', command: 'npx -p @ast-grep/cli ast-grep scan' }, { name: 'Lock', command: 'node .agent/scripts/check-lockfile-sync.mjs' }],
+      }, null, 2), 'utf8');
+      fs.mkdirSync(path.join(tmpRoot, '.agent'), { recursive: true });
+      fs.writeFileSync(path.join(tmpRoot, '.agent', 'hooks.json'), '{"aegis-governance-guard":{"enabled":true}}', 'utf8');
+      gitExec(tmpRoot, ['add', 'AGENTS.md', 'harness.config.json', '.agent/hooks.json']);
+      gitExec(tmpRoot, ['commit', '--no-verify', '-m', 'chore: simulate legacy state']);
+
+      // 3. Executa --upgrade --with-finops --commit (passa pelo pre-commit do Aegis ativo sem bloqueio!)
+      const upgradeOut = execFileSync(
+        process.execPath,
+        [INIT_SCRIPT_MJS, '--target', tmpRoot, '--upgrade', '--agent', 'antigravity', '--with-finops', '--skip-skills', '--commit'],
+        { encoding: 'utf8' },
+      );
+      assert.match(upgradeOut, /Commit isolado criado.*upgrade Aegis Harness/i, `Upgrade --commit deve criar commit sem bloqueio do próprio pre-commit: ${upgradeOut}`);
+      assert.equal(gitExec(tmpRoot, ['status', '--porcelain=v1']).trim(), '', 'Árvore Git deve permanecer 100% limpa mesmo com scratch/upgrade-diff-report.md gerado');
+      assert.ok(fs.existsSync(path.join(tmpRoot, 'scratch', 'upgrade-diff-report.md')), 'Relatório de diff em scratch/ deve existir e estar gitignored');
+      assert.equal(fs.existsSync(path.join(tmpRoot, '.agent', 'hooks.json')), false, 'Deve remover .agent/hooks.json duplicado quando .agents/ já existe');
+
+      const upgradedCfg = JSON.parse(fs.readFileSync(path.join(tmpRoot, 'harness.config.json'), 'utf8'));
+      assert.equal(upgradedCfg.version, '2.3.0');
+      assert.equal(upgradedCfg.customFlag, true);
+      assert.equal(upgradedCfg.gates[0].command, 'npx ast-grep scan');
+      assert.equal(upgradedCfg.gates[1].command, 'node .agents/scripts/check-lockfile-sync.mjs');
+    } finally {
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  });
 });

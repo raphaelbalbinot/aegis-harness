@@ -21,7 +21,9 @@ import {
   consolidateMantisHubSkill,
   consolidateSkillHubs,
   copyDirRecursive,
+  copyFileResilient,
   syncBootstrapSkills,
+  writeTextResilient,
 } from './lib/skill-sync.mjs';
 import {
   detectCustomRuleOverlaps,
@@ -87,6 +89,7 @@ const CLI_BOOL_FLAGS = {
   '--interactive': 'interactive',
   '-i': 'interactive',
   '--update-cache': 'updateCache',
+  '--refresh-skills': 'refreshSkills',
   '--skip-global-duplicates': 'skipGlobalDuplicates',
   '--all-skills': 'allSkills',
   '--setup-mcp': 'setupMcp',
@@ -102,6 +105,7 @@ function cliPrint(message) {
 
 function parseCliOptions(argv) {
   const boolDefaults = Object.fromEntries(Object.values(CLI_BOOL_FLAGS).map((key) => [key, false]));
+  /** @type {Record<string, any>} */
   const opts = { target: process.cwd(), agent: 'auto', runtime: 'node', mcpGlobalPath: '', ...boolDefaults };
   for (let i = 2; i < argv.length; i++) {
     const arg = argv[i];
@@ -140,7 +144,7 @@ function copyFileIfAllowed(srcFile, destFile, force = false) {
   if (!fs.existsSync(srcFile)) return;
   if (!fs.existsSync(destFile) || force) {
     fs.mkdirSync(path.dirname(destFile), { recursive: true });
-    fs.copyFileSync(srcFile, destFile);
+    copyFileResilient(srcFile, destFile);
   }
 }
 
@@ -386,12 +390,31 @@ function mergePolyglotProfiles(profiles, scriptsPrefix = '.agents/scripts') {
   return { language: 'polyglot', stackSummary: profiles.map((p) => p.stackSummary).join(' + '), gates: mergedGates };
 }
 
-function resolveAgentDirName(targetDir) {
-  const legacyDir = path.join(targetDir, '.agent');
+function isExistingDirectory(dirPath) {
   try {
-    return fs.existsSync(legacyDir) && fs.statSync(legacyDir).isDirectory() ? '.agent' : '.agents';
+    return fs.existsSync(dirPath) && fs.statSync(dirPath).isDirectory();
   } catch {
-    return '.agents';
+    return false;
+  }
+}
+
+function resolveAgentDirName(targetDir) {
+  if (isExistingDirectory(path.join(targetDir, '.agents'))) return '.agents';
+  if (isExistingDirectory(path.join(targetDir, '.agent'))) return '.agent';
+  return '.agents';
+}
+
+function cleanupDuplicateSiblingHooks(targetDir, activeAgentDirName) {
+  const siblingName = activeAgentDirName === '.agents' ? '.agent' : '.agents';
+  const siblingHooksPath = path.join(targetDir, siblingName, 'hooks.json');
+  if (!fs.existsSync(siblingHooksPath)) return;
+  try {
+    const raw = fs.readFileSync(siblingHooksPath, 'utf8');
+    if (raw.includes('aegis-governance-guard') || raw.includes('aegis-hook-guard')) {
+      fs.rmSync(siblingHooksPath, { force: true });
+    }
+  } catch {
+    // Ignora arquivo ilegível na pasta irmã secundária
   }
 }
 
@@ -512,14 +535,14 @@ export function installWorkspaceThreatModel(targetDir, stack, force = false) {
   const destPath = path.join(targetDir, 'workspace', 'kb', 'THREAT_MODEL.md');
   if (!fs.existsSync(tplPath) || (fs.existsSync(destPath) && !force)) return;
   fs.mkdirSync(path.dirname(destPath), { recursive: true });
-  fs.writeFileSync(destPath, renderTemplate(fs.readFileSync(tplPath, 'utf8'), stack), 'utf8');
+  writeTextResilient(destPath, renderTemplate(fs.readFileSync(tplPath, 'utf8'), stack));
 }
 
 function writeHookConfigFile(tplPath, destPath, { force = false, agentDirName = '.agents' } = {}) {
   if (!fs.existsSync(tplPath) || (fs.existsSync(destPath) && !force)) return;
   const content = fs.readFileSync(tplPath, 'utf8').replace(/\{\{AGENT_DIR\}\}/g, () => agentDirName);
   fs.mkdirSync(path.dirname(destPath), { recursive: true });
-  fs.writeFileSync(destPath, content, 'utf8');
+  writeTextResilient(destPath, content);
 }
 
 function installExternalToolConfigs(targetDir, { force, strictTools }) {
@@ -550,12 +573,12 @@ function installTriadDocs(targetDir, stack, { force, withFinops }) {
     const destDoc = path.join(targetDir, 'docs', dest);
     if (!fs.existsSync(destDoc) || force) {
       fs.mkdirSync(path.dirname(destDoc), { recursive: true });
-      fs.writeFileSync(destDoc, renderTemplate(fs.readFileSync(path.join(docsTplDir, tpl), 'utf8'), stack), 'utf8');
+      writeTextResilient(destDoc, renderTemplate(fs.readFileSync(path.join(docsTplDir, tpl), 'utf8'), stack));
     }
   }
 }
 
-function installDocsAndConfigs(targetDir, stack, { force = false, forceHooks = force, strictTools = false, withFinops = false, agentDirName } = {}) {
+function installDocsAndConfigs(targetDir, stack, { force = false, forceHooks = force, strictTools = false, withFinops = false, agentDirName = undefined } = {}) {
   const cfgDir = path.join(HARNESS_ROOT, 'templates', 'configs');
   const resolvedAgentDir = agentDirName ?? resolveAgentDirName(targetDir);
   const agentDir = path.join(targetDir, resolvedAgentDir);
@@ -580,7 +603,7 @@ export function installMultiAgentBridge(targetDir, stack, { force = false, agent
   const claudeTpl = path.join(HARNESS_ROOT, 'templates', 'CLAUDE.template.md');
   const claudeDest = path.join(targetDir, 'CLAUDE.md');
   if (fs.existsSync(claudeTpl) && (!fs.existsSync(claudeDest) || force)) {
-    fs.writeFileSync(claudeDest, renderTemplate(fs.readFileSync(claudeTpl, 'utf8'), stack), 'utf8');
+    writeTextResilient(claudeDest, renderTemplate(fs.readFileSync(claudeTpl, 'utf8'), stack));
   }
   copyFlatFiles(path.join(HARNESS_ROOT, 'templates', 'claude-agents'), path.join(targetDir, '.claude', 'agents'), { force, extFilter: '.md' });
   writeHookConfigFile(path.join(HARNESS_ROOT, 'templates', 'claude-settings.template.json'), path.join(targetDir, '.claude', 'settings.json'), { force, agentDirName: resolvedAgentDir });
@@ -621,13 +644,13 @@ export function installCursorBridge(targetDir, { force = false, agentDirName } =
 async function reconcileMarkdownOnUpgrade({ targetPath, relPath, templateContent, force, upgrade, interactive, diffs }) {
   if (!fs.existsSync(targetPath) || force) {
     fs.mkdirSync(path.dirname(targetPath), { recursive: true });
-    fs.writeFileSync(targetPath, templateContent, 'utf8');
+    writeTextResilient(targetPath, templateContent);
     return;
   }
   if (!upgrade) return;
   const localContent = fs.readFileSync(targetPath, 'utf8');
   if (/<!--\s*aegis:managed\b/i.test(localContent)) {
-    fs.writeFileSync(targetPath, templateContent, 'utf8');
+    if (localContent !== templateContent) writeTextResilient(targetPath, templateContent);
     return;
   }
   const diff = diffMarkdownSections(localContent, templateContent);
@@ -671,33 +694,35 @@ export async function installModularRules(targetDir, { force = false, upgrade = 
 function migrateLegacyGateCommand(command, agentDirName, managedNames) {
   const scriptsPrefix = `${agentDirName}/scripts`;
   let updated = String(command ?? '')
-    .replace(/\bpython3?\s+scripts\/check-test-naming-governance\.py\b/g, `node ${scriptsPrefix}/check-test-naming-governance.mjs`)
-    .replace(/\bpython3?\s+scripts\/check-lockfile-sync\.py\b/g, `node ${scriptsPrefix}/check-lockfile-sync.mjs`)
-    .replace(/\b(python3?)\s+scripts\/(check-[a-z0-9-]+\.py)\b/g, `$1 ${scriptsPrefix}/$2`)
+    .replace(/\bpython3?\s+(?:scripts|\.agents?\/scripts)\/check-test-naming-governance\.py\b/g, `node ${scriptsPrefix}/check-test-naming-governance.mjs`)
+    .replace(/\bpython3?\s+(?:scripts|\.agents?\/scripts)\/check-lockfile-sync\.py\b/g, `node ${scriptsPrefix}/check-lockfile-sync.mjs`)
+    .replace(/\b(python3?)\s+(?:scripts|\.agents?\/scripts)\/(check-[a-z0-9-]+\.py)\b/g, `$1 ${scriptsPrefix}/$2`)
     .replace(/\bnpx\s+-p\s+@ast-grep\/cli\s+ast-grep\s+scan\b/g, 'npx ast-grep scan');
-  updated = updated.replace(/\bnode\s+scripts\/([A-Za-z0-9._-]+\.mjs)\b/g, (full, scriptName) => (
+  updated = updated.replace(/\bnode\s+(?:scripts|\.agents?\/scripts)\/([A-Za-z0-9._-]+\.mjs)\b/g, (full, scriptName) => (
     managedNames.has(scriptName) ? `node ${scriptsPrefix}/${scriptName}` : full
   ));
   return updated;
 }
 
-function backfillMissingGatesOnUpgrade(cfgPath, stack, agentDirName = '.agents') {
+function backfillMissingGatesOnUpgrade(cfgPath, stack, { agentDirName = '.agents', explicitAgentHost = '' } = {}) {
   try {
     const existing = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
     if (!existing || typeof existing !== 'object') return;
-    if (!Array.isArray(existing.gates) || existing.gates.length === 0) {
-      fs.writeFileSync(cfgPath, JSON.stringify({ ...existing, gates: stack.gates }, null, 2), 'utf8');
-      return;
-    }
     const managedNames = getManagedScriptNames();
-    let changed = false;
-    const migratedGates = existing.gates.map((gate) => {
-      if (!gate || typeof gate.command !== 'string') return gate;
-      const nextCmd = migrateLegacyGateCommand(gate.command, agentDirName, managedNames);
-      if (nextCmd !== gate.command) changed = true;
-      return { ...gate, command: nextCmd };
-    });
-    if (changed) fs.writeFileSync(cfgPath, JSON.stringify({ ...existing, gates: migratedGates }, null, 2), 'utf8');
+    const rawGates = Array.isArray(existing.gates) && existing.gates.length > 0 ? existing.gates : stack.gates;
+    const migratedGates = rawGates.map((gate) => (
+      gate && typeof gate.command === 'string'
+        ? { ...gate, command: migrateLegacyGateCommand(gate.command, agentDirName, managedNames) }
+        : gate
+    ));
+    const nextCfg = {
+      ...existing,
+      ...(typeof existing.version === 'string' ? { version: HARNESS_CONFIG_VERSION } : {}),
+      ...(explicitAgentHost ? { agentHost: explicitAgentHost } : {}),
+      gates: migratedGates,
+    };
+    const serialized = JSON.stringify(nextCfg, null, 2);
+    if (serialized !== JSON.stringify(existing, null, 2)) writeTextResilient(cfgPath, serialized);
   } catch {
     // Preserva arquivo customizado caso não seja JSON estrito
   }
@@ -717,12 +742,12 @@ function createHarnessConfigObject(stack, agentHost) {
   };
 }
 
-async function writeHarnessAndConstitution(targetDir, stack, { force = false, upgrade = false, interactive = false, agentHost = 'all', agentDirName = '.agents', diffs = [] } = {}) {
+async function writeHarnessAndConstitution(targetDir, stack, { force = false, upgrade = false, interactive = false, agentHost = 'all', explicitAgentHost = '', agentDirName = '.agents', diffs = [] } = {}) {
   const cfgPath = path.join(targetDir, 'harness.config.json');
   if (!fs.existsSync(cfgPath) || force) {
-    fs.writeFileSync(cfgPath, JSON.stringify(createHarnessConfigObject(stack, agentHost), null, 2), 'utf8');
+    writeTextResilient(cfgPath, JSON.stringify(createHarnessConfigObject(stack, agentHost), null, 2));
   } else if (upgrade) {
-    backfillMissingGatesOnUpgrade(cfgPath, stack, agentDirName);
+    backfillMissingGatesOnUpgrade(cfgPath, stack, { agentDirName, explicitAgentHost });
   }
   const tpl = fs.readFileSync(path.join(HARNESS_ROOT, 'templates', 'AGENTS.template.md'), 'utf8');
   await reconcileMarkdownOnUpgrade({
@@ -768,16 +793,34 @@ function resyncThreatHashIfClean(targetDir, wasCleanBeforeUpgrade) {
   if (wasCleanBeforeUpgrade) verifyThreatSurfaceAndVaccines(targetDir, { sync: true });
 }
 
+function ensureScratchGitignored(targetDir) {
+  if (!fs.existsSync(path.join(targetDir, '.git'))) return;
+  const gitignorePath = path.join(targetDir, '.gitignore');
+  if (!fs.existsSync(gitignorePath)) {
+    writeTextResilient(gitignorePath, 'scratch/\n');
+    return;
+  }
+  const current = fs.readFileSync(gitignorePath, 'utf8');
+  if (/^\s*\/?scratch(?:\/.*|\/)?\s*$/m.test(current)) return;
+  const prefix = current.endsWith('\n') || current.length === 0 ? current : `${current}\n`;
+  writeTextResilient(gitignorePath, `${prefix}scratch/\n`);
+}
+
 async function installCoreArtifacts({ opts, stack, agentHost, agentDirName, forceMotor, upgradeDiffs }) {
   const wasThreatClean = capturePreUpgradeThreatState(opts);
+  ensureScratchGitignored(opts.target);
   copyTemplateScripts(opts.target, { force: forceMotor, hasPython: Boolean(stack.hasPython), withFinops: Boolean(opts.withFinops), agentDirName });
+  if (forceMotor) {
+    cleanupDuplicateSiblingHooks(opts.target, agentDirName);
+  }
   if (opts.upgrade) {
     cleanupLegacyRootScripts(opts.target);
     cleanupRetiredManagedScripts(opts.target, agentDirName);
   }
   installDocsAndConfigs(opts.target, stack, { force: opts.force, forceHooks: forceMotor, strictTools: Boolean(opts.strictTools), withFinops: Boolean(opts.withFinops), agentDirName });
   await installModularRules(opts.target, { force: opts.force, upgrade: opts.upgrade, interactive: opts.interactive, diffs: upgradeDiffs });
-  await writeHarnessAndConstitution(opts.target, stack, { force: opts.force, upgrade: opts.upgrade, interactive: opts.interactive, agentHost, agentDirName, diffs: upgradeDiffs });
+  const explicitAgentHost = opts.agent !== 'auto' ? agentHost : '';
+  await writeHarnessAndConstitution(opts.target, stack, { force: opts.force, upgrade: opts.upgrade, interactive: opts.interactive, agentHost, explicitAgentHost, agentDirName, diffs: upgradeDiffs });
   installHostBridges({ opts, stack, agentHost, agentDirName, forceMotor });
   resyncThreatHashIfClean(opts.target, wasThreatClean);
 }
@@ -806,6 +849,16 @@ async function runBootstrapCli() {
   cliPrint(`🎉 [Aegis Harness v${HARNESS_DISPLAY_VERSION} | host=${agentHost} | stack=${stack.language}] ${opts.upgrade ? 'Upgrade do motor concluído' : 'Instalação concluída'} em ${opts.target}!`);
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(__filename)) {
+function normalizeCliEntryPath(filePath) {
+  try {
+    const real = typeof fs.realpathSync.native === 'function' ? fs.realpathSync.native(filePath) : fs.realpathSync(filePath);
+    return process.platform === 'win32' ? real.toLowerCase() : real;
+  } catch {
+    const resolved = path.resolve(filePath);
+    return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+  }
+}
+
+if (process.argv[1] && normalizeCliEntryPath(process.argv[1]) === normalizeCliEntryPath(__filename)) {
   await runBootstrapCli();
 }

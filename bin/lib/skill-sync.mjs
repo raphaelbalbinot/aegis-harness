@@ -10,7 +10,12 @@ import { execFileSync } from 'node:child_process';
 const GIT_CLONE_TIMEOUT_MS = 60000;
 const RM_MAX_RETRIES = 3;
 const RM_RETRY_DELAY_MS = 150;
+const FS_WRITE_MAX_ATTEMPTS = 5;
+const FS_WRITE_BASE_DELAY_MS = 40;
+const WRITABLE_FILE_MODE = 0o666;
+const SLEEP_BUFFER_BYTES = 4;
 const PINNED_SHA_RE = /^[0-9a-f]{40}$/i;
+const TRANSIENT_FS_CODES = new Set(['EPERM', 'EBUSY', 'UNKNOWN', 'EACCES']);
 
 export const HUB_MAP = {
   'using-agent-skills': [
@@ -57,6 +62,7 @@ export const HUB_MAP = {
 export const PRESERVE_SIBLING_MD_HUBS = new Set(['engineering-craft', 'ux-engineering']);
 export const RETIRED_SKILLS = ['mcp-ecosystem-guide', 'skill-inspector', 'archify', 'archify-pr', 'chrome-extensions'];
 const MANTIS_ISOLATED_TOP = new Set(['mantis-meta-agent', 'mantis-advise']);
+/** @type {Record<string, string>} */
 const HUB_GUARDRAIL_NOTES = {
   'engineering-craft': '> **Aegis Guardrail:** use `docs/DIRETRIZES_DOMINIO.md` (Seção 2) no lugar de `GLOSSARY.md` e nunca oficialize termos sem confirmação do usuário; salve protótipos standalone em `scratch/prototypes/`.',
 };
@@ -81,6 +87,45 @@ function isIncludedEntry({ relPosix, entryName, isDir, includeFiles }) {
   return includeFiles.includes(relPosix) || includeFiles.includes(entryName) || entryName === 'LICENSE';
 }
 
+function runWithTransientFsRetry(targetPath, operation) {
+  for (let attempt = 1; attempt <= FS_WRITE_MAX_ATTEMPTS; attempt += 1) {
+    try {
+      operation();
+      return;
+    } catch (err) {
+      const code = err && typeof err === 'object' && 'code' in err ? String(err.code) : '';
+      if (!TRANSIENT_FS_CODES.has(code) || attempt === FS_WRITE_MAX_ATTEMPTS) throw err;
+      try {
+        if (fs.existsSync(targetPath)) fs.chmodSync(targetPath, WRITABLE_FILE_MODE);
+      } catch {
+        // Ignora falha de chmod e aguarda liberação do lock transitório (OneDrive/Defender)
+      }
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(SLEEP_BUFFER_BYTES)), 0, 0, attempt * FS_WRITE_BASE_DELAY_MS);
+    }
+  }
+}
+
+/**
+ * Grava texto UTF-8 com retry síncrono contra locks transitórios do Windows (`EPERM`, `EBUSY`, `UNKNOWN`, `EACCES`).
+ * Exemplo: writeTextResilient(destPath, content);
+ * @param {string} filePath
+ * @param {string} content
+ * @param {fs.WriteFileOptions} [options]
+ */
+export function writeTextResilient(filePath, content, options = 'utf8') {
+  runWithTransientFsRetry(filePath, () => fs.writeFileSync(filePath, content, options));
+}
+
+/**
+ * Copia arquivo com retry síncrono contra locks transitórios do Windows (`EPERM`, `EBUSY`, `UNKNOWN`, `EACCES`).
+ * Exemplo: copyFileResilient(srcPath, destPath);
+ * @param {string} srcPath
+ * @param {string} destPath
+ */
+export function copyFileResilient(srcPath, destPath) {
+  runWithTransientFsRetry(destPath, () => fs.copyFileSync(srcPath, destPath));
+}
+
 /**
  * Copia diretórios recursivamente com suporte a exclusões e `includeFiles` (GF-05).
  * @param {string} src
@@ -101,7 +146,7 @@ export function copyDirRecursive(src, dest, filterSpec = {}) {
     if (useInclude && !isIncludedEntry({ relPosix, entryName: entry.name, isDir: entry.isDirectory(), includeFiles: filterSpec.includeFiles })) continue;
     const destPath = path.join(dest, entry.name);
     if (entry.isDirectory()) copyDirRecursive(srcPath, destPath, { ...filterSpec, rootSrc });
-    else if (!fs.existsSync(destPath) || force) fs.copyFileSync(srcPath, destPath);
+    else if (!fs.existsSync(destPath) || force) copyFileResilient(srcPath, destPath);
   }
 }
 
@@ -177,7 +222,7 @@ function copyLicenseFallbackIfMissing({ destSkill, tempCloneDir, fallbackSkillDi
     path.join(fallbackSkillDir, 'LICENSE'),
   ];
   const found = candidates.find((candidate) => fs.existsSync(candidate));
-  if (found) fs.copyFileSync(found, destLicense);
+  if (found) copyFileResilient(found, destLicense);
 }
 
 function syncSingleUpstreamSkill({ upstream, skillName, sourceBase, fallbackBase, tempCloneDir, usedRemote, targetSkillsDir, syncOpts }) {
@@ -204,8 +249,15 @@ function cleanupTempCloneDir(tempCloneDir, print = defaultPrint) {
   }
 }
 
+function hasCompleteLocalFallback(fallbackBase, skills) {
+  if (!fallbackBase || !fs.existsSync(fallbackBase)) return false;
+  return Array.isArray(skills) && skills.length > 0 && skills.every((skillName) => fs.existsSync(path.join(fallbackBase, skillName)));
+}
+
 /**
  * Sincroniza um upstream do `sources.manifest.json` para `targetSkillsDir` com suporte a `includeFiles` (GF-05).
+ * Usa o snapshot empacotado verificado em `skills/fallback-cache/` por padrão (0 clones remotos redundantes),
+ * acionando clone remoto apenas quando `--update-cache`, `--refresh-skills` ou cache local ausente.
  * @param {Record<string, any>} upstream
  * @param {string} targetSkillsDir
  * @param {Record<string, any>} syncOpts
@@ -214,7 +266,11 @@ export function syncUpstreamSkills(upstream, targetSkillsDir, syncOpts) {
   const harnessRoot = syncOpts.harnessRoot ?? path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', '..');
   const print = syncOpts.print ?? defaultPrint;
   const fallbackBase = path.join(harnessRoot, upstream.fallbackDir ?? '');
-  const { remoteDir, tempCloneDir } = cloneVerifiedRemote(upstream, syncOpts.offline, print);
+  const forceRemote = Boolean(syncOpts.updateCache || syncOpts.refreshSkills);
+  const needRemote = forceRemote || !hasCompleteLocalFallback(fallbackBase, upstream.skills);
+  const { remoteDir, tempCloneDir } = needRemote
+    ? cloneVerifiedRemote(upstream, syncOpts.offline, print)
+    : { remoteDir: null, tempCloneDir: null };
   try {
     const sourceBase = remoteDir ?? fallbackBase;
     const usedRemote = Boolean(remoteDir);
@@ -250,7 +306,7 @@ function resolveConsolidatedRefs(refsDir, subName, preserveSiblings = false) {
 
 function copySubSkillFlat(srcDir, refsDir, subName) {
   const srcMd = path.join(srcDir, 'SKILL.md');
-  if (fs.existsSync(srcMd)) fs.copyFileSync(srcMd, path.join(refsDir, `${subName}.md`));
+  if (fs.existsSync(srcMd)) copyFileResilient(srcMd, path.join(refsDir, `${subName}.md`));
   for (const subEntry of fs.readdirSync(srcDir, { withFileTypes: true })) {
     if (subEntry.isDirectory()) {
       copyDirRecursive(path.join(srcDir, subEntry.name), path.join(refsDir, subName, subEntry.name));
@@ -271,29 +327,6 @@ function moveSubSkillIntoReferences({ targetSkillsDir, refsDir, subName, preserv
     fs.rmSync(srcDir, { recursive: true, force: true });
   }
   return resolveConsolidatedRefs(refsDir, subName, preserveSiblings);
-}
-
-function writeTextResilient(filePath, content) {
-  const maxAttempts = 5;
-  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
-    try {
-      fs.writeFileSync(filePath, content, 'utf8');
-      return;
-    } catch (err) {
-      const code = err && typeof err === 'object' && 'code' in err ? String(err.code) : '';
-      const isTransient = code === 'EPERM' || code === 'EBUSY' || code === 'UNKNOWN' || code === 'EACCES';
-      if (!isTransient || attempt === maxAttempts) throw err;
-      try {
-        fs.chmodSync(filePath, 0o666);
-      } catch {
-        // Ignora falha de chmod e tenta novamente após breve pausa
-      }
-      const waitUntil = Date.now() + attempt * 40;
-      while (Date.now() < waitUntil) {
-        // Espera síncrona curta para liberar lock transitório de OneDrive/AV no Windows
-      }
-    }
-  }
 }
 
 function upsertHubIndexBlock(hubSkillMd, { heading, refNames, note = '' }) {

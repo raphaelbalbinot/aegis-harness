@@ -8,7 +8,7 @@
 [![Node >= 20](https://img.shields.io/badge/Node.js-%3E%3D20-339933?logo=nodedotjs&logoColor=white)](#quick-start-30-seconds)
 [![Multi-Agent](https://img.shields.io/badge/Agents-8%2B%20IDEs%20%26%20CLIs-orange)](#works-with-your-ai-agent--stack)
 [![Skills](https://img.shields.io/badge/Agent%20Skills-82%20in%2015%20Hubs-blue)](#under-the-hood-7-blocks-in-your-repo)
-[![Tests](https://img.shields.io/badge/Governance%20Tests-18%20suites%20%C2%B7%20146%20passing-brightgreen)](#verify-it-yourself-zero-api-cost)
+[![Tests](https://img.shields.io/badge/Governance%20Tests-18%20suites%20%C2%B7%20150%20passing-brightgreen)](#verify-it-yourself-zero-api-cost)
 [![Dogfooding](https://img.shields.io/badge/Dogfooding-Self--governed%20by%20Aegis-success)](#verify-it-yourself-zero-api-cost)
 
 [Quick Start](#-quick-start-30-seconds) · [How It Works](#-how-it-works-the-6-stage-cycle) · [Under the Hood](#-under-the-hood-7-blocks-in-your-repo) · [Verify It Yourself](#-verify-it-yourself-zero-api-cost) · [Interactive Slides](#-interactive-presentation) · [🇧🇷 Português](README.pt-BR.md)
@@ -51,13 +51,13 @@ Aegis solves the core failure modes of SDD by splitting the workflow into **two 
 
 **Prerequisites:** `Node.js >= 20` + `Git` *(unified Node.js engine installed cleanly inside `<agentDir>/scripts/` — `.agents/scripts/` or `.agent/scripts/` — for all 10 supported target languages; in Python/polyglot repos, Aegis also installs 2 native Python AST analyzers for architecture boundaries and dead code).*
 
-### Run directly via `npx` (no clone needed)
+### Run directly via `npx` (no clone needed — pure HTTPS tarball, no SSH port 22 required)
 ```bash
-# Inside your project folder (run `git init` first on a brand-new repo; add `--commit` on a clean tree to isolate the bootstrap commit, and `--with-finops` to opt into multi-IDE FinOps telemetry):
-npx github:raphaelbalbinot/aegis-harness --target . --agent all --commit
+# Inside your project folder (run `git init` first on a brand-new repo; add `--commit` on a clean tree to create an isolated bootstrap commit, and `--with-finops` to opt into multi-IDE FinOps telemetry):
+npx -y https://github.com/raphaelbalbinot/aegis-harness/archive/refs/heads/main.tar.gz --target . --agent all --commit
 
-# Upgrade only the engine later (auto-migrates legacy `scripts/` -> `<agentDir>/scripts/`, cleans retired skills, and preserves your docs and config):
-npx github:raphaelbalbinot/aegis-harness --target . --upgrade
+# Upgrade the engine and skills later with an automatic isolated commit (auto-migrates legacy `scripts/` -> `<agentDir>/scripts/`, cleans retired skills, and preserves your docs and config):
+npx -y https://github.com/raphaelbalbinot/aegis-harness/archive/refs/heads/main.tar.gz --target . --upgrade --commit
 ```
 
 ### Or clone once locally
@@ -119,7 +119,7 @@ node scripts/simulate-efficacy.mjs
 ```
 
 Also included:
-- **Governance Test Suite (16 files, 18 suites, 146 tests):** `npm test`
+- **Governance Test Suite (16 files, 18 suites, 150 tests):** `npm test`
 - **Live LLM A/B Benchmark (Without Aegis vs. With Aegis v2):** `GEMINI_API_KEY="your-key" node scripts/benchmark-ab.mjs`
 
 ---
@@ -221,7 +221,8 @@ Aegis v2.3.0 uses **abstract model profiles (`fast`, `default`, `reasoning`)** a
 | **`--upgrade` *(recommended)*** | Engine (`<agentDir>/scripts/`, `.agents/skills/`, hooks via `bin/lib/git-hooks.mjs` with Husky v8/v9 & custom hook preservation, IDE bridges); auto-migrates legacy `scripts/` → `<agentDir>/scripts/`, removes `RETIRED_SKILLS` and retired `review-context-signals.mjs`, preserves customized `AGENTS.md` and `.agents/rules/*.md`, and writes a section diff to `scratch/upgrade-diff-report.md`. | `docs/PRD.md`, `docs/ARCHITECTURE.md`, `docs/DIRETRIZES_DOMINIO.md`, `workspace/kb/THREAT_MODEL.md`, `harness.config.json`, customized `AGENTS.md` / `.agents/rules/*.md` / custom `.git/hooks/pre-commit`. |
 | **`--upgrade --interactive`** | Same as `--upgrade`, prompting interactively per customized Markdown file (`[A]dd missing sections`, `[S]overwrite`, `[M]keep local`). | Any file where you choose to keep local customizations. |
 | **`--with-finops` *(opt-in)*** | Enables multi-IDE FinOps adapters (`finops-ide-adapters.mjs`), single-commit wrapper `aegis-commit.mjs` (zero `--amend`), `post-commit` JSONL fallback, and `docs/FINOPS_HISTORY.md` scaffold. | Existing repository docs and commits. |
-| **`--commit` *(opt-in)*** | Creates an isolated bootstrap/upgrade commit **only** if the Git working tree was clean beforehand (surgical staging, zero `--no-verify`). | Any dirty working tree or custom pre-commit hook (never forces commits). |
+| **`--commit` *(opt-in)*** | Creates an isolated bootstrap/upgrade commit **only** if the Git working tree was clean beforehand (surgical staging, zero `--no-verify`, auto-ignores `scratch/`, and safely passes Aegis's own pre-commit hook via scoped `AEGIS_BOOTSTRAP_COMMIT`). | Any dirty working tree or custom pre-commit hook (never forces commits). |
+| **`--refresh-skills` *(opt-in)*** | Re-fetches and verifies `SHA-40` pinned upstream repositories from GitHub instead of using the bundled `skills/fallback-cache/` snapshot. | Existing repository docs and custom rules. |
 | **`--force`** | Overwrites 100% of harness files. | Nothing (use on clean `git status`). |
 
 </details>

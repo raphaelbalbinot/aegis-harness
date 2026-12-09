@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { writeTextResilient } from './lib/skill-sync.mjs';
 
 export const DEFAULT_ZERO_KEY_MCPS = ['chrome-devtools-mcp'];
 
@@ -45,7 +46,7 @@ function writeMergedConfig(filePath, templateConfig, skipKeys) {
   const { merged, added } = mergeMcpConfig(existing, templateConfig, { allowedKeys: DEFAULT_ZERO_KEY_MCPS, skipKeys });
   if (added.length === 0) return { ok: true, added: [] };
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
-  fs.writeFileSync(filePath, `${JSON.stringify(merged, null, 2)}\n`, 'utf8');
+  writeTextResilient(filePath, `${JSON.stringify(merged, null, 2)}\n`);
   return { ok: true, added };
 }
 

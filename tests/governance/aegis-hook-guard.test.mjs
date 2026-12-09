@@ -1085,4 +1085,48 @@ describe('aegis-hook-guard.mjs — Guardrail Determinístico Nativo (GF-01, GF-0
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it('Cenário 22: AEGIS_BOOTSTRAP_COMMIT é bloqueado via PreToolUse de agente e no --pre-commit recusa qualquer código de produção misturado', () => {
+    const tmpRepo = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-bootstrap-env-'));
+    try {
+      execFileSync('git', ['init'], { cwd: tmpRepo, stdio: 'ignore' });
+      execFileSync('git', ['config', 'user.email', 't@aegis.local'], { cwd: tmpRepo, stdio: 'ignore' });
+      execFileSync('git', ['config', 'user.name', 'Test'], { cwd: tmpRepo, stdio: 'ignore' });
+
+      // 1. PreToolUse bloqueia tentativa de agente definir AEGIS_BOOTSTRAP_COMMIT via shell
+      const denyAgentShell = evaluatePreToolUseHook({
+        cwd: tmpRepo,
+        toolCall: { name: 'run_command', args: { CommandLine: 'AEGIS_BOOTSTRAP_COMMIT=1 git commit -m "bypass"' } },
+      });
+      assert.equal(denyAgentShell.decision, 'deny');
+      const denyPwshEnv = evaluatePreToolUseHook({
+        cwd: tmpRepo,
+        toolCall: { name: 'run_command', args: { CommandLine: '$env:AEGIS_BOOTSTRAP_COMMIT="1"; git commit -m "bypass"' } },
+      });
+      assert.equal(denyPwshEnv.decision, 'deny');
+
+      // 2. --pre-commit com AEGIS_BOOTSTRAP_COMMIT=1 aprova apenas artefatos de bootstrap e nega código-fonte src/
+      const guardScript = path.join(REPO_ROOT, 'templates', 'scripts', 'aegis-hook-guard.mjs');
+      fs.writeFileSync(path.join(tmpRepo, 'harness.config.json'), '{}\n', 'utf8');
+      execFileSync('git', ['add', 'harness.config.json'], { cwd: tmpRepo, stdio: 'ignore' });
+      const okBootstrap = spawnSync(process.execPath, [guardScript, '--pre-commit'], {
+        cwd: tmpRepo,
+        env: { ...process.env, AEGIS_BOOTSTRAP_COMMIT: '1' },
+        encoding: 'utf8',
+      });
+      assert.equal(okBootstrap.status, 0, 'Deve aprovar commit exclusivo de artefatos de bootstrap com AEGIS_BOOTSTRAP_COMMIT=1');
+
+      fs.mkdirSync(path.join(tmpRepo, 'src'), { recursive: true });
+      fs.writeFileSync(path.join(tmpRepo, 'src', 'app.ts'), 'export const x = 1;\n', 'utf8');
+      execFileSync('git', ['add', 'src/app.ts'], { cwd: tmpRepo, stdio: 'ignore' });
+      const denyMixed = spawnSync(process.execPath, [guardScript, '--pre-commit'], {
+        cwd: tmpRepo,
+        env: { ...process.env, AEGIS_BOOTSTRAP_COMMIT: '1' },
+        encoding: 'utf8',
+      });
+      assert.equal(denyMixed.status, 1, 'Deve bloquear AEGIS_BOOTSTRAP_COMMIT=1 quando há código de produção misturado');
+    } finally {
+      fs.rmSync(tmpRepo, { recursive: true, force: true });
+    }
+  });
 });

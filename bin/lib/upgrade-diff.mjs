@@ -1,6 +1,8 @@
+// @ts-check
 import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline/promises';
+import { writeTextResilient } from './skill-sync.mjs';
 
 const HEADING_RE = /^(#{2,3})\s+(.+)$/;
 const TOPIC_RE = /^(?:(?:#{2,3})\s+(.+)|(?:\s*(?:\d+\.|[-*])\s+\*\*([^*]+)\*\*))/;
@@ -98,7 +100,7 @@ export function diffMarkdownSections(localContent, templateContent) {
   const templateMap = new Map(templateSections.map((s) => [s.key, s]));
   const missing = templateSections.filter((s) => !localMap.has(s.key));
   const extra = localSections.filter((s) => !templateMap.has(s.key));
-  const changed = templateSections.filter((s) => localMap.has(s.key) && localMap.get(s.key).block !== s.block);
+  const changed = templateSections.filter((s) => localMap.has(s.key) && localMap.get(s.key)?.block !== s.block);
   return { missing, extra, changed, hasDiff: localContent.trim() !== templateContent.trim() };
 }
 
@@ -140,7 +142,7 @@ export function writeUpgradeDiffReport(targetDir, diffs) {
     'Revise as seções faltantes, extras ou divergentes e aplique apenas o que desejar (ou rode com `--upgrade --interactive`).',
     '',
   ].join('\n');
-  fs.writeFileSync(reportPath, `${header}${diffs.map(formatFileDiffSection).join('\n')}\n`, 'utf8');
+  writeTextResilient(reportPath, `${header}${diffs.map(formatFileDiffSection).join('\n')}\n`);
   return reportPath;
 }
 
@@ -182,12 +184,12 @@ export async function resolveUpgradeDiffInteractive({ targetPath, relPath, local
         continue;
       }
       if (answer === 's') {
-        fs.writeFileSync(targetPath, templateContent, 'utf8');
+        writeTextResilient(targetPath, templateContent);
         return 'overwritten';
       }
       if (answer === 'a' && diff.missing.length > 0) {
         const appended = `${localContent.trimEnd()}\n\n${diff.missing.map((s) => s.block).join('\n\n')}\n`;
-        fs.writeFileSync(targetPath, appended, 'utf8');
+        writeTextResilient(targetPath, appended);
         return 'appended_missing';
       }
       return 'kept_local';
