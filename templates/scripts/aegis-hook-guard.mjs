@@ -66,6 +66,8 @@ const PROTECTED_GUARDRAIL_SUFFIXES = [
   'scripts/test-integrity-guard.',
   'scripts/mcp-config-audit.',
   'scripts/aegis-diff-mutator.',
+  'scripts/check-architecture-boundaries.',
+  'scripts/check-dead-code.',
 ];
 
 const CONFIDENCE_GATE_HEADING_RE = /^##\s+(?:[^\p{L}\p{N}]*\s*)?(?:Confidence Gate|Grau de Confian[cç]a)/imu;

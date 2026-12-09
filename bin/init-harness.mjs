@@ -94,7 +94,6 @@ const CLI_BOOL_FLAGS = {
   '--all-skills': 'allSkills',
   '--setup-mcp': 'setupMcp',
   '--commit': 'commit',
-  '--strict-tools': 'strictTools',
   '--skip-skills': 'skipSkills',
   '--with-finops': 'withFinops',
 };
@@ -109,7 +108,9 @@ function parseCliOptions(argv) {
   const opts = { target: process.cwd(), agent: 'auto', runtime: 'node', mcpGlobalPath: '', ...boolDefaults };
   for (let i = 2; i < argv.length; i++) {
     const arg = argv[i];
-    if (CLI_BOOL_FLAGS[arg]) opts[CLI_BOOL_FLAGS[arg]] = true;
+    if (arg === '--strict-tools') {
+      cliPrint('ℹ️  [Aegis] --strict-tools foi removido: sensores JS/TS zero-deps já são ativos por padrão e ferramentas opcionais (ast-grep/knip/depcruise) são detectadas automaticamente.');
+    } else if (CLI_BOOL_FLAGS[arg]) opts[CLI_BOOL_FLAGS[arg]] = true;
     else if (arg === '--target' && argv[i + 1]) opts.target = path.resolve(argv[++i]);
     else if (arg === '--agent' && argv[i + 1]) opts.agent = String(argv[++i]).toLowerCase();
     else if (arg === '--runtime' && argv[i + 1]) {
@@ -195,16 +196,22 @@ function discoverTestDomains(targetDir) {
   return Array.from(discovered).slice(0, MAX_TEST_DOMAINS);
 }
 
-function buildJsStackProfile(targetDir, hasFile, { strictTools = false, scriptsPrefix = '.agents/scripts' } = {}) {
+function buildJsStackProfile(targetDir, hasFile, { scriptsPrefix = '.agents/scripts' } = {}) {
   const language = hasFile('tsconfig.json') ? 'typescript' : 'javascript';
   const pkg = JSON.parse(fs.readFileSync(path.join(targetDir, 'package.json'), 'utf8'));
   const deps = { ...(pkg.dependencies ?? {}), ...(pkg.devDependencies ?? {}) };
   const frameworks = JS_FRAMEWORK_LABELS.filter(([dep]) => Boolean(deps[dep])).map(([, label]) => label);
+  const deadCodeGate = deps.knip
+    ? { name: 'Dead Code & Orphans (knip)', command: 'npx knip' }
+    : { name: 'Dead Code & Orphans (Zero-Deps)', command: `node ${scriptsPrefix}/check-dead-code.mjs` };
+  const boundariesGate = deps['dependency-cruiser']
+    ? { name: 'Module Boundaries (dependency-cruiser)', command: 'npx depcruise --config .dependency-cruiser.cjs .' }
+    : { name: 'Architecture Boundaries (Zero-Deps)', command: `node ${scriptsPrefix}/check-architecture-boundaries.mjs` };
   const gates = [
     { name: 'Lockfile Sync Check', command: `node ${scriptsPrefix}/check-lockfile-sync.mjs` },
-    ...(deps['@ast-grep/cli'] || strictTools ? [{ name: 'AST Guardrails (ast-grep)', command: 'npx ast-grep scan' }] : []),
-    ...(deps.knip || strictTools ? [{ name: 'Dead Code & Orphans (knip)', command: 'npx knip' }] : []),
-    ...(deps['dependency-cruiser'] || strictTools ? [{ name: 'Module Boundaries (dependency-cruiser)', command: 'npx depcruise --config .dependency-cruiser.cjs .' }] : []),
+    ...(deps['@ast-grep/cli'] ? [{ name: 'AST Guardrails (ast-grep)', command: 'npx ast-grep scan' }] : []),
+    deadCodeGate,
+    boundariesGate,
     ...(hasFile('tsconfig.json') ? [{ name: 'TypeScript Strict Typecheck', command: 'npx tsc --noEmit' }] : []),
     { name: 'Test Naming Governance', command: `node ${scriptsPrefix}/check-test-naming-governance.mjs` },
     { name: 'Clean Code 22 Rules Scan', command: `node ${scriptsPrefix}/scan-clean-code.mjs --changed --enforce-zero-rules` },
@@ -366,9 +373,9 @@ function buildSubdirJsProfile(dirPath, relPrefix) {
   return { language, stackSummary: `${summary} (${relPrefix})`, gates };
 }
 
-function detectSingleDirProfile(dirPath, relPrefix, { strictTools = false, scriptsPrefix = '.agents/scripts' } = {}) {
+function detectSingleDirProfile(dirPath, relPrefix, { scriptsPrefix = '.agents/scripts' } = {}) {
   const hasFile = (rel) => fs.existsSync(path.join(dirPath, rel));
-  if (hasFile('package.json')) return relPrefix ? buildSubdirJsProfile(dirPath, relPrefix) : buildJsStackProfile(dirPath, hasFile, { strictTools, scriptsPrefix });
+  if (hasFile('package.json')) return relPrefix ? buildSubdirJsProfile(dirPath, relPrefix) : buildJsStackProfile(dirPath, hasFile, { scriptsPrefix });
   if (hasFile('pyproject.toml') || hasFile('requirements.txt')) {
     const label = relPrefix ? `PYTHON (${relPrefix})` : 'PYTHON';
     const gates = relPrefix
@@ -432,18 +439,18 @@ function resolveDetectedProfile(detected, scriptsPrefix) {
 /**
  * Varre a raiz e subdiretórios de monorepo (`packages/*`, `apps/*`, `workspaces`, `pnpm-workspace.yaml`, etc.).
  * @param {string} targetDir
- * @param {{ strictTools?: boolean; agentDirName?: string }} [options]
+ * @param {{ agentDirName?: string }} [options]
  */
-export function detectAllProjectStacks(targetDir, { strictTools = false, agentDirName } = {}) {
+export function detectAllProjectStacks(targetDir, { agentDirName } = {}) {
   const resolvedAgentDir = agentDirName ?? resolveAgentDirName(targetDir);
   const scriptsPrefix = `${resolvedAgentDir}/scripts`;
   const detected = [];
-  const rootProfile = detectSingleDirProfile(targetDir, '', { strictTools, scriptsPrefix });
+  const rootProfile = detectSingleDirProfile(targetDir, '', { scriptsPrefix });
   if (rootProfile) detected.push(rootProfile);
   for (const sub of expandWorkspaceCandidateDirs(targetDir)) {
     const subDir = path.join(targetDir, sub);
     if (!fs.existsSync(subDir) || !fs.statSync(subDir).isDirectory()) continue;
-    const subProfile = detectSingleDirProfile(subDir, sub, { strictTools, scriptsPrefix });
+    const subProfile = detectSingleDirProfile(subDir, sub, { scriptsPrefix });
     if (subProfile) detected.push(subProfile);
   }
   return detected;
@@ -453,12 +460,12 @@ export function detectAllProjectStacks(targetDir, { strictTools = false, agentDi
  * Detecta a linguagem, frameworks, domínios de teste e portões determinísticos do projeto alvo (single-stack ou monorepo).
  * Exemplo: const stack = detectProjectStack(process.cwd());
  * @param {string} targetDir
- * @param {{ strictTools?: boolean; agentDirName?: string }} [options]
+ * @param {{ agentDirName?: string }} [options]
  */
-export function detectProjectStack(targetDir, { strictTools = false, agentDirName } = {}) {
+export function detectProjectStack(targetDir, { agentDirName } = {}) {
   const resolvedAgentDir = agentDirName ?? resolveAgentDirName(targetDir);
   const scriptsPrefix = `${resolvedAgentDir}/scripts`;
-  const detected = detectAllProjectStacks(targetDir, { strictTools, agentDirName: resolvedAgentDir });
+  const detected = detectAllProjectStacks(targetDir, { agentDirName: resolvedAgentDir });
   const hasPython = detected.some((item) => item.language === 'python');
   const profile = resolveDetectedProfile(detected, scriptsPrefix);
   return { projectName: path.basename(targetDir), ...profile, hasPython, testDomains: discoverTestDomains(targetDir) };
@@ -545,18 +552,18 @@ function writeHookConfigFile(tplPath, destPath, { force = false, agentDirName = 
   writeTextResilient(destPath, content);
 }
 
-function installExternalToolConfigs(targetDir, { force, strictTools }) {
+function installExternalToolConfigs(targetDir, { force }) {
   const cfgDir = path.join(HARNESS_ROOT, 'templates', 'configs');
   const deps = readProjectDeps(targetDir);
-  if (deps['@ast-grep/cli'] || strictTools) {
+  if (deps['@ast-grep/cli']) {
     copyFileIfAllowed(path.join(cfgDir, 'ast-grep', 'sgconfig.yml'), path.join(targetDir, 'sgconfig.yml'), force);
     copyDirRecursive(path.join(cfgDir, 'ast-grep', 'rules'), path.join(targetDir, 'rules'), { force });
   }
-  if (deps.knip || strictTools) copyFileIfAllowed(path.join(cfgDir, 'knip.jsonc'), path.join(targetDir, 'knip.jsonc'), force);
-  if (deps['dependency-cruiser'] || strictTools) {
+  if (deps.knip) copyFileIfAllowed(path.join(cfgDir, 'knip.jsonc'), path.join(targetDir, 'knip.jsonc'), force);
+  if (deps['dependency-cruiser']) {
     copyFileIfAllowed(path.join(cfgDir, '.dependency-cruiser.cjs'), path.join(targetDir, '.dependency-cruiser.cjs'), force);
   }
-  if (deps.repomix || strictTools) {
+  if (deps.repomix) {
     copyFileIfAllowed(path.join(cfgDir, 'repomix.config.json'), path.join(targetDir, 'repomix.config.json'), force);
   }
 }
@@ -578,11 +585,11 @@ function installTriadDocs(targetDir, stack, { force, withFinops }) {
   }
 }
 
-function installDocsAndConfigs(targetDir, stack, { force = false, forceHooks = force, strictTools = false, withFinops = false, agentDirName = undefined } = {}) {
+function installDocsAndConfigs(targetDir, stack, { force = false, forceHooks = force, withFinops = false, agentDirName = undefined } = {}) {
   const cfgDir = path.join(HARNESS_ROOT, 'templates', 'configs');
   const resolvedAgentDir = agentDirName ?? resolveAgentDirName(targetDir);
   const agentDir = path.join(targetDir, resolvedAgentDir);
-  installExternalToolConfigs(targetDir, { force, strictTools });
+  installExternalToolConfigs(targetDir, { force });
   if (withFinops) copyFileIfAllowed(path.join(cfgDir, 'finops-pricing.json'), path.join(targetDir, 'configs', 'finops-pricing.json'), forceHooks);
   copyFileIfAllowed(path.join(cfgDir, 'mcp-servers.template.json'), path.join(agentDir, 'mcp-servers.template.json'), force);
   writeHookConfigFile(path.join(HARNESS_ROOT, 'templates', 'hooks.template.json'), path.join(agentDir, 'hooks.json'), { force: forceHooks, agentDirName: resolvedAgentDir });
@@ -704,6 +711,51 @@ function migrateLegacyGateCommand(command, agentDirName, managedNames) {
   return updated;
 }
 
+const OPTIONAL_JS_TOOLS = ['@ast-grep/cli', 'knip', 'dependency-cruiser'];
+
+function detectJsPackageManagerInstallCmd(targetDir) {
+  if (fs.existsSync(path.join(targetDir, 'pnpm-lock.yaml'))) {
+    return fs.existsSync(path.join(targetDir, 'pnpm-workspace.yaml')) ? 'pnpm add -Dw' : 'pnpm add -D';
+  }
+  if (fs.existsSync(path.join(targetDir, 'yarn.lock'))) return 'yarn add -D';
+  if (fs.existsSync(path.join(targetDir, 'bun.lock')) || fs.existsSync(path.join(targetDir, 'bun.lockb'))) return 'bun add -d';
+  return 'npm i -D';
+}
+
+/**
+ * Formata a sugestão opcional de instalação de ferramentas JS/TS especializadas ausentes no `package.json`.
+ * Exemplo: const hint = formatOptionalToolsHint(targetDir);
+ * @param {string} targetDir
+ */
+export function formatOptionalToolsHint(targetDir) {
+  if (!fs.existsSync(path.join(targetDir, 'package.json'))) return '';
+  const deps = readProjectDeps(targetDir);
+  const missing = OPTIONAL_JS_TOOLS.filter((pkgName) => !deps[pkgName]);
+  if (missing.length === 0) return '';
+  const installCmd = detectJsPackageManagerInstallCmd(targetDir);
+  return [
+    '💡 [Opcional — AST/Knip/Depcruise] Seus portões JS/TS zero-deps já estão ativos. Para turbinar com as ferramentas especializadas (detecção automática no próximo --upgrade):',
+    `   ${installCmd} ${missing.join(' ')}`,
+  ].join('\n');
+}
+
+function reconcileJsSensorGates(gates, stackGates) {
+  const result = [...gates];
+  const replaceOrInsert = (matcher, targetGate) => {
+    if (!targetGate) return;
+    const idx = result.findIndex((g) => g && typeof g.command === 'string' && matcher.test(g.command));
+    if (idx >= 0) result[idx] = targetGate;
+    else result.push(targetGate);
+  };
+  const deadCodeGate = stackGates.find((g) => /\bknip\b|check-dead-code\.mjs/.test(g.command));
+  const boundaryGate = stackGates.find((g) => /\bdepcruise\b|check-architecture-boundaries\.mjs/.test(g.command));
+  const astGrepGate = stackGates.find((g) => /\bast-grep\b/.test(g.command));
+  if (deadCodeGate) replaceOrInsert(/\bknip\b|check-dead-code\.mjs/, deadCodeGate);
+  if (boundaryGate) replaceOrInsert(/\bdepcruise\b|check-architecture-boundaries\.mjs/, boundaryGate);
+  if (astGrepGate && !result.some((g) => g && /\bast-grep\b/.test(String(g.command ?? '')))) result.push(astGrepGate);
+  return result;
+}
+
 function backfillMissingGatesOnUpgrade(cfgPath, stack, { agentDirName = '.agents', explicitAgentHost = '' } = {}) {
   try {
     const existing = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
@@ -715,11 +767,12 @@ function backfillMissingGatesOnUpgrade(cfgPath, stack, { agentDirName = '.agents
         ? { ...gate, command: migrateLegacyGateCommand(gate.command, agentDirName, managedNames) }
         : gate
     ));
+    const reconciledGates = reconcileJsSensorGates(migratedGates, stack.gates ?? []);
     const nextCfg = {
       ...existing,
       ...(typeof existing.version === 'string' ? { version: HARNESS_CONFIG_VERSION } : {}),
       ...(explicitAgentHost ? { agentHost: explicitAgentHost } : {}),
-      gates: migratedGates,
+      gates: reconciledGates,
     };
     const serialized = JSON.stringify(nextCfg, null, 2);
     if (serialized !== JSON.stringify(existing, null, 2)) writeTextResilient(cfgPath, serialized);
@@ -817,7 +870,7 @@ async function installCoreArtifacts({ opts, stack, agentHost, agentDirName, forc
     cleanupLegacyRootScripts(opts.target);
     cleanupRetiredManagedScripts(opts.target, agentDirName);
   }
-  installDocsAndConfigs(opts.target, stack, { force: opts.force, forceHooks: forceMotor, strictTools: Boolean(opts.strictTools), withFinops: Boolean(opts.withFinops), agentDirName });
+  installDocsAndConfigs(opts.target, stack, { force: opts.force, forceHooks: forceMotor, withFinops: Boolean(opts.withFinops), agentDirName });
   await installModularRules(opts.target, { force: opts.force, upgrade: opts.upgrade, interactive: opts.interactive, diffs: upgradeDiffs });
   const explicitAgentHost = opts.agent !== 'auto' ? agentHost : '';
   await writeHarnessAndConstitution(opts.target, stack, { force: opts.force, upgrade: opts.upgrade, interactive: opts.interactive, agentHost, explicitAgentHost, agentDirName, diffs: upgradeDiffs });
@@ -831,7 +884,7 @@ async function runBootstrapCli() {
   const forceMotor = opts.force || opts.upgrade;
   const agentHost = detectAgentHost(opts.target, opts.agent);
   const agentDirName = resolveAgentDirName(opts.target);
-  const stack = detectProjectStack(opts.target, { strictTools: Boolean(opts.strictTools), agentDirName });
+  const stack = detectProjectStack(opts.target, { agentDirName });
   const manifest = JSON.parse(fs.readFileSync(path.join(HARNESS_ROOT, 'sources.manifest.json'), 'utf8'));
   const globalSkillNames = collectInstalledGlobalSkillNames();
   const targetSkillsDir = path.join(opts.target, agentDirName, 'skills');
@@ -847,6 +900,8 @@ async function runBootstrapCli() {
   finalizeBootstrapGitState({ targetDir: opts.target, opts, gitState, displayVersion: HARNESS_DISPLAY_VERSION, print: cliPrint });
   reportUpgradeDiffs(opts.target, upgradeDiffs);
   cliPrint(`🎉 [Aegis Harness v${HARNESS_DISPLAY_VERSION} | host=${agentHost} | stack=${stack.language}] ${opts.upgrade ? 'Upgrade do motor concluído' : 'Instalação concluída'} em ${opts.target}!`);
+  const optionalToolsHint = formatOptionalToolsHint(opts.target);
+  if (optionalToolsHint) cliPrint(optionalToolsHint);
 }
 
 function normalizeCliEntryPath(filePath) {

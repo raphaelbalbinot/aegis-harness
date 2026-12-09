@@ -5,7 +5,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { consolidateSkillHubs, copyTemplateScripts, detectAllProjectStacks, detectProjectStack, installGitPreCommitHook } from '../../bin/init-harness.mjs';
+import { consolidateSkillHubs, copyTemplateScripts, detectAllProjectStacks, detectProjectStack, formatOptionalToolsHint, installGitPreCommitHook } from '../../bin/init-harness.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -420,10 +420,10 @@ describe('Aegis Harness v2.2 — Multi-Agent & Multi-OS Bootstrapper (Fatia 6)',
     }
   });
 
-  it('BDD-08 (Issue #1): deteccao realista de gates e configs condicionais JS/TS omite ast-grep/knip/depcruise/repomix quando ausentes e ativa com dependencia ou --strict-tools', () => {
+  it('BDD-08 (Issue #1): sensores JS/TS zero-deps ativos por padrao, promocao automatica com dependencia e hint de package manager', () => {
     const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-smart-js-gates-'));
     try {
-      // 1) Repo TS sem ast-grep, knip, dependency-cruiser nem repomix no package.json
+      // 1) Repo TS sem ast-grep, knip, dependency-cruiser nem repomix: ativa sensores zero-deps por padrão
       const minimalTs = path.join(tmpRoot, 'minimal-ts');
       fs.mkdirSync(minimalTs, { recursive: true });
       fs.writeFileSync(path.join(minimalTs, 'package.json'), JSON.stringify({
@@ -436,28 +436,28 @@ describe('Aegis Harness v2.2 — Multi-Agent & Multi-OS Bootstrapper (Fatia 6)',
       const defaultStack = detectProjectStack(minimalTs);
       const defaultCmds = defaultStack.gates.map((g) => g.command);
       assert.ok(defaultCmds.some((c) => c.includes('tsc --noEmit')), 'Deve incluir tsc quando tsconfig existe');
+      assert.ok(defaultCmds.some((c) => c.includes('check-dead-code.mjs')), 'Deve ativar sensor zero-deps check-dead-code.mjs por padrão');
+      assert.ok(defaultCmds.some((c) => c.includes('check-architecture-boundaries.mjs')), 'Deve ativar sensor zero-deps check-architecture-boundaries.mjs por padrão');
       assert.equal(defaultCmds.some((c) => c.includes('ast-grep')), false, 'Nao deve incluir ast-grep quando ausente no package.json');
-      assert.equal(defaultCmds.some((c) => c.includes('knip')), false, 'Nao deve incluir npx knip quando ausente no package.json');
+      assert.equal(defaultCmds.some((c) => c.includes('npx knip')), false, 'Nao deve incluir npx knip quando ausente no package.json');
       assert.equal(defaultCmds.some((c) => c.includes('depcruise')), false, 'Nao deve incluir npx depcruise quando ausente no package.json');
 
-      execFileSync(process.execPath, [INIT_SCRIPT_MJS, '--target', minimalTs, '--offline', '--skip-skills'], { stdio: 'ignore' });
+      const installOut = execFileSync(process.execPath, [INIT_SCRIPT_MJS, '--target', minimalTs, '--offline', '--skip-skills'], { encoding: 'utf8' });
       for (const cfgFile of ['knip.jsonc', '.dependency-cruiser.cjs', 'sgconfig.yml', 'rules', 'repomix.config.json']) {
-        assert.equal(fs.existsSync(path.join(minimalTs, cfgFile)), false, `BDD-08: não deve copiar ${cfgFile} sem dependência ou --strict-tools`);
+        assert.equal(fs.existsSync(path.join(minimalTs, cfgFile)), false, `BDD-08: não deve copiar ${cfgFile} sem dependência`);
       }
+      assert.match(installOut, /npm i -D @ast-grep\/cli knip dependency-cruiser/, 'Deve sugerir instalação opcional com npm no final');
 
-      // 2) Mesmo repo com --strict-tools inclui todos os gates e configs
-      const strictStack = detectProjectStack(minimalTs, { strictTools: true });
-      const strictCmds = strictStack.gates.map((g) => g.command);
-      assert.ok(strictCmds.some((c) => c.includes('ast-grep')), '--strict-tools deve incluir ast-grep');
-      assert.ok(strictCmds.some((c) => c.includes('knip')), '--strict-tools deve incluir npx knip');
-      assert.ok(strictCmds.some((c) => c.includes('depcruise')), '--strict-tools deve incluir npx depcruise');
+      // 2) Hint adapta-se para pnpm workspace e yarn
+      fs.writeFileSync(path.join(minimalTs, 'pnpm-lock.yaml'), 'lockfileVersion: 9.0\n', 'utf8');
+      fs.writeFileSync(path.join(minimalTs, 'pnpm-workspace.yaml'), 'packages:\n  - apps/*\n', 'utf8');
+      assert.match(formatOptionalToolsHint(minimalTs), /pnpm add -Dw @ast-grep\/cli knip dependency-cruiser/);
+      fs.rmSync(path.join(minimalTs, 'pnpm-lock.yaml'));
+      fs.rmSync(path.join(minimalTs, 'pnpm-workspace.yaml'));
+      fs.writeFileSync(path.join(minimalTs, 'yarn.lock'), '# yarn\n', 'utf8');
+      assert.match(formatOptionalToolsHint(minimalTs), /yarn add -D @ast-grep\/cli knip dependency-cruiser/);
 
-      execFileSync(process.execPath, [INIT_SCRIPT_MJS, '--target', minimalTs, '--offline', '--skip-skills', '--strict-tools'], { stdio: 'ignore' });
-      for (const cfgFile of ['knip.jsonc', '.dependency-cruiser.cjs', 'sgconfig.yml', 'rules', 'repomix.config.json']) {
-        assert.ok(fs.existsSync(path.join(minimalTs, cfgFile)), `BDD-08: --strict-tools deve copiar ${cfgFile}`);
-      }
-
-      // 3) Repo com dependencias declaradas inclui automaticamente gates e configs
+      // 3) Repo com dependencias declaradas promove automaticamente gates e configs e omite hint
       const fullTs = path.join(tmpRoot, 'full-ts');
       fs.mkdirSync(fullTs, { recursive: true });
       fs.writeFileSync(path.join(fullTs, 'package.json'), JSON.stringify({
@@ -467,8 +467,10 @@ describe('Aegis Harness v2.2 — Multi-Agent & Multi-OS Bootstrapper (Fatia 6)',
       }), 'utf8');
       const fullCmds = detectProjectStack(fullTs).gates.map((g) => g.command);
       assert.ok(fullCmds.some((c) => c.includes('ast-grep')), 'Deve incluir ast-grep quando presente em devDependencies');
-      assert.ok(fullCmds.some((c) => c.includes('knip')), 'Deve incluir npx knip quando presente em devDependencies');
-      assert.ok(fullCmds.some((c) => c.includes('depcruise')), 'Deve incluir npx depcruise quando presente em devDependencies');
+      assert.ok(fullCmds.some((c) => c.includes('npx knip')), 'Deve promover para npx knip quando presente em devDependencies');
+      assert.ok(fullCmds.some((c) => c.includes('depcruise')), 'Deve promover para npx depcruise quando presente em devDependencies');
+      assert.equal(fullCmds.some((c) => c.includes('check-dead-code.mjs')), false, 'Não deve duplicar zero-deps dead-code quando knip está presente');
+      assert.equal(formatOptionalToolsHint(fullTs), '', 'Não deve imprimir hint quando todas as ferramentas opcionais já estão instaladas');
 
       execFileSync(process.execPath, [INIT_SCRIPT_MJS, '--target', fullTs, '--offline', '--skip-skills'], { stdio: 'ignore' });
       for (const cfgFile of ['knip.jsonc', '.dependency-cruiser.cjs', 'sgconfig.yml', 'rules', 'repomix.config.json']) {
