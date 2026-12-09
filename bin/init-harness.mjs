@@ -198,7 +198,7 @@ function buildJsStackProfile(targetDir, hasFile, { strictTools = false, scriptsP
   const frameworks = JS_FRAMEWORK_LABELS.filter(([dep]) => Boolean(deps[dep])).map(([, label]) => label);
   const gates = [
     { name: 'Lockfile Sync Check', command: `node ${scriptsPrefix}/check-lockfile-sync.mjs` },
-    ...(deps['@ast-grep/cli'] || strictTools ? [{ name: 'AST Guardrails (ast-grep)', command: 'npx -p @ast-grep/cli ast-grep scan' }] : []),
+    ...(deps['@ast-grep/cli'] || strictTools ? [{ name: 'AST Guardrails (ast-grep)', command: 'npx ast-grep scan' }] : []),
     ...(deps.knip || strictTools ? [{ name: 'Dead Code & Orphans (knip)', command: 'npx knip' }] : []),
     ...(deps['dependency-cruiser'] || strictTools ? [{ name: 'Module Boundaries (dependency-cruiser)', command: 'npx depcruise --config .dependency-cruiser.cjs .' }] : []),
     ...(hasFile('tsconfig.json') ? [{ name: 'TypeScript Strict Typecheck', command: 'npx tsc --noEmit' }] : []),
@@ -673,7 +673,8 @@ function migrateLegacyGateCommand(command, agentDirName, managedNames) {
   let updated = String(command ?? '')
     .replace(/\bpython3?\s+scripts\/check-test-naming-governance\.py\b/g, `node ${scriptsPrefix}/check-test-naming-governance.mjs`)
     .replace(/\bpython3?\s+scripts\/check-lockfile-sync\.py\b/g, `node ${scriptsPrefix}/check-lockfile-sync.mjs`)
-    .replace(/\b(python3?)\s+scripts\/(check-[a-z0-9-]+\.py)\b/g, `$1 ${scriptsPrefix}/$2`);
+    .replace(/\b(python3?)\s+scripts\/(check-[a-z0-9-]+\.py)\b/g, `$1 ${scriptsPrefix}/$2`)
+    .replace(/\bnpx\s+-p\s+@ast-grep\/cli\s+ast-grep\s+scan\b/g, 'npx ast-grep scan');
   updated = updated.replace(/\bnode\s+scripts\/([A-Za-z0-9._-]+\.mjs)\b/g, (full, scriptName) => (
     managedNames.has(scriptName) ? `node ${scriptsPrefix}/${scriptName}` : full
   ));
