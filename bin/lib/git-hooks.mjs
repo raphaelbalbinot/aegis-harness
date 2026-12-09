@@ -20,6 +20,7 @@ const HUSKY_PRE_START = '# >>> AEGIS-HARNESS PRE-COMMIT (managed) >>>';
 const HUSKY_PRE_END = '# <<< AEGIS-HARNESS PRE-COMMIT <<<';
 const HUSKY_POST_START = '# >>> AEGIS-HARNESS POST-COMMIT (managed) >>>';
 const HUSKY_POST_END = '# <<< AEGIS-HARNESS POST-COMMIT <<<';
+const RESUMABLE_UPGRADE_DIRTY_RE = /^(?:(?:\.agents?|\.claude|\.cursor|\.opencode|\.kiro|\.github|\.husky|\.githooks|configs|rules|scripts)\/|docs\/FINOPS_HISTORY\.md$|workspace\/kb\/THREAT_MODEL\.md$|AGENTS\.md$|CLAUDE\.md$|harness\.config\.json$|\.mcp\.json$|\.gitignore$|knip\.jsonc?$|\.dependency-cruiser\.c?js$|sgconfig\.yml$|repomix\.config\.json$)/;
 
 const HUSKY_PRE_COMMIT_BLOCK = [
   HUSKY_PRE_START,
@@ -319,19 +320,33 @@ function parsePorcelainZPaths(rawOutput) {
   return Array.from(seen);
 }
 
+function isResumableUpgradeDirtyState(targetDir, rawStatus) {
+  const dirtyPaths = parsePorcelainZPaths(rawStatus).map((p) => p.replace(/\\/g, '/'));
+  if (dirtyPaths.length === 0) return false;
+  const eff = resolveEffectiveHooksTarget(targetDir);
+  const hooksRel = eff ? path.relative(targetDir, eff.hooksDir).replace(/\\/g, '/').replace(/\/+$/, '') : '';
+  return dirtyPaths.every(
+    (rel) =>
+      RESUMABLE_UPGRADE_DIRTY_RE.test(rel) ||
+      (Boolean(hooksRel) && !hooksRel.startsWith('..') && (rel === `${hooksRel}/pre-commit` || rel === `${hooksRel}/post-commit`)),
+  );
+}
+
 /**
- * Inspeciona o estado inicial do repositório Git alvo antes do bootstrap (`isRepoRoot`, `wasClean`, `hadPreCommitHook`).
+ * Inspeciona o estado inicial do repositório Git alvo antes do bootstrap (`isRepoRoot`, `wasClean`, `isOnlyHarnessDirty`, `hadPreCommitHook`).
  * Exemplo: const gitState = inspectGitBootstrapState(targetDir);
  * @param {string} targetDir
  */
 export function inspectGitBootstrapState(targetDir) {
   if (!isTargetGitRoot(targetDir)) {
-    return { isRepoRoot: false, wasClean: false, hadPreCommitHook: false };
+    return { isRepoRoot: false, wasClean: false, isOnlyHarnessDirty: false, hadPreCommitHook: false };
   }
   const status = runGitSafe(targetDir, ['status', '--porcelain=v1', '-z', '-uall']);
+  const wasClean = status.ok && status.stdout.length === 0;
   return {
     isRepoRoot: true,
-    wasClean: status.ok && status.stdout.length === 0,
+    wasClean,
+    isOnlyHarnessDirty: status.ok && !wasClean ? isResumableUpgradeDirtyState(targetDir, status.stdout) : false,
     hadPreCommitHook: hasExistingPreCommitHook(targetDir),
   };
 }
@@ -388,7 +403,10 @@ function installBootstrapGitHooks(targetDir, opts) {
 function resolveCommitSkipNotice(opts, gitState) {
   if (!opts.commit) return '💡 [Próximo Passo] Revise `git status` e faça um commit isolado do Aegis antes da primeira feature (ou use `--commit` em árvores limpas).';
   if (!gitState.isRepoRoot) return '⚠️  [Aegis --commit] Pasta alvo não é raiz de um repositório Git — commit ignorado.';
-  if (!gitState.wasClean) return '⚠️  [Aegis --commit] Árvore Git já possuía alterações prévias — commit automático recusado para preservar seu trabalho.';
+  const canResumeUpgrade = Boolean(opts.upgrade && gitState.isOnlyHarnessDirty);
+  if (!gitState.wasClean && !canResumeUpgrade) {
+    return '⚠️  [Aegis --commit] Árvore Git já possuía alterações prévias — commit automático recusado para preservar seu trabalho.';
+  }
   return '';
 }
 
@@ -405,13 +423,6 @@ export function finalizeBootstrapGitState({ targetDir, opts, gitState, displayVe
     return;
   }
   const mode = opts.upgrade ? 'upgrade' : 'install';
-  const hookOpts = { force: opts.force, upgrade: opts.upgrade };
-  if (!gitState.hadPreCommitHook) {
-    commitBootstrapChanges({ targetDir, mode, displayVersion, print });
-    installBootstrapGitHooks(targetDir, opts);
-    return;
-  }
-  installGitPreCommitHook(targetDir, hookOpts);
+  installBootstrapGitHooks(targetDir, opts);
   commitBootstrapChanges({ targetDir, mode, displayVersion, print });
-  if (opts.withFinops) installGitPostCommitHook(targetDir, hookOpts);
 }

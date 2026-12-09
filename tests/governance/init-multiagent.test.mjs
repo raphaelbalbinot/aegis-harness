@@ -624,7 +624,8 @@ describe('Aegis Harness v2.2 — Multi-Agent & Multi-OS Bootstrapper (Fatia 6)',
       assert.match(installOut, /Commit isolado criado/i);
       assert.equal(gitExec(tmpRoot, ['status', '--porcelain=v1']).trim(), '');
 
-      // 2. Simula estado legado antes do upgrade: AGENTS.md customizado, harness.config v2.1.0 com npx -p e pasta irmã .agent/hooks.json obsoleta
+      // 2. Simula estado legado antes do upgrade + core.hooksPath = .githooks + upgrade anterior interrompido (apenas arquivos Aegis dirty)
+      gitExec(tmpRoot, ['config', 'core.hooksPath', '.githooks']);
       fs.writeFileSync(path.join(tmpRoot, 'AGENTS.md'), '# Minha Constituição Customizada\n\n## Seção Própria\nRegra local.\n', 'utf8');
       fs.writeFileSync(path.join(tmpRoot, 'harness.config.json'), JSON.stringify({
         harness: 'aegis-harness',
@@ -636,8 +637,10 @@ describe('Aegis Harness v2.2 — Multi-Agent & Multi-OS Bootstrapper (Fatia 6)',
       fs.writeFileSync(path.join(tmpRoot, '.agent', 'hooks.json'), '{"aegis-governance-guard":{"enabled":true}}', 'utf8');
       gitExec(tmpRoot, ['add', 'AGENTS.md', 'harness.config.json', '.agent/hooks.json']);
       gitExec(tmpRoot, ['commit', '--no-verify', '-m', 'chore: simulate legacy state']);
+      // Simula upgrade prévio sem --commit (árvore dirty apenas em artefatos Aegis)
+      fs.writeFileSync(path.join(tmpRoot, '.agents', 'hooks.json'), '{"aegis-governance-guard":{"enabled":true}}\n', 'utf8');
 
-      // 3. Executa --upgrade --with-finops --commit (passa pelo pre-commit do Aegis ativo sem bloqueio!)
+      // 3. Executa --upgrade --with-finops --commit (retoma upgrade Aegis-only dirty, commita .githooks/ e passa pelo pre-commit!)
       const upgradeOut = execFileSync(
         process.execPath,
         [INIT_SCRIPT_MJS, '--target', tmpRoot, '--upgrade', '--agent', 'antigravity', '--with-finops', '--skip-skills', '--commit'],

@@ -796,8 +796,8 @@ function hasBannedCommitFlags(rawCommand) {
   return /(?:\s|^)(?:-[a-zA-Z]*[an][a-zA-Z]*|--all|--no-verify)(?=\s|$)/.test(stripped);
 }
 
-const HARNESS_META_COMMIT_RE = /^(?:(?:\.agents?|\.claude|\.cursor|\.opencode|\.kiro|\.github|docs|rules|scripts|workspace)\/|AGENTS\.md$|CLAUDE\.md$|harness\.config\.json$|knip\.jsonc?$|\.dependency-cruiser\.c?js$|sgconfig\.yml$)/;
-const BOOTSTRAP_STAGED_RE = /^(?:(?:\.agents?|\.claude|\.cursor|\.opencode|\.kiro|\.github|configs|docs|rules|scripts|workspace)\/|AGENTS\.md$|CLAUDE\.md$|harness\.config\.json$|\.mcp\.json$|\.gitignore$|knip\.jsonc?$|\.dependency-cruiser\.c?js$|sgconfig\.yml$|repomix\.config\.json$)/;
+const HARNESS_META_COMMIT_RE = /^(?:(?:\.agents?|\.claude|\.cursor|\.opencode|\.kiro|\.github|\.husky|\.githooks|docs|rules|scripts|workspace)\/|AGENTS\.md$|CLAUDE\.md$|harness\.config\.json$|knip\.jsonc?$|\.dependency-cruiser\.c?js$|sgconfig\.yml$)/;
+const BOOTSTRAP_STAGED_RE = /^(?:(?:\.agents?|\.claude|\.cursor|\.opencode|\.kiro|\.github|\.husky|\.githooks|configs|docs|rules|scripts|workspace)\/|AGENTS\.md$|CLAUDE\.md$|harness\.config\.json$|\.mcp\.json$|\.gitignore$|knip\.jsonc?$|\.dependency-cruiser\.c?js$|sgconfig\.yml$|repomix\.config\.json$)/;
 
 function isDocOrChoreStagedFile(relFile) {
   if (!relFile || GOVERNANCE_STAGED_RE.test(relFile)) return false;
@@ -938,15 +938,32 @@ export function evaluatePreToolUseHook(payload) {
   }
 }
 
+function resolveCustomHooksRelPrefix(repoRoot) {
+  try {
+    const cfg = runGitSafe(['config', '--get', 'core.hooksPath'], repoRoot).trim();
+    if (!cfg) return '';
+    const rel = path.relative(repoRoot, path.resolve(repoRoot, cfg)).replace(/\\/g, '/').replace(/\/+$/, '');
+    return rel && !rel.startsWith('..') && !path.isAbsolute(rel) ? rel : '';
+  } catch {
+    return '';
+  }
+}
+
+function isBootstrapStagedFileAllowed(relFile, customHooksRel) {
+  if (BOOTSTRAP_STAGED_RE.test(relFile)) return true;
+  return Boolean(customHooksRel) && (relFile === `${customHooksRel}/pre-commit` || relFile === `${customHooksRel}/post-commit`);
+}
+
 function evaluateBootstrapPreCommitIfActive(cwd) {
   if (process.env.AEGIS_BOOTSTRAP_COMMIT !== '1') return null;
   const repoRoot = resolveRepoRoot(cwd);
   const budget = checkRuleFilesBudget(repoRoot);
   if (!budget.ok) return buildDenyDecision(budget.error ?? 'Rule files exceed budget');
   try {
+    const customHooksRel = resolveCustomHooksRelPrefix(repoRoot);
     const raw = runGitSafe(['diff', '--cached', '--name-only', '-z'], repoRoot);
     const stagedPaths = raw.split('\0').map((p) => p.replace(/\\/g, '/')).filter(Boolean);
-    if (stagedPaths.length > 0 && stagedPaths.every((relFile) => BOOTSTRAP_STAGED_RE.test(relFile))) {
+    if (stagedPaths.length > 0 && stagedPaths.every((relFile) => isBootstrapStagedFileAllowed(relFile, customHooksRel))) {
       return buildAllowDecision();
     }
   } catch {
