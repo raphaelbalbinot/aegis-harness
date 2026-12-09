@@ -1129,4 +1129,55 @@ describe('aegis-hook-guard.mjs — Guardrail Determinístico Nativo (GF-01, GF-0
       fs.rmSync(tmpRepo, { recursive: true, force: true });
     }
   });
+
+  it('Cenário 23: PreToolUse bloqueia git commit direto do agente quando docs/FINOPS_HISTORY.md e aegis-commit.mjs estão ativos sem docs/FINOPS_HISTORY.md staged', () => {
+    const tmpRepo = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-finops-guard-'));
+    try {
+      execFileSync('git', ['init'], { cwd: tmpRepo, stdio: 'ignore' });
+      execFileSync('git', ['config', 'user.email', 't@aegis.local'], { cwd: tmpRepo, stdio: 'ignore' });
+      execFileSync('git', ['config', 'user.name', 'Test'], { cwd: tmpRepo, stdio: 'ignore' });
+      fs.mkdirSync(path.join(tmpRepo, 'docs'), { recursive: true });
+      fs.mkdirSync(path.join(tmpRepo, '.agents', 'scripts'), { recursive: true });
+      fs.writeFileSync(path.join(tmpRepo, 'docs', 'FINOPS_HISTORY.md'), '# FinOps\n\n| Data |\n| :--- |\n', 'utf8');
+      fs.writeFileSync(path.join(tmpRepo, '.agents', 'scripts', 'aegis-commit.mjs'), '// wrapper\n', 'utf8');
+      fs.writeFileSync(path.join(tmpRepo, 'README.md'), '# init\n', 'utf8');
+      execFileSync('git', ['add', '.'], { cwd: tmpRepo, stdio: 'ignore' });
+      execFileSync('git', ['commit', '-m', 'init'], { cwd: tmpRepo, stdio: 'ignore' });
+
+      // Altera apenas README.md sem atualizar docs/FINOPS_HISTORY.md
+      fs.writeFileSync(path.join(tmpRepo, 'README.md'), '# updated\n', 'utf8');
+      execFileSync('git', ['add', 'README.md'], { cwd: tmpRepo, stdio: 'ignore' });
+      recordGateStamp(tmpRepo, 'planValidatedAt');
+      recordGateStamp(tmpRepo, 'auditVerifyPassedAt');
+      recordGateStamp(tmpRepo, 'reviewDossierGeneratedAt');
+      recordGateStamp(tmpRepo, 'goldfishApprovedAt');
+
+      const denyDirect = evaluatePreToolUseHook({
+        cwd: tmpRepo,
+        toolCall: { name: 'run_command', args: { CommandLine: 'git commit -m "docs: update readme"' } },
+      });
+      assert.equal(denyDirect.decision, 'deny', 'Deve bloquear git commit direto quando aegis-commit.mjs e FINOPS_HISTORY.md existem');
+      assert.match(denyDirect.reason ?? '', /aegis-commit\.mjs/, 'Mensagem de bloqueio deve orientar uso de aegis-commit.mjs');
+
+      // GF-01: --pre-commit interno disparado por aegis-commit.mjs (--no-finops / no-delta-steps / gitignored FINOPS_HISTORY) NÃO pode gerar deadlock
+      const guardScript = path.join(REPO_ROOT, 'templates', 'scripts', 'aegis-hook-guard.mjs');
+      const preCommitRes = spawnSync(process.execPath, [guardScript, '--pre-commit'], {
+        cwd: tmpRepo,
+        env: { ...process.env, AEGIS_POST_COMMIT_ACTIVE: '1' },
+        encoding: 'utf8',
+      });
+      assert.equal(preCommitRes.status, 0, 'GF-01: --pre-commit disparado por aegis-commit.mjs não deve causar deadlock mesmo sem docs/FINOPS_HISTORY.md staged');
+
+      // Quando docs/FINOPS_HISTORY.md recebe append válido e é staged, o commit é liberado
+      fs.appendFileSync(path.join(tmpRepo, 'docs', 'FINOPS_HISTORY.md'), '| 2026-12-09 | `issue` | docs: update readme | `1` | `0` | `1k` | `90%` | `100` | **`US$ 0.01`** | `0` | `1s` | - | - |\n', 'utf8');
+      execFileSync('git', ['add', 'docs/FINOPS_HISTORY.md'], { cwd: tmpRepo, stdio: 'ignore' });
+      const allowWithFinOps = evaluatePreToolUseHook({
+        cwd: tmpRepo,
+        toolCall: { name: 'run_command', args: { CommandLine: 'git commit -m "docs: update readme"' } },
+      });
+      assert.equal(allowWithFinOps.decision, 'allow', 'Deve liberar quando docs/FINOPS_HISTORY.md recebeu append FinOps válido');
+    } finally {
+      fs.rmSync(tmpRepo, { recursive: true, force: true });
+    }
+  });
 });

@@ -447,11 +447,13 @@ describe('Aegis Harness v2.2 — Multi-Agent & Multi-OS Bootstrapper (Fatia 6)',
         assert.equal(fs.existsSync(path.join(minimalTs, cfgFile)), false, `BDD-08: não deve copiar ${cfgFile} sem dependência`);
       }
       assert.match(installOut, /npm i -D @ast-grep\/cli knip dependency-cruiser/, 'Deve sugerir instalação opcional com npm no final');
+      assert.match(installOut, /npm approve-scripts @ast-grep\/cli/, 'Deve orientar npm approve-scripts para @ast-grep/cli no npm');
 
       // 2) Hint adapta-se para pnpm workspace e yarn
       fs.writeFileSync(path.join(minimalTs, 'pnpm-lock.yaml'), 'lockfileVersion: 9.0\n', 'utf8');
       fs.writeFileSync(path.join(minimalTs, 'pnpm-workspace.yaml'), 'packages:\n  - apps/*\n', 'utf8');
       assert.match(formatOptionalToolsHint(minimalTs), /pnpm add -Dw @ast-grep\/cli knip dependency-cruiser/);
+      assert.doesNotMatch(formatOptionalToolsHint(minimalTs), /npm approve-scripts/);
       fs.rmSync(path.join(minimalTs, 'pnpm-lock.yaml'));
       fs.rmSync(path.join(minimalTs, 'pnpm-workspace.yaml'));
       fs.writeFileSync(path.join(minimalTs, 'yarn.lock'), '# yarn\n', 'utf8');

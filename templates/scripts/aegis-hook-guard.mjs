@@ -892,7 +892,18 @@ function validateCommitStamps(stamp, isDocOrChoreCommit) {
   return { ok: true, reason: '' };
 }
 
-function evaluateGitCommitGuard(rawCommand, cwd) {
+const FINOPS_COMMIT_WRAPPER_CANDIDATES = [
+  '.agents/scripts/aegis-commit.mjs',
+  '.agent/scripts/aegis-commit.mjs',
+  'templates/scripts/aegis-commit.mjs',
+];
+
+function findActiveFinOpsCommitWrapper(repoRoot) {
+  if (!fs.existsSync(path.join(repoRoot, FINOPS_HISTORY_REL_PATH))) return '';
+  return FINOPS_COMMIT_WRAPPER_CANDIDATES.find((rel) => fs.existsSync(path.join(repoRoot, rel))) ?? '';
+}
+
+function evaluateGitCommitGuard(rawCommand, cwd, { enforceFinOpsWrapper = false } = {}) {
   if (hasBannedCommitFlags(rawCommand)) {
     return buildDenyDecision('Proibido usar git commit -a / --all / --no-verify / -n. Faça staging cirúrgico e mantenha os hooks.');
   }
@@ -901,6 +912,14 @@ function evaluateGitCommitGuard(rawCommand, cwd) {
   if (!budget.ok) return buildDenyDecision(budget.error ?? 'Rule files exceed budget');
   const staged = readStagedEntries(repoRoot);
   if (!staged.ok) return buildDenyDecision(staged.reason);
+  if (enforceFinOpsWrapper && staged.entries.length > 0) {
+    const finopsWrapper = findActiveFinOpsCommitWrapper(repoRoot);
+    if (finopsWrapper && !staged.entries.some((e) => e.relFile === FINOPS_HISTORY_REL_PATH)) {
+      return buildDenyDecision(
+        `FinOps Pré-Commit obrigatório: este repositório possui docs/FINOPS_HISTORY.md e ${finopsWrapper}. Use "node ${finopsWrapper} -m \\"<mensagem>\\" -- <arquivos>" para definir a label, atualizar docs/FINOPS_HISTORY.md e avançar o watermark no mesmo commit.`,
+      );
+    }
+  }
   const isDocOrChoreCommit = staged.entries.length > 0 && staged.entries.every((e) => isDocOrChoreStagedFile(e.relFile));
   const localStamp = readJsonSafe(path.join(resolveGitDir(repoRoot), 'aegis-gate-stamp.json'), null);
   const stampCheck = validateCommitStamps(localStamp, isDocOrChoreCommit);
@@ -930,7 +949,7 @@ export function evaluatePreToolUseHook(payload) {
       const shellDecision = evaluateShellCommandGuard(normReq.command, normReq.cwd);
       if (shellDecision) return formatDecisionForHost(shellDecision, normReq.host);
       if (isGitCommitCommand(normReq.command)) {
-        return formatDecisionForHost(evaluateGitCommitGuard(normReq.command, normReq.cwd), normReq.host);
+        return formatDecisionForHost(evaluateGitCommitGuard(normReq.command, normReq.cwd, { enforceFinOpsWrapper: true }), normReq.host);
       }
     }
     return buildAllowDecision(normReq.host);

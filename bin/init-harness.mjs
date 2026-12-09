@@ -733,9 +733,13 @@ export function formatOptionalToolsHint(targetDir) {
   const missing = OPTIONAL_JS_TOOLS.filter((pkgName) => !deps[pkgName]);
   if (missing.length === 0) return '';
   const installCmd = detectJsPackageManagerInstallCmd(targetDir);
+  const approveNote = installCmd === 'npm i -D' && missing.includes('@ast-grep/cli')
+    ? ['   (Se o npm exibir aviso de allow-scripts, libere o binário nativo com: npm approve-scripts @ast-grep/cli)']
+    : [];
   return [
     '💡 [Opcional — AST/Knip/Depcruise] Seus portões JS/TS zero-deps já estão ativos. Para turbinar com as ferramentas especializadas (detecção automática no próximo --upgrade):',
     `   ${installCmd} ${missing.join(' ')}`,
+    ...approveNote,
   ].join('\n');
 }
 
