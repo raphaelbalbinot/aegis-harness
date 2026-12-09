@@ -273,6 +273,29 @@ function moveSubSkillIntoReferences({ targetSkillsDir, refsDir, subName, preserv
   return resolveConsolidatedRefs(refsDir, subName, preserveSiblings);
 }
 
+function writeTextResilient(filePath, content) {
+  const maxAttempts = 5;
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    try {
+      fs.writeFileSync(filePath, content, 'utf8');
+      return;
+    } catch (err) {
+      const code = err && typeof err === 'object' && 'code' in err ? String(err.code) : '';
+      const isTransient = code === 'EPERM' || code === 'EBUSY' || code === 'UNKNOWN' || code === 'EACCES';
+      if (!isTransient || attempt === maxAttempts) throw err;
+      try {
+        fs.chmodSync(filePath, 0o666);
+      } catch {
+        // Ignora falha de chmod e tenta novamente após breve pausa
+      }
+      const waitUntil = Date.now() + attempt * 40;
+      while (Date.now() < waitUntil) {
+        // Espera síncrona curta para liberar lock transitório de OneDrive/AV no Windows
+      }
+    }
+  }
+}
+
 function upsertHubIndexBlock(hubSkillMd, { heading, refNames, note = '' }) {
   if (refNames.length === 0 || !fs.existsSync(hubSkillMd)) return;
   const current = fs.readFileSync(hubSkillMd, 'utf8');
@@ -285,7 +308,9 @@ function upsertHubIndexBlock(hubSkillMd, { heading, refNames, note = '' }) {
   const updated = current.includes('<!-- AEGIS-HUB-INDEX:START -->')
     ? current.replace(/<!-- AEGIS-HUB-INDEX:START -->[\s\S]*?<!-- AEGIS-HUB-INDEX:END -->/, () => block)
     : `${current.trimEnd()}\n\n${block}\n`;
-  fs.writeFileSync(hubSkillMd, updated, 'utf8');
+  if (updated !== current) {
+    writeTextResilient(hubSkillMd, updated);
+  }
 }
 
 /**
