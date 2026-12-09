@@ -1,6 +1,6 @@
 // @ts-check
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -1048,6 +1048,41 @@ describe('aegis-hook-guard.mjs — Guardrail Determinístico Nativo (GF-01, GF-0
     } finally {
       fs.rmSync(worktreeDir, { recursive: true, force: true });
       fs.rmSync(mainRepo, { recursive: true, force: true });
+    }
+  });
+
+  it('Cenário 21: hooks.template.json executa sem erro de quoting via shell nativo (cmd /c no Windows / sh -c no Unix) e aceita stdin com UTF-8 BOM', () => {
+    const tmpDir = createTempWorkspace();
+    try {
+      const agentsDir = path.join(tmpDir, '.agents');
+      const scriptsDir = path.join(agentsDir, 'scripts');
+      fs.mkdirSync(scriptsDir, { recursive: true });
+      fs.copyFileSync(path.join(REPO_ROOT, 'templates', 'hooks.template.json'), path.join(agentsDir, 'hooks.json'));
+      fs.copyFileSync(path.join(REPO_ROOT, 'templates', 'scripts', 'aegis-hook-guard.mjs'), path.join(scriptsDir, 'aegis-hook-guard.mjs'));
+      fs.copyFileSync(path.join(REPO_ROOT, 'templates', 'scripts', 'aegis-runtime-core.mjs'), path.join(scriptsDir, 'aegis-runtime-core.mjs'));
+
+      const hookCfg = JSON.parse(fs.readFileSync(path.join(agentsDir, 'hooks.json'), 'utf8'));
+      const cmd = hookCfg['aegis-governance-guard'].PreToolUse[0].hooks[0].command;
+      assert.equal(cmd, 'node scripts/aegis-hook-guard.mjs', 'Antigravity hook deve invocar script diretamente sem node -e nem aspas');
+      assert.equal(cmd.includes('"'), false, 'Comando de hook não pode conter aspas duplas para não quebrar cmd /c no Windows');
+
+      const shellBin = process.platform === 'win32' ? 'cmd.exe' : 'sh';
+      const shellArgs = process.platform === 'win32' ? ['/c', cmd] : ['-c', cmd];
+      const payload = JSON.stringify({
+        cwd: tmpDir,
+        hookEventName: 'PreToolUse',
+        toolCall: { id: 't1', name: 'run_command', args: { CommandLine: 'git status' } },
+      });
+
+      const plainRes = spawnSync(shellBin, shellArgs, { cwd: agentsDir, input: payload, encoding: 'utf8' });
+      assert.equal(plainRes.status, 0, `Hook deve sair com 0 via ${shellBin}: ${plainRes.stderr}`);
+      assert.deepEqual(JSON.parse(plainRes.stdout.trim()), { decision: 'allow' });
+
+      const bomRes = spawnSync(shellBin, shellArgs, { cwd: agentsDir, input: `\uFEFF${payload}`, encoding: 'utf8' });
+      assert.equal(bomRes.status, 0, `Hook deve tolerar UTF-8 BOM no stdin: ${bomRes.stderr}`);
+      assert.deepEqual(JSON.parse(bomRes.stdout.trim()), { decision: 'allow' });
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
 });

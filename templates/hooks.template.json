@@ -7,7 +7,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node -e \"const fs=require('node:fs'),u=require('node:url'),c=['.agents/scripts/aegis-hook-guard.mjs','.agent/scripts/aegis-hook-guard.mjs','scripts/aegis-hook-guard.mjs','../.agents/scripts/aegis-hook-guard.mjs','../.agent/scripts/aegis-hook-guard.mjs','../scripts/aegis-hook-guard.mjs'],p=c.find(f=>fs.existsSync(f));if(p===undefined){process.stderr.write('aegis-hook-guard fail-closed: script ausente\\n');process.exit(2);}import(u.pathToFileURL(p).href).then(m=>m.runCli())\"",
+            "command": "node scripts/aegis-hook-guard.mjs",
             "timeout": 10
           }
         ]

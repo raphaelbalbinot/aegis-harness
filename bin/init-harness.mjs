@@ -515,9 +515,9 @@ export function installWorkspaceThreatModel(targetDir, stack, force = false) {
   fs.writeFileSync(destPath, renderTemplate(fs.readFileSync(tplPath, 'utf8'), stack), 'utf8');
 }
 
-function writeHookConfigFile(tplPath, destPath, { force = false } = {}) {
+function writeHookConfigFile(tplPath, destPath, { force = false, agentDirName = '.agents' } = {}) {
   if (!fs.existsSync(tplPath) || (fs.existsSync(destPath) && !force)) return;
-  const content = fs.readFileSync(tplPath, 'utf8');
+  const content = fs.readFileSync(tplPath, 'utf8').replace(/\{\{AGENT_DIR\}\}/g, () => agentDirName);
   fs.mkdirSync(path.dirname(destPath), { recursive: true });
   fs.writeFileSync(destPath, content, 'utf8');
 }
@@ -562,7 +562,7 @@ function installDocsAndConfigs(targetDir, stack, { force = false, forceHooks = f
   installExternalToolConfigs(targetDir, { force, strictTools });
   if (withFinops) copyFileIfAllowed(path.join(cfgDir, 'finops-pricing.json'), path.join(targetDir, 'configs', 'finops-pricing.json'), forceHooks);
   copyFileIfAllowed(path.join(cfgDir, 'mcp-servers.template.json'), path.join(agentDir, 'mcp-servers.template.json'), force);
-  writeHookConfigFile(path.join(HARNESS_ROOT, 'templates', 'hooks.template.json'), path.join(agentDir, 'hooks.json'), { force: forceHooks });
+  writeHookConfigFile(path.join(HARNESS_ROOT, 'templates', 'hooks.template.json'), path.join(agentDir, 'hooks.json'), { force: forceHooks, agentDirName: resolvedAgentDir });
   copyDirRecursive(path.join(HARNESS_ROOT, 'templates', 'github'), path.join(targetDir, '.github'), { force });
   installTriadDocs(targetDir, stack, { force, withFinops });
   installWorkspaceThreatModel(targetDir, stack, force);
@@ -573,16 +573,17 @@ function installDocsAndConfigs(targetDir, stack, { force = false, forceHooks = f
  * Exemplo: installMultiAgentBridge(targetDir, stack, { force: false });
  * @param {string} targetDir
  * @param {Record<string, any>} stack
- * @param {{ force?: boolean; runtime?: string }} [options]
+ * @param {{ force?: boolean; agentDirName?: string }} [options]
  */
-export function installMultiAgentBridge(targetDir, stack, { force = false, runtime = 'node' } = {}) {
+export function installMultiAgentBridge(targetDir, stack, { force = false, agentDirName } = {}) {
+  const resolvedAgentDir = agentDirName ?? resolveAgentDirName(targetDir);
   const claudeTpl = path.join(HARNESS_ROOT, 'templates', 'CLAUDE.template.md');
   const claudeDest = path.join(targetDir, 'CLAUDE.md');
   if (fs.existsSync(claudeTpl) && (!fs.existsSync(claudeDest) || force)) {
     fs.writeFileSync(claudeDest, renderTemplate(fs.readFileSync(claudeTpl, 'utf8'), stack), 'utf8');
   }
   copyFlatFiles(path.join(HARNESS_ROOT, 'templates', 'claude-agents'), path.join(targetDir, '.claude', 'agents'), { force, extFilter: '.md' });
-  writeHookConfigFile(path.join(HARNESS_ROOT, 'templates', 'claude-settings.template.json'), path.join(targetDir, '.claude', 'settings.json'), { force, runtime });
+  writeHookConfigFile(path.join(HARNESS_ROOT, 'templates', 'claude-settings.template.json'), path.join(targetDir, '.claude', 'settings.json'), { force, agentDirName: resolvedAgentDir });
 }
 
 /**
@@ -610,10 +611,11 @@ export function installKiroBridge(targetDir, { force = false } = {}) {
  * Instala hooks nativos do Cursor em `.cursor/hooks.json`.
  * Exemplo: installCursorBridge(targetDir, { force: false });
  * @param {string} targetDir
- * @param {{ force?: boolean; runtime?: string }} [options]
+ * @param {{ force?: boolean; agentDirName?: string }} [options]
  */
-export function installCursorBridge(targetDir, { force = false, runtime = 'node' } = {}) {
-  writeHookConfigFile(path.join(HARNESS_ROOT, 'templates', 'cursor', 'hooks.json'), path.join(targetDir, '.cursor', 'hooks.json'), { force, runtime });
+export function installCursorBridge(targetDir, { force = false, agentDirName } = {}) {
+  const resolvedAgentDir = agentDirName ?? resolveAgentDirName(targetDir);
+  writeHookConfigFile(path.join(HARNESS_ROOT, 'templates', 'cursor', 'hooks.json'), path.join(targetDir, '.cursor', 'hooks.json'), { force, agentDirName: resolvedAgentDir });
 }
 
 async function reconcileMarkdownOnUpgrade({ targetPath, relPath, templateContent, force, upgrade, interactive, diffs }) {
@@ -733,11 +735,11 @@ async function writeHarnessAndConstitution(targetDir, stack, { force = false, up
   });
 }
 
-function installHostBridges({ opts, stack, agentHost, forceMotor }) {
-  if (agentHost === 'claude' || agentHost === 'all') installMultiAgentBridge(opts.target, stack, { force: forceMotor, runtime: opts.runtime });
+function installHostBridges({ opts, stack, agentHost, agentDirName, forceMotor }) {
+  if (agentHost === 'claude' || agentHost === 'all') installMultiAgentBridge(opts.target, stack, { force: forceMotor, agentDirName });
   if (agentHost === 'opencode' || agentHost === 'all') installOpenCodeBridge(opts.target, { force: forceMotor });
   if (agentHost === 'kiro' || agentHost === 'all') installKiroBridge(opts.target, { force: forceMotor });
-  if (agentHost === 'cursor' || agentHost === 'all') installCursorBridge(opts.target, { force: forceMotor, runtime: opts.runtime });
+  if (agentHost === 'cursor' || agentHost === 'all') installCursorBridge(opts.target, { force: forceMotor, agentDirName });
 }
 
 function reportUpgradeDiffs(targetDir, upgradeDiffs) {
@@ -775,7 +777,7 @@ async function installCoreArtifacts({ opts, stack, agentHost, agentDirName, forc
   installDocsAndConfigs(opts.target, stack, { force: opts.force, forceHooks: forceMotor, strictTools: Boolean(opts.strictTools), withFinops: Boolean(opts.withFinops), agentDirName });
   await installModularRules(opts.target, { force: opts.force, upgrade: opts.upgrade, interactive: opts.interactive, diffs: upgradeDiffs });
   await writeHarnessAndConstitution(opts.target, stack, { force: opts.force, upgrade: opts.upgrade, interactive: opts.interactive, agentHost, agentDirName, diffs: upgradeDiffs });
-  installHostBridges({ opts, stack, agentHost, forceMotor });
+  installHostBridges({ opts, stack, agentHost, agentDirName, forceMotor });
   resyncThreatHashIfClean(opts.target, wasThreatClean);
 }
 

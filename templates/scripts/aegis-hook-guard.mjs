@@ -960,7 +960,7 @@ export function runCli(argv = process.argv.slice(2), explicitStdin = undefined) 
   try {
     const flagExit = handleCliFlagMode(argv);
     if (flagExit !== null) process.exit(flagExit);
-    const rawStdin = explicitStdin ?? fs.readFileSync(0, 'utf8');
+    const rawStdin = (explicitStdin ?? fs.readFileSync(0, 'utf8')).replace(/^\uFEFF/, '');
     const decision = evaluatePreToolUseHook(JSON.parse(rawStdin));
     process.stdout.write(`${JSON.stringify(decision)}\n`);
     process.exit(0);

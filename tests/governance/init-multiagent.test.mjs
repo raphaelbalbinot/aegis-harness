@@ -582,4 +582,29 @@ describe('Aegis Harness v2.2 — Multi-Agent & Multi-OS Bootstrapper (Fatia 6)',
       fs.rmSync(tmpRoot, { recursive: true, force: true });
     }
   });
+
+  it('Regressão Windows cmd /c: hooks de Antigravity, Claude e Cursor usam chamada direta sem node -e e interpolam .agents/.agent', () => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-hooks-direct-'));
+    try {
+      const modernRepo = path.join(tmpRoot, 'modern');
+      fs.mkdirSync(modernRepo, { recursive: true });
+      execFileSync(process.execPath, [INIT_SCRIPT_MJS, '--target', modernRepo, '--agent', 'all', '--offline', '--skip-skills'], { stdio: 'ignore' });
+      const agyHooks = JSON.parse(fs.readFileSync(path.join(modernRepo, '.agents', 'hooks.json'), 'utf8'));
+      const claudeCfg = JSON.parse(fs.readFileSync(path.join(modernRepo, '.claude', 'settings.json'), 'utf8'));
+      const cursorCfg = JSON.parse(fs.readFileSync(path.join(modernRepo, '.cursor', 'hooks.json'), 'utf8'));
+      assert.equal(agyHooks['aegis-governance-guard'].PreToolUse[0].hooks[0].command, 'node scripts/aegis-hook-guard.mjs');
+      assert.equal(claudeCfg.hooks.PreToolUse[0].hooks[0].command, 'node .agents/scripts/aegis-hook-guard.mjs');
+      assert.equal(cursorCfg.hooks.beforeShellExecution[0].command, 'node .agents/scripts/aegis-hook-guard.mjs');
+
+      const legacyRepo = path.join(tmpRoot, 'legacy');
+      fs.mkdirSync(path.join(legacyRepo, '.agent'), { recursive: true });
+      execFileSync(process.execPath, [INIT_SCRIPT_MJS, '--target', legacyRepo, '--agent', 'all', '--offline', '--skip-skills'], { stdio: 'ignore' });
+      const legacyClaude = JSON.parse(fs.readFileSync(path.join(legacyRepo, '.claude', 'settings.json'), 'utf8'));
+      const legacyCursor = JSON.parse(fs.readFileSync(path.join(legacyRepo, '.cursor', 'hooks.json'), 'utf8'));
+      assert.equal(legacyClaude.hooks.PreToolUse[0].hooks[0].command, 'node .agent/scripts/aegis-hook-guard.mjs');
+      assert.equal(legacyCursor.hooks.beforeShellExecution[0].command, 'node .agent/scripts/aegis-hook-guard.mjs');
+    } finally {
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  });
 });
