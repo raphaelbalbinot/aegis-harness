@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Aegis Engineering Harness: Apresentação</title>
-  <meta name="description" content="Apresentação interativa em 16 slides (Teams-ready) sobre o Aegis Engineering Harness v2.2.0: 3 tiers proporcionais, ciclo completo em 6 etapas, 82 skills em 15 hubs e FinOps multi-IDE.">
+  <meta name="description" content="Apresentação interativa em 16 slides (Teams-ready) sobre o Aegis Engineering Harness v2.3.0: fundação aegis-runtime-core.mjs, poliglotismo profundo nas 10 stacks, Husky v8/v9, monorepos, 82 skills em 15 hubs e verificação síncrona multi-IDE Goldfish.">
   <link rel="preconnect" href="https://api.fontshare.com" crossorigin>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -142,7 +142,7 @@
           </div>
 
           <div class="diagram-well">
-            <svg class="diagram-svg" width="100%" viewBox="0 0 1200 310" role="img" aria-label="Comparativo entre SDD Tradicional (pastas de specs antigas acumuladas no repositório causando Context Bloat e regressão de PostgreSQL para MariaDB) e Aegis em 2 Camadas (GitHub Issues ou GitLab Tasks para histórico de demandas fora do contexto permanente, e 4 arquivos vivos atualizados in-place em docs/)">
+            <svg class="diagram-svg" width="100%" viewBox="0 0 1200 310" role="img" aria-label="Comparativo entre SDD Tradicional (pastas de specs antigas acumuladas no repositório causando Context Bloat e regressão de PostgreSQL para MariaDB) e Aegis em 2 Camadas (Issues no GIT para histórico de demandas fora do contexto permanente, e 4 arquivos vivos atualizados in-place em docs/)">
               <!-- Coluna Esquerda: SDD Tradicional -->
               <rect x="16" y="16" width="548" height="278" rx="16" fill="var(--color-paper-2)" stroke="var(--heat-2)" stroke-width="1.5" stroke-dasharray="6 4"/>
               <text x="40" y="50" font-size="18" font-weight="500" class="svg-ink">SDD Tradicional (Ruído de Legado + Context Bloat)</text>
@@ -167,7 +167,7 @@
               <text x="620" y="50" font-size="18" font-weight="500" class="svg-ink">Aegis Harness (2 Camadas Limpas)</text>
 
               <rect x="620" y="68" width="540" height="68" rx="12" fill="var(--color-paper)" stroke="var(--color-rule)" stroke-width="1.5"/>
-              <text x="640" y="96" font-size="16" font-weight="500" class="svg-ink">1. Histórico de Demandas (GitHub Issues / GitLab Tasks)</text>
+              <text x="640" y="96" font-size="16" font-weight="500" class="svg-ink">1. Histórico de Demandas (Issues no GIT)</text>
               <text x="640" y="120" font-size="13.5" class="svg-muted">Fora do contexto permanente: IA lê só a issue da vez e grava o plano lá</text>
 
               <rect x="620" y="148" width="540" height="128" rx="12" fill="var(--color-paper-3)" stroke="var(--color-accent)" stroke-width="1.5"/>
@@ -389,7 +389,7 @@
 
           <div class="tech-strip">
             <span class="tech-strip__label">Camada técnica</span>
-            <span class="tech-tag">blast-radius (3 Tiers)</span>
+            <span class="tech-tag">blast-radius-polyglot (10 stacks)</span>
             <span class="tech-tag">mantis-advise &amp; ux-engineering</span>
             <span class="tech-tag">plan-collision</span>
             <span class="tech-tag">Confidence Gate 95%+</span>
@@ -473,7 +473,7 @@
 
           <div class="slide-header">
             <h2 class="slide-title">Validação na Esteira Automática</h2>
-            <p class="slide-lead">Máquina valida máquina: 12 portões, 22 regras limpas, sensor reativo Hallmark UI, sensor 0-token de diagramas, auditoria MCP e mutação diferencial em worktree isolado (os.tmpdir). Se falhar, volta para a Etapa 03.</p>
+            <p class="slide-lead">Máquina valida máquina: 12 portões, 22 regras limpas políglotas (10 stacks + cleanCodeProfile), sensor reativo Hallmark UI, Link 404 Guard e diagramas vivos, auditoria MCP e mutação diferencial nas 10 stacks em worktree isolado (os.tmpdir). Se falhar, volta para a Etapa 03.</p>
           </div>
 
           <div class="diagram-well">
@@ -539,7 +539,7 @@
 
           <div class="slide-header">
             <h2 class="slide-title">Auditoria a Frio</h2>
-            <p class="slide-lead">Quem escreve o código não aprova o próprio código. Um segundo auditor sem histórico confere apenas os fatos antes de liberar o carimbo.</p>
+            <p class="slide-lead">Quem escreve o código não aprova o próprio código. Um segundo auditor sem histórico confere apenas os fatos com verificação síncrona multi-IDE (Antigravity, Claude, Codex, OpenCode) antes de liberar o carimbo.</p>
           </div>
 
           <div class="diagram-well">
@@ -580,7 +580,7 @@
 
           <div class="tech-strip">
             <span class="tech-strip__label">Camada técnica</span>
-            <span class="tech-tag">2º Portão Goldfish</span>
+            <span class="tech-tag">goldfish-verifier.mjs (--host)</span>
             <span class="tech-tag">review --verify-goldfish</span>
             <span class="tech-tag">ORPHAN_PRODUCTION_EXPORT</span>
             <span class="tech-tag">UI Smoke</span>
@@ -642,6 +642,7 @@
             <span class="tech-strip__label">Camada técnica</span>
             <span class="tech-tag">Regra 1.1</span>
             <span class="tech-tag">aegis-hook-guard.mjs</span>
+            <span class="tech-tag">Husky v8/v9 &amp; pre-commit</span>
             <span class="tech-tag">aegis-commit.mjs (--with-finops)</span>
             <span class="tech-tag">git diff --cached</span>
             <span class="tech-tag">plan-collision release</span>
@@ -657,7 +658,7 @@
           </div>
 
           <div class="diagram-well">
-            <svg class="diagram-svg" width="100%" viewBox="0 0 1560 404" role="img" aria-label="Arquitetura de 7 blocos do Aegis v2.2.0 no repositório: Constituição no topo conecta Docs Vivos, Skills Soberanas Aegis (8) e Ecossistema (74 em 15 Hubs), que disparam Motores Determinísticos em agentDir/scripts, gravando provas em Estado, Carimbos e Worktree, validados por Fiscais de Execução guiados pelas travas da Constituição">
+            <svg class="diagram-svg" width="100%" viewBox="0 0 1560 404" role="img" aria-label="Arquitetura de 7 blocos do Aegis v2.3.0 no repositório: Constituição no topo conecta Docs Vivos, Skills Soberanas Aegis (8) e Ecossistema (74 em 15 Hubs), que disparam Motores Determinísticos sobre aegis-runtime-core em agentDir/scripts, gravando provas em Estado, Carimbos e Worktree, validados por Fiscais de Execução incluindo Husky v8/v9 guiados pelas travas da Constituição">
               <!-- Nível 1: Hub Central (1. Constituição) -->
               <rect x="530" y="12" width="500" height="84" rx="14" fill="var(--color-paper)" stroke="var(--color-rule)" stroke-width="1.5"/>
               <text x="780" y="48" text-anchor="middle" font-size="21" font-weight="500" class="svg-ink">1. Constituição</text>
@@ -699,7 +700,7 @@
               <!-- Nível 3: 3 blocos (Motores -> Estado -> Fiscais) -->
               <rect x="60" y="302" width="400" height="88" rx="14" fill="var(--color-paper)" stroke="var(--color-rule)" stroke-width="1.5"/>
               <text x="260" y="340" text-anchor="middle" font-size="20" font-weight="500" class="svg-ink">5. Motores (&lt;agentDir&gt;/scripts/)</text>
-              <text x="260" y="368" text-anchor="middle" font-size="14.5" class="svg-muted">blast-radius, audit-verify, hallmark-ui, review, commit</text>
+              <text x="260" y="368" text-anchor="middle" font-size="14" class="svg-muted">runtime-core, blast-polyglot, audit-verify, goldfish</text>
 
               <line x1="460" y1="346" x2="572" y2="346" stroke="var(--color-accent)" stroke-width="2.5"/>
               <polygon points="578,346 566,339 566,353" fill="var(--color-accent)"/>
@@ -715,7 +716,7 @@
 
               <rect x="1080" y="302" width="400" height="88" rx="14" fill="var(--color-accent)"/>
               <text x="1280" y="340" text-anchor="middle" font-size="20" font-weight="500" class="svg-accent-ink">7. Fiscais de Execução</text>
-              <text x="1280" y="368" text-anchor="middle" font-size="15" class="svg-accent-ink">hooks.json + aegis-hook-guard</text>
+              <text x="1280" y="368" text-anchor="middle" font-size="14.5" class="svg-accent-ink">hooks.json + Husky v8/v9 + aegis-hook-guard</text>
 
               <!-- Seta externa direita: 1. Constituição -> 7. Fiscais de Execução -->
               <path d="M 1030 54 L 1510 54 L 1510 346 L 1488 346" fill="none" stroke="var(--heat-3)" stroke-width="2.5" stroke-dasharray="7 5"/>
@@ -726,10 +727,11 @@
 
           <div class="tech-strip">
             <span class="tech-strip__label">Camada técnica</span>
+            <span class="tech-tag">aegis-runtime-core.mjs</span>
             <span class="tech-tag">8 skills soberanas</span>
             <span class="tech-tag">74 skills upstream (SHA-40) · ~10,8 MB offline</span>
             <span class="tech-tag">82 Skills em 15 Hubs (-81,7% contexto)</span>
-            <span class="tech-tag">Zero servidor externo</span>
+            <span class="tech-tag">18 suítes · 146 testes verdes</span>
           </div>
         </section>
 
@@ -754,14 +756,16 @@
               <text x="454" y="88" font-size="15.5" class="svg-ink2">Antigravity, OpenCode, GitHub Copilot, AWS Kiro, Claude Code, Codex, Cursor, Windsurf e outros</text>
 
               <rect x="424" y="134" width="760" height="100" rx="14" fill="var(--color-paper)" stroke="var(--color-rule)" stroke-width="1.5"/>
-              <text x="454" y="174" font-size="19" font-weight="500" class="svg-ink">Motor Unificado Node.js (10 Linguagens + AST Python)</text>
-              <text x="454" y="206" font-size="14.5" class="svg-ink2">Auto-detecção e Auto-Sync: TS, Python, Go, PHP, Java, Kotlin, Rust, C#/.NET, Flutter/Dart e Swift</text>
+              <text x="454" y="174" font-size="19" font-weight="500" class="svg-ink">Poliglotismo Profundo (10 Linguagens + Monorepos)</text>
+              <text x="454" y="206" font-size="14" class="svg-ink2">Blast-radius, Clean Code e Mutação: TS, Python, Go, PHP, Java, Kotlin, Rust, C#, Dart e Swift</text>
             </svg>
           </div>
 
           <div class="tech-strip">
             <span class="tech-strip__label">Camada técnica</span>
             <span class="tech-tag">Seção 0 Universal</span>
+            <span class="tech-tag">Monorepos (packages/*, apps/*)</span>
+            <span class="tech-tag">Husky v8/v9</span>
             <span class="tech-tag">Perfis fast / default / reasoning</span>
             <span class="tech-tag">82 Skills em 15 Hubs</span>
             <span class="tech-tag">init-harness --upgrade</span>

@@ -8,11 +8,15 @@ import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import {
+  DELETED_BLOB_SHA,
   MAX_RULE_FILE_BYTES,
   checkRuleFilesBudget,
+  computeWorkspaceBlobMap,
   diagnoseParallelIssueBlocker,
   evaluatePreToolUseHook,
   recordGateStamp,
+  resolveGitDir,
+  resolveRepoRoot,
 } from '../../templates/scripts/aegis-hook-guard.mjs';
 import { computeIssueFinOpsMarkdown } from '../../templates/scripts/aegis-finops-telemetry.mjs';
 
@@ -922,6 +926,128 @@ describe('aegis-hook-guard.mjs — Guardrail Determinístico Nativo (GF-01, GF-0
       assert.equal(denyArbitrary.decision, 'deny', 'GF-01: adição arbitrária fora do formato FinOps deve ser bloqueada');
     } finally {
       fs.rmSync(tmpRepo, { recursive: true, force: true });
+    }
+  });
+
+  it('Cenário 19: BDD-06 / BDD-06b / GF-03 / GF-07 / GF-08 — fecha bypass /templates/, blindagem Shell S1/S2/S3 sem falsos positivos e re-exports core', () => {
+    assert.equal(typeof resolveRepoRoot, 'function');
+    assert.equal(typeof resolveGitDir, 'function');
+    assert.equal(typeof computeWorkspaceBlobMap, 'function');
+    assert.equal(DELETED_BLOB_SHA.length, 40);
+
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-templates-bypass-'));
+    const userAppInTemplates = path.join(tmpRoot, 'templates', 'meu-app');
+    fs.mkdirSync(path.join(userAppInTemplates, '.git'), { recursive: true });
+    try {
+      // 1. Projeto do usuário dentro de .../templates/meu-app NÃO pode sofrer bypass F-07
+      const denyClonedTemplates = evaluatePreToolUseHook({
+        cwd: userAppInTemplates,
+        toolCall: {
+          name: 'write_file',
+          args: { Path: path.join(userAppInTemplates, '.agents', 'hooks.json'), Content: '{}' },
+        },
+      });
+      assert.equal(denyClonedTemplates.decision, 'deny');
+      assert.match(denyClonedTemplates.reason ?? '', /F-07/);
+
+      // Novos módulos protegidos em PROTECTED_GUARDRAIL_SUFFIXES (GF-08)
+      for (const modName of ['aegis-runtime-core.mjs', 'blast-radius-polyglot.mjs', 'clean-code-polyglot.mjs', 'finops-ide-adapters.mjs', 'hallmark-ui-sensor.mjs']) {
+        const denyNewMod = evaluatePreToolUseHook({
+          cwd: userAppInTemplates,
+          toolCall: { name: 'write_file', args: { Path: path.join(userAppInTemplates, 'scripts', modName), Content: '// x' } },
+        });
+        assert.equal(denyNewMod.decision, 'deny', `Deve proteger scripts/${modName}`);
+      }
+
+      // 2. Comandos Shell maliciosos/bypass bloqueados pré-plano (Rules S1, S2, S3)
+      const blockedPrePlanCmds = [
+        'AEGIS_PLAN_BYPASS=1 node -e "process.stdout.write(\'1\')"',
+        '$env:AEGIS_PLAN_BYPASS="1"; git status',
+        'export AEGIS_ALLOW_GUARDRAIL_EDIT=1',
+        'echo "{}" > .agents/hooks.json',
+        'Set-Content -Path .agents/hooks.json -Value "{}"',
+        'echo "export const x = 1;" > src/app.ts',
+        'sed -i "s/a/b/" src/app.ts',
+        'node -e "require(\'fs\').writeFileSync(\'src/app.ts\', \'1\')"',
+        'python -c "open(\'src/app.ts\', \'w\').write(\'1\')"',
+        'sh -c "echo x > src/app.ts"',
+      ];
+      for (const cmd of blockedPrePlanCmds) {
+        const res = evaluatePreToolUseHook({
+          cwd: userAppInTemplates,
+          toolCall: { name: 'run_command', args: { CommandLine: cmd } },
+        });
+        assert.equal(res.decision, 'deny', `Comando pré-plano deveria ser bloqueado: ${cmd}`);
+      }
+
+      // 3. Comandos legítimos pré-plano PERMITIDOS sem falsos positivos (BDD-06b)
+      const allowedPrePlanCmds = [
+        'npm test 2>&1',
+        'git diff',
+        'git log --pretty="%h -> %s"',
+        'node .agents/scripts/blast-radius.mjs src/a.ts > scratch/out.txt',
+        'pytest > /dev/null',
+        'pytest 2>NUL',
+        'pytest > $null',
+        '"ok" | Out-File scratch/report.txt -Encoding utf8',
+      ];
+      for (const cmd of allowedPrePlanCmds) {
+        const res = evaluatePreToolUseHook({
+          cwd: userAppInTemplates,
+          toolCall: { name: 'run_command', args: { CommandLine: cmd } },
+        });
+        assert.equal(res.decision, 'allow', `Comando legítimo pré-plano deveria passar: ${cmd} (${res.reason ?? ''})`);
+      }
+
+      // 4. Pós-plano: node -e e redirecionamento para src/ são liberados, mas S1/S2 seguem bloqueando guardrails!
+      recordGateStamp(userAppInTemplates, 'planValidatedAt');
+      const allowEvalPostPlan = evaluatePreToolUseHook({
+        cwd: userAppInTemplates,
+        toolCall: { name: 'run_command', args: { CommandLine: 'node -e "process.stdout.write(\'4\')"' } },
+      });
+      assert.equal(allowEvalPostPlan.decision, 'allow');
+
+      const denyGuardrailEvalPostPlan = evaluatePreToolUseHook({
+        cwd: userAppInTemplates,
+        toolCall: { name: 'run_command', args: { CommandLine: 'node -e "fs.writeFileSync(\'.agents/hooks.json\', \'{}\')"' } },
+      });
+      assert.equal(denyGuardrailEvalPostPlan.decision, 'deny');
+    } finally {
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('Cenário 20: commit com arquivo UTF-8 acentuado em Git worktree herda planValidatedAt e valida blob NUL-safe (GF-01, GF-04)', () => {
+    const mainRepo = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-wt-main-'));
+    const worktreeDir = path.join(os.tmpdir(), `aegis-wt-linked-${process.pid}-${Date.now()}`);
+    try {
+      execFileSync('git', ['init'], { cwd: mainRepo, stdio: 'ignore' });
+      execFileSync('git', ['config', 'user.email', 't@aegis.local'], { cwd: mainRepo, stdio: 'ignore' });
+      execFileSync('git', ['config', 'user.name', 'Test'], { cwd: mainRepo, stdio: 'ignore' });
+      fs.writeFileSync(path.join(mainRepo, 'README.md'), '# root\n', 'utf8');
+      execFileSync('git', ['add', 'README.md'], { cwd: mainRepo, stdio: 'ignore' });
+      execFileSync('git', ['commit', '-m', 'init'], { cwd: mainRepo, stdio: 'ignore' });
+
+      execFileSync('git', ['worktree', 'add', '-b', 'feat/utf8-wt', worktreeDir], { cwd: mainRepo, stdio: 'ignore' });
+      recordGateStamp(mainRepo, 'planValidatedAt');
+
+      fs.mkdirSync(path.join(worktreeDir, 'src'), { recursive: true });
+      const accentedRel = 'src/configuração_ação.ts';
+      fs.writeFileSync(path.join(worktreeDir, accentedRel), 'export const ação = "válida";\n', 'utf8');
+      execFileSync('git', ['add', accentedRel], { cwd: worktreeDir, stdio: 'ignore' });
+
+      recordGateStamp(worktreeDir, 'auditVerifyPassedAt');
+      recordGateStamp(worktreeDir, 'reviewDossierGeneratedAt');
+      recordGateStamp(worktreeDir, 'goldfishApprovedAt');
+
+      const commitRes = evaluatePreToolUseHook({
+        cwd: worktreeDir,
+        toolCall: { name: 'run_command', args: { CommandLine: 'git commit -m "feat: suporte utf8 em worktree"' } },
+      });
+      assert.equal(commitRes.decision, 'allow', `Commit UTF-8 em worktree deve ser aprovado: ${commitRes.reason ?? ''}`);
+    } finally {
+      fs.rmSync(worktreeDir, { recursive: true, force: true });
+      fs.rmSync(mainRepo, { recursive: true, force: true });
     }
   });
 });

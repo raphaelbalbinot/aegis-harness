@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 // @ts-check
 /**
- * scripts/compare-roi.mjs — Instrumentação de ROI Real (Com Aegis vs. Sem Aegis) & Histórico FinOps
+ * scripts/compare-roi.mjs — Instrumentação de ROI Real (Com Aegis vs. Sem Aegis) & Histórico FinOps (BDD-04)
  *
  * - Nível 1 (A/B): compara conversas `--baseline` vs `--aegis` (issues independentes ou épicos inteiros),
  *   varrendo recursivamente `transcript.jsonl` do pai + todos os subagentes filhos.
- * - Nível 2 (Histórico): registra entregas contínuas em `docs/FINOPS_HISTORY.md` + `scratch/finops_history.jsonl`.
+ * - Nível 2 (Histórico): registra entregas contínuas em `docs/FINOPS_HISTORY.md` + `scratch/finops_history.jsonl` (zero `--amend`).
  */
 
 import { execFileSync } from 'node:child_process';
@@ -14,10 +14,15 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { aggregateStepsIntoBuckets, formatTokensCompact } from './aegis-finops-telemetry.mjs';
+import {
+  extractChildConversationIds,
+  parseTranscriptLines,
+  resolveAntigravityTranscriptPath,
+} from './finops-ide-adapters.mjs';
 import { buildFinOpsMetricsSummary, runPostCommitFinOpsRecorder } from './finops-watermark.mjs';
 import { ensurePricingSyncedAsync } from './sync-finops-pricing.mjs';
 
-export { runPostCommitFinOpsRecorder };
+export { extractChildConversationIds, parseTranscriptLines, runPostCommitFinOpsRecorder };
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -46,7 +51,6 @@ const DEFAULT_HISTORY_TABLE_HEADER = [
 const PERCENT_SCALE = 100;
 const ENRICHED_AB_MIN_COLS = 10;
 const ENRICHED_PASSIVE_MIN_COLS = 13;
-const UUID_SUBAGENT_REGEX = /\\*"conversationId\\*"\s*:\s*\\*"([0-9a-f-]{8,64})\\*"/gi;
 const HISTORY_MARKER = '<!-- FINOPS-HISTORY:ROWS -->';
 const AB_MARKER = '<!-- FINOPS-AB:ROWS -->';
 
@@ -62,55 +66,6 @@ export function sanitizeMarkdownCell(rawValue) {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .trim();
-}
-
-/**
- * Lê e faz parse seguro das linhas JSON de um arquivo `transcript.jsonl`.
- * @param {string} transcriptPath
- * @returns {Array<Record<string, any>>}
- */
-export function parseTranscriptLines(transcriptPath) {
-  if (!fs.existsSync(transcriptPath)) return [];
-  const rawLines = fs.readFileSync(transcriptPath, 'utf8').split(/\r?\n/).filter(Boolean);
-  const parsed = [];
-  for (const line of rawLines) {
-    try {
-      parsed.push(JSON.parse(line));
-    } catch {
-      continue;
-    }
-  }
-  return parsed;
-}
-
-/**
- * Extrai IDs de conversas de subagentes filhos referenciados nos passos de um `transcript.jsonl`.
- * @param {Array<Record<string, any>>} steps
- * @returns {string[]}
- */
-export function extractChildConversationIds(steps) {
-  const discovered = new Set();
-  for (const step of steps) {
-    const serialized = JSON.stringify(step ?? '');
-    for (const match of serialized.matchAll(UUID_SUBAGENT_REGEX)) {
-      if (match[1]) discovered.add(match[1]);
-    }
-  }
-  return Array.from(discovered);
-}
-
-/**
- * Resolve o caminho do `transcript.jsonl` de um `conversationId` no diretório `brainDir`.
- * @param {string} brainDir
- * @param {string} conversationId
- * @returns {string}
- */
-function resolveTranscriptPath(brainDir, conversationId) {
-  const safeId = path.basename(String(conversationId));
-  if (!/^[0-9a-zA-Z_-]+$/.test(safeId)) {
-    throw new RangeError(`conversationId inválido: recebido ${JSON.stringify(conversationId)}, esperado [0-9a-zA-Z_-]+`);
-  }
-  return path.join(brainDir, safeId, '.system_generated', 'logs', 'transcript.jsonl');
 }
 
 function accumulateModelRow(merged, item) {
@@ -144,7 +99,7 @@ function walkConversationTree({ rootId, brainDir, visited }) {
     const current = queue.shift();
     if (!current || visited.has(current.id)) continue;
     visited.add(current.id);
-    const steps = parseTranscriptLines(resolveTranscriptPath(brainDir, current.id));
+    const steps = parseTranscriptLines(resolveAntigravityTranscriptPath(brainDir, current.id));
     if (current.depth > 0 && steps.length > 0) trackedChildConversationIds.add(current.id);
     allSteps.push(...steps);
     for (const childId of extractChildConversationIds(steps)) {
@@ -190,12 +145,6 @@ export function collectConversationTreeMetrics({ conversationIds, brainDir, root
   return { ...totals, cacheHitPct, byModel: mergeByModelLists(perConversation), unmappedModels, perConversation };
 }
 
-/**
- * Calcula a variação percentual (`(aegis - baseline) / baseline * 100`).
- * @param {number} baselineValue
- * @param {number} aegisValue
- * @returns {string}
- */
 function formatDeltaPercent(baselineValue, aegisValue) {
   if (baselineValue <= 0) return 'N/A';
   const delta = ((aegisValue - baselineValue) / baselineValue) * PERCENT_SCALE;
@@ -233,28 +182,16 @@ export function formatRoiComparisonMarkdown({ label, scenario, baseline, aegis }
   return lines.join('\n');
 }
 
-/**
- * Detecta a quantidade de colunas da tabela Markdown imediatamente acima do marcador (GF-03).
- * @param {string} content
- * @param {string} marker
- * @returns {number}
- */
 function detectTableColumnsAboveMarker(content, marker) {
   const markerIndex = content.indexOf(marker);
   if (markerIndex < 0) return 0;
   const afterLines = content.slice(markerIndex + marker.length).replace(/^\r?\n/, '').split(/\r?\n/);
   const belowSep = afterLines[0]?.trim().startsWith('|') && afterLines[1]?.includes('---') ? afterLines[1] : '';
   const headerLines = content.slice(0, markerIndex).trimEnd().split(/\r?\n/);
-  const separatorLine = belowSep || (headerLines[headerLines.length - 1] ?? '');
+  const separatorLine = belowSep ? belowSep : (headerLines[headerLines.length - 1] ?? '');
   return separatorLine.split('|').map((cell) => cell.trim()).filter(Boolean).length;
 }
 
-/**
- * Formata célula opcional (`-` quando `null`/`undefined`).
- * @param {number | null | undefined} numericValue
- * @param {string} [suffix]
- * @returns {string}
- */
 function formatOptionalCell(numericValue, suffix = '') {
   if (numericValue === null || numericValue === undefined) return '-';
   return `\`${numericValue}${suffix}\``;
@@ -265,11 +202,6 @@ function formatUsdCell(metrics) {
   return `US$ ${Number(metrics?.realUsd ?? 0).toFixed(2)}${warn}`;
 }
 
-/**
- * Monta linha Markdown para a tabela A/B respeitando cabeçalho legado (7 cols) ou enriquecido (>=10 cols).
- * @param {{ dateStr: string; record: Record<string, any>; columnsCount: number }} options
- * @returns {string}
- */
 function buildAbHistoryRow({ dateStr, record, columnsCount }) {
   const safeScenario = sanitizeMarkdownCell(record.scenario);
   const safeLabel = sanitizeMarkdownCell(record.label);
@@ -283,11 +215,6 @@ function buildAbHistoryRow({ dateStr, record, columnsCount }) {
   return `| ${dateStr} | \`${safeScenario}\` | ${safeLabel} | \`${baseUsd}\` | \`${aegisUsd}\` | **\`${deltaUsd}\`** | \`${deltaTime}\` | ${formatOptionalCell(record.deviationsPct, '%')} | ${formatOptionalCell(record.testsCount)} | ${formatOptionalCell(record.specDriftPct, '%')} |`;
 }
 
-/**
- * Monta linha Markdown para a tabela passiva respeitando cabeçalho legado (10 cols) ou enriquecido (>=13 cols).
- * @param {{ dateStr: string; record: Record<string, any>; columnsCount: number }} options
- * @returns {string}
- */
 function buildPassiveHistoryRow({ dateStr, record, columnsCount }) {
   const metrics = record.aegis;
   const safeScenario = sanitizeMarkdownCell(record.scenario);
@@ -297,10 +224,6 @@ function buildPassiveHistoryRow({ dateStr, record, columnsCount }) {
   return `${base} | \`${metrics.wallClockSeconds}s\` | ${formatOptionalCell(record.deviationsPct, '%')} | ${formatOptionalCell(record.testsCount)} |`;
 }
 
-/**
- * Insere uma linha Markdown logo abaixo do marcador alvo no documento de histórico.
- * @param {{ filePath: string; marker: string; row: string }} options
- */
 function insertRowBelowMarker({ filePath, marker, row }) {
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
   const existing = fs.existsSync(filePath) ? fs.readFileSync(filePath, 'utf8') : `${marker}\n`;
@@ -365,7 +288,8 @@ export function renderFinOpsReport({ historyDocPath, jsonlPath } = {}) {
   fs.mkdirSync(path.dirname(targetDoc), { recursive: true });
   const existing = fs.existsSync(targetDoc) ? fs.readFileSync(targetDoc, 'utf8') : `${DEFAULT_HISTORY_TABLE_HEADER}\n`;
   const docContent = existing.includes(HISTORY_MARKER) ? existing : `${existing.trimEnd()}\n\n${DEFAULT_HISTORY_TABLE_HEADER}\n`;
-  const columnsCount = detectTableColumnsAboveMarker(docContent, HISTORY_MARKER) || ENRICHED_PASSIVE_MIN_COLS;
+  const detectedCols = detectTableColumnsAboveMarker(docContent, HISTORY_MARKER);
+  const columnsCount = detectedCols > 0 ? detectedCols : ENRICHED_PASSIVE_MIN_COLS;
   const rows = deduplicatePassiveRows(records, columnsCount);
   const lines = docContent.split(/\r?\n/);
   const markerIdx = lines.findIndex((line) => line.includes(HISTORY_MARKER));
@@ -377,11 +301,6 @@ export function renderFinOpsReport({ historyDocPath, jsonlPath } = {}) {
   return { rendered: rows.length, historyDocPath: targetDoc, jsonlPath: targetJsonl };
 }
 
-/**
- * Valida e converte uma métrica numérica limitada de CLI (GF-05, GF-06, R10).
- * @param {{ flagName: string; rawValue: string | undefined; min: number; max: number; integer?: boolean }} options
- * @returns {number}
- */
 function parseBoundedMetric({ flagName, rawValue, min, max, integer = false }) {
   if (rawValue === undefined || rawValue.trim() === '') {
     throw new RangeError(`Flag ${flagName} requer valor numérico entre ${min} e ${max}; recebido: ${JSON.stringify(rawValue)}.`);
@@ -413,7 +332,6 @@ const CLI_VALUE_HANDLERS = new Map([
 const CLI_BOOL_FLAGS = new Map([
   ['--record', 'record'],
   ['--json', 'json'],
-  ['--amend', 'amend'],
   ['--post-commit', 'postCommit'],
   ['--render-report', 'renderReport'],
   ['--strict-pricing', 'strictPricing'],
@@ -423,30 +341,19 @@ const CLI_BOOL_FLAGS = new Map([
 /** Resolve o título do commit HEAD como rótulo padrão quando `--label` não é informado. */
 export function resolveCommitLabel(repoRoot = REPO_ROOT) {
   try {
-    return execFileSync('git', ['log', '-1', '--pretty=%s'], { cwd: repoRoot, shell: false, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() || 'Entrega sem rótulo';
+    const subject = execFileSync('git', ['log', '-1', '--pretty=%s'], { cwd: repoRoot, shell: false, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    return subject ? subject : 'Entrega sem rótulo';
   } catch {
     return 'Entrega sem rótulo';
   }
 }
 
-/** Inclui `docs/FINOPS_HISTORY.md` no commit HEAD via `git commit --amend --no-edit --no-verify` com guarda anti-loop e rollback de index (GF-01). */
-export function amendFinOpsHistoryDoc(docPath, repoRoot = REPO_ROOT) {
-  const opts = { cwd: repoRoot, shell: false, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, AEGIS_POST_COMMIT_ACTIVE: '1' } };
-  execFileSync('git', ['add', '--', docPath], opts);
-  try {
-    execFileSync('git', ['commit', '--amend', '--no-edit', '--no-verify'], opts);
-  } catch (err) {
-    try { execFileSync('git', ['reset', '-q', 'HEAD', '--', docPath], opts); } catch { /* best-effort index rollback */ }
-    throw err;
-  }
-}
-
 /**
- * Faz o parse validado de argumentos CLI (GF-05, GF-06).
+ * Faz o parse validado de argumentos CLI sem flags de reescrita de histórico (GF-05, GF-06, BDD-04).
  * @param {string[]} argv
  */
 export function parseCliArguments(argv) {
-  const args = { baseline: [], aegis: [], scenario: 'issue', label: null, host: null, stateFile: null, brainDir: null, historyDoc: null, jsonlPath: null, record: false, json: false, amend: false, postCommit: false, renderReport: false, strictPricing: false, noAutoSync: false, defects: 0, deviationsPct: null, specDriftPct: null, testsCount: null };
+  const args = { baseline: [], aegis: [], scenario: 'issue', label: null, host: null, stateFile: null, brainDir: null, historyDoc: null, jsonlPath: null, record: false, json: false, postCommit: false, renderReport: false, strictPricing: false, noAutoSync: false, defects: 0, deviationsPct: null, specDriftPct: null, testsCount: null };
   for (let idx = 0; idx < argv.length; idx += 1) {
     const token = argv[idx];
     const boolKey = CLI_BOOL_FLAGS.get(token);
@@ -465,34 +372,29 @@ export function parseCliArguments(argv) {
 
 function persistAndFormatCliResult({ args, resolvedLabel, aegis, baseline }) {
   if (args.record) {
-    const targetDoc = path.join(REPO_ROOT, 'docs', 'FINOPS_HISTORY.md');
     recordFinOpsHistory({
-      historyDocPath: targetDoc,
+      historyDocPath: path.join(REPO_ROOT, 'docs', 'FINOPS_HISTORY.md'),
       record: { date: new Date().toISOString().slice(0, 10), mode: baseline ? 'ab' : 'passive', scenario: args.scenario, label: resolvedLabel, defects: args.defects, deviationsPct: args.deviationsPct, testsCount: args.testsCount, specDriftPct: args.specDriftPct, baseline, aegis },
     });
-    if (args.amend) amendFinOpsHistoryDoc(targetDoc);
   }
   if (args.json) {
     return JSON.stringify({ label: resolvedLabel, scenario: args.scenario, deviationsPct: args.deviationsPct, testsCount: args.testsCount, specDriftPct: args.specDriftPct, baseline, aegis }, null, 2);
   }
-  const amendSuffix = args.record && args.amend ? ' [amended em HEAD]' : '';
   return baseline
     ? formatRoiComparisonMarkdown({ label: resolvedLabel, scenario: args.scenario, baseline, aegis })
-    : `Registrado: ${resolvedLabel} (${args.scenario}) — US$ ${aegis.realUsd.toFixed(2)} | ${aegis.wallClockSeconds}s | Cache Hit: ${aegis.cacheHitPct}% | Subagentes: ${aegis.subagents}${amendSuffix}`;
+    : `Registrado: ${resolvedLabel} (${args.scenario}) — US$ ${aegis.realUsd.toFixed(2)} | ${aegis.wallClockSeconds}s | Cache Hit: ${aegis.cacheHitPct}% | Subagentes: ${aegis.subagents}`;
 }
 
 async function handlePostCommitCli(args) {
   const outcome = await runPostCommitFinOpsRecorder({
     repoRoot: REPO_ROOT, host: args.host ?? undefined, brainDir: args.brainDir ?? undefined,
     statePath: args.stateFile ?? undefined, conversationIds: args.aegis, scenario: args.scenario,
-    label: args.label, amend: args.amend, noAutoSync: args.noAutoSync, strictPricing: args.strictPricing,
-    recordFn: recordFinOpsHistory, amendFn: amendFinOpsHistoryDoc,
+    label: args.label, noAutoSync: args.noAutoSync, strictPricing: args.strictPricing,
+    recordFn: recordFinOpsHistory,
   });
   if (args.json) { process.stdout.write(`${JSON.stringify(outcome, null, 2)}\n`); return; }
   if (outcome.skipped) return;
-  const suffix = outcome.amended ? ' [amended em HEAD]' : '';
-  process.stdout.write(`FinOps pós-commit: ${outcome.label} — US$ ${outcome.metrics.realUsd.toFixed(2)} | ${outcome.metrics.calls} calls | Cache Hit: ${outcome.metrics.cacheHitPct}%${suffix}\n`);
-  if (outcome.amendError) process.stderr.write(`Aviso FinOps (--amend ignorado, watermark preservado): ${outcome.amendError}\n`);
+  process.stdout.write(`FinOps pós-commit: ${outcome.label} — US$ ${outcome.metrics.realUsd.toFixed(2)} | ${outcome.metrics.calls} calls | Cache Hit: ${outcome.metrics.cacheHitPct}%\n`);
 }
 
 async function runCli() {
@@ -509,7 +411,7 @@ async function runCli() {
   }
   if (args.postCommit) { await handlePostCommitCli(args); return; }
   if (args.aegis.length === 0) {
-    process.stderr.write('Uso: node scripts/compare-roi.mjs --aegis <id1,id2> [--baseline <id3,id4>] [--scenario issue|epic] [--label "..."] [--post-commit] [--render-report] [--strict-pricing] [--no-auto-sync] [--record] [--amend] [--json]\n');
+    process.stderr.write('Uso: node scripts/compare-roi.mjs --aegis <id1,id2> [--baseline <id3,id4>] [--scenario issue|epic] [--label "..."] [--post-commit] [--render-report] [--strict-pricing] [--no-auto-sync] [--record] [--json]\n');
     process.exitCode = 1;
     return;
   }

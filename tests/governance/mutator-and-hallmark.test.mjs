@@ -7,9 +7,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import {
+  classifyMutationTarget,
+  isTestFileRelPath,
+  resolveAutoMutationRunner,
   resolveMutatorWorktreeDir,
   runDifferentialMutationCheck,
+  selectOperatorMutations,
 } from '../../templates/scripts/aegis-diff-mutator.mjs';
+import { syncDetectedStacksToConfig } from '../../templates/scripts/audit-verify.mjs';
 import { checkHallmarkUiCompliance } from '../../templates/scripts/hallmark-ui-sensor.mjs';
 
 function initGitRepo(dir) {
@@ -29,13 +34,23 @@ function createTempGitRepo(prefix) {
   return repoDir;
 }
 
-function safeRemoveDir(dirPath) {
-  if (!fs.existsSync(dirPath)) return;
-  const linkPath = path.join(dirPath, 'node_modules');
+function unlinkIfJunction(linkPath) {
   try {
     if (fs.lstatSync(linkPath).isSymbolicLink()) fs.unlinkSync(linkPath);
   } catch {
-    // ignore missing link
+    // link inexistente
+  }
+}
+
+function safeRemoveDir(dirPath) {
+  if (!fs.existsSync(dirPath)) return;
+  unlinkIfJunction(path.join(dirPath, 'node_modules'));
+  for (const container of ['packages', 'apps']) {
+    const absContainer = path.join(dirPath, container);
+    if (!fs.existsSync(absContainer)) continue;
+    for (const entry of fs.readdirSync(absContainer, { withFileTypes: true })) {
+      if (entry.isDirectory()) unlinkIfJunction(path.join(absContainer, entry.name, 'node_modules'));
+    }
   }
   fs.rmSync(dirPath, { recursive: true, force: true });
 }
@@ -149,6 +164,8 @@ describe('Worktree Mutator Isolado (GF-03 / BDD-07 / BDD-07b)', () => {
       'node --print=1',
       'node --import=data:text/javascript,1',
       'python3 -c "import os"',
+      '.venv/bin/python -c "import os"',
+      '.venv/Scripts/python.exe -c "import os"',
       'bash -c "exit 0"',
     ];
     for (const badCmd of unsafeCommands) {
@@ -159,7 +176,14 @@ describe('Worktree Mutator Isolado (GF-03 / BDD-07 / BDD-07b)', () => {
       assert.match(res.violations[0].message, /mutationRunner/i);
     }
 
-    // Também suporta objeto { command: string } seguro
+    // GF-04: dotnet test -c Release (-c de Configuration) e objeto { command } são aceitos
+    fs.writeFileSync(
+      path.join(repo, 'harness.config.json'),
+      JSON.stringify({ mutationRunner: 'dotnet test -c Release' }),
+      'utf8',
+    );
+    assert.equal(runDifferentialMutationCheck({ repoRoot: repo }).ok, true);
+
     fs.writeFileSync(
       path.join(repo, 'harness.config.json'),
       JSON.stringify({ mutationRunner: { command: 'node --test' } }),
@@ -168,6 +192,126 @@ describe('Worktree Mutator Isolado (GF-03 / BDD-07 / BDD-07b)', () => {
     const safeRes = runDifferentialMutationCheck({ repoRoot: repo });
     assert.equal(safeRes.ok, true);
     assert.equal(safeRes.skipped, true);
+  });
+
+  it('BDD-07 / GF-07: cobre as 10 stacks + .tsx/.jsx, tabelas de operadores por linguagem e pula UI visual pura', () => {
+    assert.equal(classifyMutationTarget('frontend/components/Button.tsx').eligible, false, 'GF-07: UI visual pura deve ser pulada');
+    assert.equal(classifyMutationTarget('src/ui/Card.jsx').eligible, false, 'GF-07: JSX visual puro deve ser pulado');
+    assert.equal(classifyMutationTarget('src/auth/LoginGuard.tsx').eligible, true, 'GF-07: TSX de auth deve ser mutado');
+    assert.equal(classifyMutationTarget('src/domain/Pricing.tsx').eligible, true, 'GF-07: TSX de domínio deve ser mutado');
+    assert.equal(classifyMutationTarget('src/domain/Contest.java').eligible, true, 'Contest.java não é arquivo de teste');
+
+    const tenStackSources = [
+      'src/domain/calc.ts', 'src/auth/guard.py', 'src/domain/engine.go', 'src/auth/token.rs',
+      'src/auth/TokenVerifier.java', 'src/auth/Guard.kt', 'src/domain/Pricing.cs',
+      'src/domain/billing.dart', 'src/auth/SessionGuard.swift', 'src/domain/Pricing.php',
+    ];
+    for (const src of tenStackSources) {
+      assert.equal(classifyMutationTarget(src).eligible, true, `Deve habilitar mutação para ${src}`);
+    }
+
+    const tenStackTests = [
+      'src/auth/LoginGuard.test.tsx', 'src/auth/test_guard.py', 'src/domain/engine_test.go',
+      'tests/token_integration.rs', 'src/auth/TokenVerifierTest.java', 'src/auth/TokenVerifierTests.java',
+      'src/auth/GuardTest.kt', 'src/domain/PricingTests.cs', 'test/billing_test.dart',
+      'Tests/SessionGuardTests.swift', 'tests/PricingTest.php',
+    ];
+    for (const testRel of tenStackTests) {
+      assert.equal(isTestFileRelPath(testRel), true, `Deve reconhecer teste ${testRel}`);
+      assert.equal(classifyMutationTarget(testRel).eligible, false, `Nunca deve mutar arquivo de teste ${testRel}`);
+    }
+
+    const pyOps = selectOperatorMutations('src/auth/guard.py');
+    assert.ok(pyOps.some(([orig, mut]) => orig === ' and ' && mut === ' or '), 'Python deve mutar " and " -> " or "');
+    assert.ok(!pyOps.some(([orig]) => orig === '==='), 'Python não possui ===');
+
+    const jsOps = selectOperatorMutations('src/auth/LoginGuard.tsx');
+    const strictIdx = jsOps.findIndex(([orig]) => orig === '===');
+    const looseIdx = jsOps.findIndex(([orig]) => orig === '==');
+    assert.ok(strictIdx >= 0 && strictIdx < looseIdx, 'JS/TS/PHP deve testar === antes de ==');
+
+    const rsOps = selectOperatorMutations('src/auth/token.rs');
+    assert.ok(rsOps.some(([orig, mut]) => orig === '==' && mut === '!='), 'Rust deve mutar == -> !=');
+    assert.ok(!rsOps.some(([orig]) => orig === '==='), 'Rust não possui ===');
+
+    const emptyRepo = createTempGitRepo('aegis-runners-10stacks-');
+    tempDirs.push(emptyRepo);
+    assert.equal(resolveAutoMutationRunner(emptyRepo, 'src/auth/guard_test.go').bin, 'go');
+    assert.equal(resolveAutoMutationRunner(emptyRepo, 'tests/auth_flow.rs').bin, 'cargo');
+    assert.equal(resolveAutoMutationRunner(emptyRepo, 'tests/PricingTests.cs').bin, 'dotnet');
+    assert.equal(resolveAutoMutationRunner(emptyRepo, 'src/test/AuthTest.kt').bin, 'gradle');
+    assert.equal(resolveAutoMutationRunner(emptyRepo, 'test/calc_test.dart').bin, 'dart');
+    assert.equal(resolveAutoMutationRunner(emptyRepo, 'Tests/AuthTests.swift').bin, 'swift');
+    assert.equal(resolveAutoMutationRunner(emptyRepo, 'tests/AuthTest.php').bin, 'phpunit');
+    fs.writeFileSync(path.join(emptyRepo, 'pom.xml'), '<project/>\n', 'utf8');
+    assert.equal(resolveAutoMutationRunner(emptyRepo, 'src/test/AuthTest.java').bin, 'mvn');
+    fs.writeFileSync(path.join(emptyRepo, 'pubspec.yaml'), 'name: ui\nflutter:\n  uses-material-design: true\n', 'utf8');
+    assert.equal(resolveAutoMutationRunner(emptyRepo, 'test/widget_test.dart').bin, 'flutter');
+  });
+
+  it('BDD-07: vincula junctions packages/*/node_modules no worktree e muta === sem colidir com ==', () => {
+    const repo = createTempGitRepo('aegis-wt-ws-nm-');
+    tempDirs.push(repo);
+    const wtDir = resolveMutatorWorktreeDir(repo);
+    const pkgDir = path.join(repo, 'packages', 'auth-core');
+    fs.mkdirSync(path.join(pkgDir, 'src', 'auth'), { recursive: true });
+    fs.mkdirSync(path.join(pkgDir, 'tests'), { recursive: true });
+    fs.mkdirSync(path.join(pkgDir, 'node_modules', 'role-const'), { recursive: true });
+    fs.writeFileSync(path.join(pkgDir, 'node_modules', 'role-const', 'index.mjs'), 'export const ADMIN_ROLE = "admin";\n', 'utf8');
+    fs.writeFileSync(path.join(repo, '.gitignore'), '**/node_modules/\n', 'utf8');
+
+    const guardPath = path.join(pkgDir, 'src', 'auth', 'role-guard.mjs');
+    fs.writeFileSync(guardPath, 'export function isAdmin(role) {\n  return Boolean(role);\n}\n', 'utf8');
+    commitAll(repo, 'feat: init workspace');
+
+    fs.writeFileSync(
+      guardPath,
+      'import { ADMIN_ROLE } from "../../node_modules/role-const/index.mjs";\nexport function isAdmin(role) {\n  return role === ADMIN_ROLE;\n}\n',
+      'utf8',
+    );
+    fs.writeFileSync(
+      path.join(pkgDir, 'tests', 'role-guard.test.mjs'),
+      [
+        'import assert from "node:assert/strict";',
+        'import { it } from "node:test";',
+        'import { isAdmin } from "../src/auth/role-guard.mjs";',
+        'it("valida igualdade estrita", () => {',
+        '  assert.equal(isAdmin("admin"), true);',
+        '  assert.equal(isAdmin("guest"), false);',
+        '});',
+      ].join('\n'),
+      'utf8',
+    );
+
+    const res = runDifferentialMutationCheck({ repoRoot: repo });
+    assert.equal(res.ok, true);
+    assert.equal(res.killed, 1);
+    assert.equal(fs.existsSync(path.join(wtDir, 'packages', 'auth-core', 'node_modules')), false, 'Junction de workspace deve ser limpa no finally');
+    assert.equal(fs.existsSync(path.join(pkgDir, 'node_modules', 'role-const', 'index.mjs')), true, 'node_modules real do pacote deve permanecer intacto');
+  });
+
+  it('BDD-07b: syncDetectedStacksToConfig descobre packages/*, apps/* e workspaces de forma aditiva e idempotente', () => {
+    const monoRepo = createTempGitRepo('aegis-autosync-ws-');
+    tempDirs.push(monoRepo);
+    const cfgPath = path.join(monoRepo, 'harness.config.json');
+    fs.writeFileSync(cfgPath, JSON.stringify({ gates: [{ name: 'Root Tests', command: 'npm test' }] }), 'utf8');
+    fs.writeFileSync(path.join(monoRepo, 'package.json'), JSON.stringify({ private: true, workspaces: ['services/*'] }), 'utf8');
+
+    fs.mkdirSync(path.join(monoRepo, 'packages', 'web-portal'), { recursive: true });
+    fs.writeFileSync(path.join(monoRepo, 'packages', 'web-portal', 'package.json'), JSON.stringify({ scripts: { test: 'vitest run' } }), 'utf8');
+    fs.mkdirSync(path.join(monoRepo, 'apps', 'ml-engine'), { recursive: true });
+    fs.writeFileSync(path.join(monoRepo, 'apps', 'ml-engine', 'pyproject.toml'), '[project]\nname = "ml"\n', 'utf8');
+    fs.mkdirSync(path.join(monoRepo, 'services', 'ledger-net'), { recursive: true });
+    fs.writeFileSync(path.join(monoRepo, 'services', 'ledger-net', 'Ledger.csproj'), '<Project/>\n', 'utf8');
+
+    const firstAdded = syncDetectedStacksToConfig(monoRepo, cfgPath);
+    const addedCmds = firstAdded.map((g) => g.command);
+    assert.ok(addedCmds.includes('npm --prefix packages/web-portal test'));
+    assert.ok(addedCmds.includes('pytest apps/ml-engine'));
+    assert.ok(addedCmds.includes('dotnet test services/ledger-net'));
+
+    const secondAdded = syncDetectedStacksToConfig(monoRepo, cfgPath);
+    assert.equal(secondAdded.length, 0, 'Segunda sincronização deve ser 100% idempotente');
   });
 
   it('não aplica hardcode interno Aegis (watermark.mjs fora de domínio/segurança é ignorado)', () => {
@@ -269,5 +413,18 @@ describe('Sensor Reativo Hallmark UI (GF-07a / BDD-07 / BDD-07b)', () => {
     assert.equal(lintRes.violations[0].line, 4);
     assert.match(lintRes.violations[0].message, /FAIL contrast-floor/);
     assert.match(lintRes.violations[0].message, /→ Como corrigir:/);
+  });
+
+  it('ignora entradas NUL de 2 caminhos em git mv (rename R) sem falso positivo em CSS legado renomeado', () => {
+    const repo = createTempGitRepo('aegis-hallmark-rename-');
+    tempDirs.push(repo);
+    fs.mkdirSync(path.join(repo, 'src'), { recursive: true });
+    fs.writeFileSync(path.join(repo, 'src', 'A legacy.css'), '.btn { color: #111; }\n', 'utf8');
+    commitAll(repo, 'feat: legacy css with A prefix');
+
+    execFileSync('git', ['mv', 'src/A legacy.css', 'src/renamed.css'], { cwd: repo, stdio: 'ignore', shell: false });
+    const renameRes = checkHallmarkUiCompliance(repo);
+    assert.equal(renameRes.ok, true);
+    assert.equal(renameRes.skipped, true, 'Rename R não deve tratar origPath ou destino legado como novo arquivo A/??');
   });
 });

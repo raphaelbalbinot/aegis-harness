@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 /**
- * templates/scripts/check-test-naming-governance.mjs — Governança Semântica Políglota de Testes
+ * templates/scripts/check-test-naming-governance.mjs — Governança Semântica Políglota de Testes (10 Stacks)
  *
- * Bloqueia arquivos de teste nomeados com IDs efêmeros (issue/PR/task/fatia) em TS/JS/Python/PHP/Go/Rust/Java/C#.
+ * Bloqueia arquivos de teste nomeados com IDs efêmeros (issue/PR/task/fatia) em TS/JS, Python, PHP,
+ * Go, Rust, Java, Kotlin, C#, Dart/Flutter e Swift.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -10,11 +11,28 @@ import { fileURLToPath } from 'node:url';
 
 const __filename = fileURLToPath(import.meta.url);
 const BANNED_NAME_RE = /(issue[-_]?\d+|pr[-_]?\d+|task[-_]?\d+|fatia[-_]?\d+)/i;
-const TEST_FILE_RE = /(?:\.(?:test|spec)|_test|^test_[^.]*|Test)\.(?:ts|tsx|js|jsx|mjs|cjs|py|go|rs|java|cs|php)$/i;
-const IGNORED_DIRS = new Set(['node_modules', '.git', 'dist', 'build', '.next', 'target', 'venv', '.venv', 'vendor', '.agents', '.agent', 'scratch']);
+const TEST_FILE_RE = /(?:\.(?:test|spec)|_tests?|^test_[^.]*|Tests?)\.(?:ts|tsx|js|jsx|mjs|cjs|py|go|rs|java|kt|cs|php|dart|swift)$/i;
+const IGNORED_DIRS = new Set([
+  'node_modules',
+  '.git',
+  'dist',
+  'build',
+  '.next',
+  'target',
+  'venv',
+  '.venv',
+  'vendor',
+  '.agents',
+  '.agent',
+  'scratch',
+  '.dart_tool',
+  '.build',
+  'bin',
+  'obj',
+]);
 
 /**
- * Coleta imutavelmente arquivos de teste ignorando `.agents`, `.agent` e diretórios de build.
+ * Coleta imutavelmente arquivos de teste nas 10 stacks ignorando `.agents`, `.agent` e diretórios de build.
  * Exemplo: const files = collectTestFiles(process.cwd());
  * @param {string} startDir
  * @returns {string[]}

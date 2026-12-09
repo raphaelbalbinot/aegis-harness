@@ -21,7 +21,7 @@ Intent: PRODUCTION
 - **TA-03:** Comando malformado ou entrada não confiável em `harness.config.json` / argumentos CLI tentando injeção de comandos no *host* (`CWE-78`).
 
 ## Ativos de Alto Risco (Risk Tiers)
-- **`CRITICAL`:** `templates/scripts/aegis-hook-guard.mjs`, `templates/scripts/audit-verify.mjs`, `templates/scripts/review.mjs`, `templates/scripts/plan-collision.mjs`, `templates/scripts/aegis-diff-mutator.mjs`, `bin/init-harness.mjs`, `bin/lib/skill-sync.mjs`, `<agentDir>/scripts/` e `sources.manifest.json`.
+- **`CRITICAL`:** `templates/scripts/aegis-runtime-core.mjs`, `templates/scripts/aegis-hook-guard.mjs`, `templates/scripts/audit-verify.mjs`, `templates/scripts/review.mjs`, `templates/scripts/goldfish-verifier.mjs`, `templates/scripts/plan-collision.mjs`, `templates/scripts/aegis-diff-mutator.mjs`, `bin/init-harness.mjs`, `bin/lib/git-hooks.mjs`, `bin/lib/skill-sync.mjs`, `<agentDir>/scripts/` e `sources.manifest.json`.
 - **`STANDARD`:** `templates/AGENTS.template.md`, `templates/rules/*.md`, `skills/sovereign/*` e `templates/scripts/compare-roi.mjs`.
 - **`LOW_CRITICALITY`:** `docs/presentation/*`, `README*.md` e *fixtures* de teste.
 
@@ -40,3 +40,4 @@ Intent: PRODUCTION
 | TM-02 | CWE-78 / Mantis F-01: Injeção de *Shell* e `eval` Inline em Portões | Crítico | Bloqueio de metacaracteres, `-e`/`--eval`/`-c` e executáveis fora de `ALLOWED_BINS`. | `tests/governance/review-multiplatform.test.mjs` |
 | TM-03 | OWASP ASI04: Porta Nova sem Revisão e Vacina Textual Falsa | Alto | Validação de `aegis-surface-hash` e exigência de artefato real com asserção por `TM-*`. | `tests/governance/threat-surface-vaccine.test.mjs` |
 | TM-04 | OWASP ASI01/ASI04 & CWE-918: Tool Poisoning/Unicode Stealth em MCP, SSRF e Test Tampering | Crítico | Auditoria determinística de `.mcp.json`/Unicode Bidi (`mcp-config-audit`), guarda anti-*test tampering* e validação HTTPS anti-SSRF. | `tests/governance/deterministic-sensors.test.mjs` |
+| TM-05 | CWE-22 / CWE-78 / OWASP ASI02: Path Traversal em Submodules, Bypass `/templates/`, Escrita via Shell (S1/S2/S3) e Bypass de Veredito em `scratch/` | Crítico | Resolução CWE-22-safe de Git/worktree/submodules (`aegis-runtime-core.mjs`), blindagem `/templates/` relativizada ao `repoRoot` + guarda de escrita via shell S1/S2/S3 (`aegis-hook-guard.mjs`) e verificação síncrona multi-IDE com `--verdict-file` fora de `scratch/` ancorado em SHA-256 (`goldfish-verifier.mjs`). | `tests/governance/aegis-hook-guard.test.mjs` |

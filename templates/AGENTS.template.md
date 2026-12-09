@@ -30,10 +30,10 @@ Antes de planejar, refatorar ou codificar, obedeça a `AGENTS.md`, `.agents/rule
 ### 1.2 Alinhamento, Confidence Gate (≥ 95%) & Gherkin
 - **NUNCA** inicie `BUILD` sem autorização expressa.
 - **Confidence Gate (≥ 95%):** antes de `RequestFeedback: true` (incl. `XS_EXPRESS`), exige **≥ 95%** (`< 95%` → `interview-me`).
-- Todo `implementation_plan.md` (`<appDataDir>/brain/<conversation-id>/`) abre com **`## 💡 Objetivo`**, `## 🎯 Confidence Gate (≥ 95%)` e **BDD Gherkin (`Dado / Quando / Então`)**. Nunca em `tasks/todo.md`.
+- Todo `implementation_plan.md` abre com **`## 💡 Objetivo`**, `## 🎯 Confidence Gate (≥ 95%)` e **BDD Gherkin (`Dado / Quando / Então`)**. Nunca em `tasks/todo.md`.
 - **`idea-refine`:** só em feature nova (`PRD.md`), pós-`interview-me` ou exploratório (off em bugfix/refactor/`XS_EXPRESS`).
 - **Tríade Viva & Acervo:** atualize `docs/` **in-place**; todo plano avalia o **Acervo Documental**.
-- **Veto Humano (1º Goldfish):** `❓ Requer decisão humana` exige `ask_question` antes de `RequestFeedback: true`.
+- **Veto Humano (1º Goldfish):** `❓ Requer decisão humana` exige consulta ao usuário antes de `RequestFeedback: true`.
 
 ### 1.3 Proporcionalidade (3 Tiers) & Duplo Portão 🐠 Goldfish
 - **1 Issue = 1 Ciclo.** Rode `node .agents/scripts/blast-radius.mjs <arqs> --json` 1x no `PLAN`:

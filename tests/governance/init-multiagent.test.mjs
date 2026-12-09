@@ -5,7 +5,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { consolidateSkillHubs, copyTemplateScripts, detectProjectStack, installGitPreCommitHook } from '../../bin/init-harness.mjs';
+import { consolidateSkillHubs, copyTemplateScripts, detectAllProjectStacks, detectProjectStack, installGitPreCommitHook } from '../../bin/init-harness.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -26,20 +26,25 @@ describe('Aegis Harness v2.2 — Multi-Agent & Multi-OS Bootstrapper (Fatia 6)',
     if (sharedDir) fs.rmSync(sharedDir, { recursive: true, force: true });
   });
 
-  it('Deve instalar AGENTS.md, subagentes, motor em .agents/scripts/ (sem FinOps por padrão) e version 2.2.0 (Idempotência, BDD-08)', () => {
+  it('Deve instalar AGENTS.md, subagentes, motor em .agents/scripts/ (sem FinOps por padrão, com clean-code-polyglot e finops-ide-adapters) e version 2.3.0 (Idempotência, BDD-08, GF-02, GF-06)', () => {
     assert.ok(fs.existsSync(path.join(sharedDir, 'AGENTS.md')), 'AGENTS.md criado');
     assert.ok(fs.existsSync(path.join(sharedDir, '.claude', 'agents', 'goldfish-auditor.md')), 'goldfish-auditor criado');
     assert.equal(fs.existsSync(path.join(sharedDir, 'scripts')), false, 'BDD-08: root scripts/ não deve ser criado por padrão');
     assert.ok(fs.existsSync(path.join(sharedDir, '.agents', 'scripts', 'audit-verify.mjs')), 'audit-verify.mjs instalado em .agents/scripts/');
     assert.ok(fs.existsSync(path.join(sharedDir, '.agents', 'scripts', 'hallmark-ui-sensor.mjs')), 'hallmark-ui-sensor.mjs instalado em .agents/scripts/');
     assert.ok(fs.existsSync(path.join(sharedDir, '.agents', 'scripts', 'scan-clean-code.mjs')), 'scan-clean-code.mjs instalado em .agents/scripts/');
+    assert.ok(fs.existsSync(path.join(sharedDir, '.agents', 'scripts', 'clean-code-polyglot.mjs')), 'GF-06: clean-code-polyglot.mjs instalado em .agents/scripts/');
+    assert.ok(fs.existsSync(path.join(sharedDir, '.agents', 'scripts', 'aegis-runtime-core.mjs')), 'GF-02: aegis-runtime-core.mjs instalado sem --with-finops');
+    assert.ok(fs.existsSync(path.join(sharedDir, '.agents', 'scripts', 'blast-radius-polyglot.mjs')), 'GF-02: blast-radius-polyglot.mjs instalado sem --with-finops');
+    assert.ok(fs.existsSync(path.join(sharedDir, '.agents', 'scripts', 'finops-ide-adapters.mjs')), 'GF-02: finops-ide-adapters.mjs instalado sem --with-finops');
     assert.equal(fs.existsSync(path.join(sharedDir, '.agents', 'scripts', 'compare-roi.mjs')), false, 'Sem --with-finops não instala compare-roi.mjs');
     assert.equal(fs.existsSync(path.join(sharedDir, '.agents', 'scripts', 'aegis-commit.mjs')), false, 'Sem --with-finops não instala aegis-commit.mjs');
     assert.equal(fs.existsSync(path.join(sharedDir, 'configs', 'finops-pricing.json')), false, 'Sem --with-finops não cria configs/finops-pricing.json');
     assert.equal(fs.existsSync(path.join(sharedDir, 'docs', 'FINOPS_HISTORY.md')), false, 'Sem --with-finops não cria docs/FINOPS_HISTORY.md');
 
     const cfg = JSON.parse(fs.readFileSync(path.join(sharedDir, 'harness.config.json'), 'utf8'));
-    assert.equal(cfg.version, '2.2.0', 'GF-12: harness.config.json deve registrar version 2.2.0');
+    assert.equal(cfg.version, '2.3.0', 'harness.config.json deve registrar version 2.3.0');
+    assert.equal(cfg.cleanCodeProfile, 'general', 'harness.config.json deve registrar cleanCodeProfile general');
 
     // Verifica idempotência
     const stat1 = fs.statSync(path.join(sharedDir, 'AGENTS.md'));
@@ -183,8 +188,11 @@ describe('Aegis Harness v2.2 — Multi-Agent & Multi-OS Bootstrapper (Fatia 6)',
       fs.writeFileSync(hooksPath, JSON.stringify({ hooks: { PreToolUse: [{ command: 'python scripts/aegis-hook-guard.py' }] } }), 'utf8');
       const managedScriptPath = path.join(tmpDir, '.agents', 'scripts', 'audit-verify.mjs');
       fs.writeFileSync(managedScriptPath, '// outdated script\n', 'utf8');
+      const retiredManagedScript = path.join(tmpDir, '.agents', 'scripts', 'review-context-signals.mjs');
+      fs.writeFileSync(retiredManagedScript, '// retired v2.2 script\n', 'utf8');
 
       const out = execFileSync(process.execPath, [INIT_SCRIPT_MJS, '--target', tmpDir, '--upgrade', '--runtime', 'python', '--offline'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+      assert.equal(fs.existsSync(retiredManagedScript), false, 'GF-08: deve remover review-context-signals.mjs aposentado em .agents/scripts/ no --upgrade');
       assert.equal(fs.readFileSync(prdPath, 'utf8'), '# CUSTOM PRD\n');
       assert.equal(fs.readFileSync(tmPath, 'utf8'), '<!-- custom-tm -->\n');
       for (const retired of ['skill-inspector', 'archify', 'archify-pr', 'chrome-extensions']) {
@@ -363,7 +371,7 @@ describe('Aegis Harness v2.2 — Multi-Agent & Multi-OS Bootstrapper (Fatia 6)',
       // BDD-02 + GF-01 + GF-08: --commit em repo recém-inicializado (0 commits) cria commit limpo incluindo .mcp.json e deixa árvore limpa
       const outCommit = runInit(repoClean, ['--agent', 'all', '--commit']);
       assert.match(outCommit, /Commit isolado criado/i, 'BDD-02: deve confirmar commit isolado');
-      assert.equal(gitExec(repoClean, ['log', '-1', '--pretty=%s']).trim(), 'chore(aegis): install Aegis Harness v2.2');
+      assert.equal(gitExec(repoClean, ['log', '-1', '--pretty=%s']).trim(), 'chore(aegis): install Aegis Harness v2.3');
       assert.equal(gitExec(repoClean, ['status', '--porcelain=v1']).trim(), '', 'GF-01/GF-08: árvore Git deve ficar 100% limpa após --commit');
       assert.ok(fs.existsSync(path.join(repoClean, '.git', 'hooks', 'pre-commit')), 'Hook pre-commit deve ser instalado após commit inicial');
       assert.equal(fs.existsSync(path.join(repoClean, '.git', 'hooks', 'post-commit')), false, 'Sem --with-finops não instala post-commit hook');
@@ -486,6 +494,90 @@ describe('Aegis Harness v2.2 — Multi-Agent & Multi-OS Bootstrapper (Fatia 6)',
       const out = execFileSync(process.execPath, [reviewScript, '--context', 'Smoke test sem FinOps'], { cwd: tmpRoot, encoding: 'utf8' });
       assert.match(out, /Dossiê de revisão gerado/i);
       assert.ok(fs.existsSync(path.join(tmpRoot, 'scratch', 'review_prompt.md')));
+    } finally {
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('BDD-09 & BDD-09b: monorepo pnpm (packages/api + apps/web), 10 stacks com gates universais, Husky v9 (.husky/_ -> .husky/pre-commit LF sem exec idempotente) e submodules CWE-22 safe', () => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-v23-bdd09-'));
+    const gitExec = (cwd, args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    try {
+      // 1. Monorepo pnpm com packages/api + apps/web
+      const monoRepo = path.join(tmpRoot, 'pnpm-mono');
+      fs.mkdirSync(path.join(monoRepo, 'packages', 'api'), { recursive: true });
+      fs.mkdirSync(path.join(monoRepo, 'apps', 'web'), { recursive: true });
+      fs.writeFileSync(path.join(monoRepo, 'pnpm-workspace.yaml'), 'packages:\n  - "packages/*"\n  - "apps/*"\n', 'utf8');
+      fs.writeFileSync(path.join(monoRepo, 'package.json'), JSON.stringify({ name: 'mono-root', private: true }), 'utf8');
+      fs.writeFileSync(path.join(monoRepo, 'packages', 'api', 'package.json'), JSON.stringify({ name: '@mono/api', dependencies: { express: '^4.0.0' } }), 'utf8');
+      fs.writeFileSync(path.join(monoRepo, 'packages', 'api', 'tsconfig.json'), '{}', 'utf8');
+      fs.writeFileSync(path.join(monoRepo, 'apps', 'web', 'package.json'), JSON.stringify({ name: '@mono/web', dependencies: { react: '^19.0.0' } }), 'utf8');
+      fs.writeFileSync(path.join(monoRepo, 'apps', 'web', 'tsconfig.json'), '{}', 'utf8');
+
+      const allStacks = detectAllProjectStacks(monoRepo);
+      assert.ok(allStacks.length >= 3, 'Deve detectar raiz + packages/api + apps/web');
+      const monoStack = detectProjectStack(monoRepo);
+      assert.equal(monoStack.language, 'polyglot');
+      assert.match(monoStack.stackSummary, /packages\/api/);
+      assert.match(monoStack.stackSummary, /apps\/web/);
+      assert.ok(monoStack.gates.some((g) => g.command === 'node .agents/scripts/check-lockfile-sync.mjs'));
+      assert.ok(monoStack.gates.some((g) => g.command === 'node .agents/scripts/scan-clean-code.mjs --changed --enforce-zero-rules'));
+
+      // 2. Todas as 10 stacks devem conter scan-clean-code --changed --enforce-zero-rules e check-lockfile-sync
+      const tenStacks = [
+        ['go.mod', 'module demo\n'],
+        ['Cargo.toml', '[package]\nname = "demo"\n'],
+        ['composer.json', '{"name":"demo/php"}\n'],
+        ['pom.xml', '<project></project>\n'],
+        ['build.gradle.kts', 'plugins { kotlin("jvm") version "2.0.0" }\n'],
+        ['App.csproj', '<Project></Project>\n'],
+        ['pubspec.yaml', 'name: demo\n'],
+        ['Package.swift', '// swift-tools-version: 5.9\n'],
+      ];
+      for (const [marker, body] of tenStacks) {
+        const sDir = path.join(tmpRoot, `stack-${marker.replace(/[^a-z0-9]/gi, '-')}`);
+        fs.mkdirSync(sDir, { recursive: true });
+        fs.writeFileSync(path.join(sDir, marker), body, 'utf8');
+        const st = detectProjectStack(sDir);
+        assert.ok(st.gates.some((g) => g.command.includes('scan-clean-code.mjs --changed --enforce-zero-rules')), `${marker}: falta scan-clean-code`);
+        assert.ok(st.gates.some((g) => g.command.includes('check-lockfile-sync.mjs')), `${marker}: falta check-lockfile-sync`);
+      }
+
+      // 3. Husky v9 (core.hooksPath = .husky/_) -> integra em .husky/pre-commit (NUNCA .husky/_/pre-commit), LF, sem exec, idempotente
+      const huskyRepo = path.join(tmpRoot, 'husky-v9');
+      fs.mkdirSync(path.join(huskyRepo, '.husky', '_'), { recursive: true });
+      gitExec(huskyRepo, ['init']);
+      gitExec(huskyRepo, ['config', 'core.hooksPath', '.husky/_']);
+      const huskyHook = path.join(huskyRepo, '.husky', 'pre-commit');
+      fs.writeFileSync(huskyHook, 'npx lint-staged\r\n', 'utf8');
+
+      installGitPreCommitHook(huskyRepo, { force: false, upgrade: false });
+      installGitPreCommitHook(huskyRepo, { force: false, upgrade: true });
+
+      assert.equal(fs.existsSync(path.join(huskyRepo, '.husky', '_', 'pre-commit')), false, 'NUNCA deve gravar em .husky/_/pre-commit');
+      const huskyBody = fs.readFileSync(huskyHook, 'utf8');
+      assert.equal(huskyBody.includes('\r'), false, 'Hook Husky deve usar exclusivamente LF');
+      assert.doesNotMatch(huskyBody, /\bexec\b/, 'Hook Husky não pode usar exec para não interromper comandos do usuário');
+      assert.match(huskyBody, /npx lint-staged/, 'Hook Husky deve preservar comandos do usuário');
+      assert.equal((huskyBody.match(/AEGIS-HARNESS PRE-COMMIT \(managed\)/g) ?? []).length, 1, 'Integração Husky deve ser idempotente sem duplicação');
+
+      // 4. Git submodule (/.git/modules/ no superprojeto ancestral) vs CWE-22 externo
+      const superRepo = path.join(tmpRoot, 'super');
+      const subRepo = path.join(superRepo, 'libs', 'sub');
+      const modGitDir = path.join(superRepo, '.git', 'modules', 'libs', 'sub');
+      fs.mkdirSync(subRepo, { recursive: true });
+      fs.mkdirSync(modGitDir, { recursive: true });
+      fs.writeFileSync(path.join(subRepo, '.git'), 'gitdir: ../../.git/modules/libs/sub\n', 'utf8');
+      installGitPreCommitHook(subRepo, { force: false, upgrade: false });
+      assert.ok(fs.existsSync(path.join(modGitDir, 'hooks', 'pre-commit')), 'Submodule válido deve receber hook em .git/modules/.../hooks');
+
+      const evilRepo = path.join(tmpRoot, 'evil-sub');
+      const outsideModDir = path.join(tmpRoot, 'other', '.git', 'modules', 'escape');
+      fs.mkdirSync(evilRepo, { recursive: true });
+      fs.mkdirSync(outsideModDir, { recursive: true });
+      fs.writeFileSync(path.join(evilRepo, '.git'), 'gitdir: ../other/.git/modules/escape\n', 'utf8');
+      installGitPreCommitHook(evilRepo, { force: false, upgrade: false });
+      assert.equal(fs.existsSync(path.join(outsideModDir, 'hooks', 'pre-commit')), false, 'CWE-22: deve rejeitar gitdir fora do superprojeto ancestral');
     } finally {
       fs.rmSync(tmpRoot, { recursive: true, force: true });
     }

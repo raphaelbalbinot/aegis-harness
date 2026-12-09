@@ -77,25 +77,28 @@ describe('Sensores Determinísticos Transversais v2.2 (BDD-01..BDD-06 / GF-01..G
     assert.deepEqual(badRes.bddMatrix.missing, ['BDD-02']);
   });
 
-  it('BDD-02: Doc-Gardening bloqueia link quebrado em doc tocado, avisa em doc intocado, isenta .gitignore e imprime Como corrigir', () => {
+  it('BDD-02 / BDD-09 / BDD-09b: Doc-Gardening bloqueia link quebrado e alvo gitignored (404 no GitHub) em doc versionado, mas isenta doc gitignored', () => {
     const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-docgarden-'));
     tempDirs.push(repo);
     fs.mkdirSync(path.join(repo, 'docs'), { recursive: true });
-    fs.writeFileSync(path.join(repo, '.gitignore'), 'docs/FINOPS_HISTORY.md\n', 'utf8');
+    fs.writeFileSync(path.join(repo, '.gitignore'), 'docs/FINOPS_HISTORY.md\ndocs/TCC_AEGIS_HARNESS_ABNT.md\n', 'utf8');
+    fs.writeFileSync(path.join(repo, 'docs', 'FINOPS_HISTORY.md'), '# FinOps local gitignored\n', 'utf8');
     fs.writeFileSync(path.join(repo, 'docs', 'PRD.md'), '# PRD\nVeja [inexistente](./nao-existe.md) e [ignorado](./FINOPS_HISTORY.md).\n', 'utf8');
     fs.writeFileSync(path.join(repo, 'docs', 'ARCHITECTURE.md'), '# Arch\nLink legado quebrado [velho](./antigo-ausente.md).\n', 'utf8');
+    fs.writeFileSync(path.join(repo, 'docs', 'TCC_AEGIS_HARNESS_ABNT.md'), '# TCC Local\nVeja [finops](./FINOPS_HISTORY.md).\n', 'utf8');
 
-    const res = checkLivingDocsHealth(repo, { touchedFiles: ['docs/PRD.md'] });
+    const res = checkLivingDocsHealth(repo, { touchedFiles: ['docs/PRD.md', 'docs/TCC_AEGIS_HARNESS_ABNT.md'] });
     assert.equal(res.ok, false);
-    assert.equal(res.violations.length, 1);
-    assert.equal(res.violations[0].file, 'docs/PRD.md');
+    assert.equal(res.violations.length, 2, 'BDD-09: deve bloquear link quebrado e link para alvo gitignored em docs/PRD.md versionado');
+    assert.ok(res.violations.every((v) => v.file === 'docs/PRD.md'), 'BDD-09b: docs/TCC_AEGIS_HARNESS_ABNT.md gitignored deve ser isento');
     assert.match(res.violations[0].reason, /Como corrigir:/);
+    assert.match(res.violations[1].reason, /gitignored|404/i);
     assert.equal(res.warnings.length, 1);
     assert.match(res.warnings[0], /antigo-ausente\.md/);
 
     const untouchedRes = checkLivingDocsHealth(repo, { touchedFiles: [] });
     assert.equal(untouchedRes.ok, true);
-    assert.equal(untouchedRes.warnings.length, 2);
+    assert.equal(untouchedRes.warnings.length, 3);
 
     const badJs = path.join(repo, 'bad.mjs');
     fs.writeFileSync(badJs, 'export function f(a, b, c, d) { return a + b + c + d; }\n', 'utf8');

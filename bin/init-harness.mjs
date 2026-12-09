@@ -1,16 +1,21 @@
 #!/usr/bin/env node
 // @ts-check
 /**
- * bin/init-harness.mjs — Aegis Harness v2.2 Polyglot Node.js Bootstrapper
+ * bin/init-harness.mjs — Aegis Harness v2.3 Polyglot Node.js Bootstrapper
  *
- * Detecta stacks políglotas (TS/JS, Python, PHP, Go, Rust, Java, C#), sincroniza
- * Agent Skills consolidadas em Hubs idempotentes e instala o motor em `<agentDir>/scripts/`.
+ * Detecta stacks políglotas (10 linguagens + monorepos packages/*, apps/*, workspaces),
+ * sincroniza Agent Skills consolidadas em Hubs idempotentes e instala o motor em `<agentDir>/scripts/`.
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { setupRecommendedMcps } from './mcp-setup.mjs';
+import {
+  finalizeBootstrapGitState,
+  inspectGitBootstrapState,
+  installGitPostCommitHook,
+  installGitPreCommitHook,
+} from './lib/git-hooks.mjs';
 import {
   collectInstalledGlobalSkillNames,
   consolidateMantisHubSkill,
@@ -26,16 +31,14 @@ import {
 } from './lib/upgrade-diff.mjs';
 import { verifyThreatSurfaceAndVaccines } from '../templates/scripts/audit-verify.mjs';
 
-export { consolidateMantisHubSkill, consolidateSkillHubs };
+export { consolidateMantisHubSkill, consolidateSkillHubs, installGitPostCommitHook, installGitPreCommitHook };
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const HARNESS_ROOT = path.resolve(__dirname, '..');
-const HARNESS_DISPLAY_VERSION = '2.2';
-const HARNESS_CONFIG_VERSION = '2.2.0';
+const HARNESS_DISPLAY_VERSION = '2.3';
+const HARNESS_CONFIG_VERSION = '2.3.0';
 const MAX_TEST_DOMAINS = 8;
-const MIN_PORCELAIN_ENTRY_LEN = 4;
-const GIT_ROLLBACK_CHUNK_SIZE = 50;
 
 const VALID_AGENT_HOSTS = new Set(['antigravity', 'claude', 'codex', 'opencode', 'kiro', 'cursor', 'all']);
 const HOST_MARKERS = [
@@ -62,9 +65,9 @@ const FINOPS_SCRIPTS = new Set([
   'finops-pricing-engine.mjs',
   'finops-watermark.mjs',
   'sync-finops-pricing.mjs',
-  'finops-ide-adapters.mjs',
   'aegis-commit.mjs',
 ]);
+const RETIRED_MANAGED_SCRIPTS = ['review-context-signals.mjs'];
 const LEGACY_MANAGED_SCRIPTS = [
   'audit-repo.mjs',
   'review.ps1',
@@ -266,6 +269,84 @@ function buildNonJsStackProfile(targetDir, hasFile, scriptsPrefix = '.agents/scr
 }
 
 const MONOREPO_SUBDIRS = ['backend', 'frontend', 'api', 'web', 'server', 'client', 'app', 'mobile'];
+const WORKSPACE_ROOT_DIRS = ['packages', 'apps'];
+const IGNORED_WORKSPACE_ENTRIES = new Set(['node_modules', '.git', 'dist', 'build', 'coverage']);
+
+function buildUniversalStackGates(scriptsPrefix) {
+  return [
+    { name: 'Lockfile Sync Check', command: `node ${scriptsPrefix}/check-lockfile-sync.mjs` },
+    { name: 'Test Naming Governance', command: `node ${scriptsPrefix}/check-test-naming-governance.mjs` },
+    { name: 'Clean Code 22 Rules Scan', command: `node ${scriptsPrefix}/scan-clean-code.mjs --changed --enforce-zero-rules` },
+  ];
+}
+
+function deduplicateGates(gates, hasScopedNodeTests = false) {
+  const seen = new Set();
+  const result = [];
+  for (const gate of gates) {
+    if (hasScopedNodeTests && gate.command === 'npm test') continue;
+    if (!seen.has(gate.name)) {
+      seen.add(gate.name);
+      result.push(gate);
+    }
+  }
+  return result;
+}
+
+function readPackageWorkspaceGlobs(targetDir) {
+  const pkgPath = path.join(targetDir, 'package.json');
+  if (!fs.existsSync(pkgPath)) return [];
+  try {
+    const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
+    if (Array.isArray(pkg.workspaces)) return pkg.workspaces.map(String);
+    if (Array.isArray(pkg.workspaces?.packages)) return pkg.workspaces.packages.map(String);
+  } catch {
+    return [];
+  }
+  return [];
+}
+
+function readPnpmWorkspaceGlobs(targetDir) {
+  const yamlPath = path.join(targetDir, 'pnpm-workspace.yaml');
+  if (!fs.existsSync(yamlPath)) return [];
+  const globs = [];
+  for (const line of fs.readFileSync(yamlPath, 'utf8').split(/\r?\n/)) {
+    const match = /^\s*-\s*['"]?([^'"#\s]+)['"]?/.exec(line);
+    if (match && !match[1].startsWith('!')) globs.push(match[1]);
+  }
+  return globs;
+}
+
+function listOneLevelChildDirs(targetDir, parentRel) {
+  const cleanParent = parentRel.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+  if (!cleanParent || cleanParent.includes('..')) return [];
+  const parentAbs = path.join(targetDir, cleanParent);
+  if (!fs.existsSync(parentAbs) || !fs.statSync(parentAbs).isDirectory()) return [];
+  const children = [];
+  for (const entry of fs.readdirSync(parentAbs, { withFileTypes: true })) {
+    if (!entry.isDirectory() || entry.name.startsWith('.') || IGNORED_WORKSPACE_ENTRIES.has(entry.name)) continue;
+    children.push(`${cleanParent}/${entry.name}`);
+  }
+  return children.sort();
+}
+
+function expandWorkspaceCandidateDirs(targetDir) {
+  const candidates = new Set(MONOREPO_SUBDIRS);
+  for (const wsRoot of WORKSPACE_ROOT_DIRS) {
+    for (const child of listOneLevelChildDirs(targetDir, wsRoot)) candidates.add(child);
+  }
+  const globs = [...readPackageWorkspaceGlobs(targetDir), ...readPnpmWorkspaceGlobs(targetDir)];
+  for (const raw of globs) {
+    const clean = raw.replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/+$/, '');
+    if (!clean || clean.includes('..')) continue;
+    if (clean.endsWith('/*')) {
+      for (const child of listOneLevelChildDirs(targetDir, clean.slice(0, -2))) candidates.add(child);
+    } else if (!clean.includes('*')) {
+      candidates.add(clean);
+    }
+  }
+  return Array.from(candidates);
+}
 
 function buildSubdirJsProfile(dirPath, relPrefix) {
   const hasTs = fs.existsSync(path.join(dirPath, 'tsconfig.json'));
@@ -297,20 +378,11 @@ function detectSingleDirProfile(dirPath, relPrefix, { strictTools = false, scrip
 }
 
 function mergePolyglotProfiles(profiles, scriptsPrefix = '.agents/scripts') {
-  const seen = new Set();
-  const mergedGates = [];
   const hasScopedNodeTests = profiles.some((p) => p.gates.some((g) => g.command.startsWith('npm --prefix ')));
-  const universalGates = [
-    { name: 'Test Naming Governance', command: `node ${scriptsPrefix}/check-test-naming-governance.mjs` },
-    { name: 'Clean Code 22 Rules Scan', command: `node ${scriptsPrefix}/scan-clean-code.mjs --enforce-zero-rules` },
-  ];
-  for (const gate of [...profiles.flatMap((p) => p.gates), ...universalGates]) {
-    if (hasScopedNodeTests && gate.command === 'npm test') continue;
-    if (!seen.has(gate.name)) {
-      seen.add(gate.name);
-      mergedGates.push(gate);
-    }
-  }
+  const mergedGates = deduplicateGates(
+    [...profiles.flatMap((p) => p.gates), ...buildUniversalStackGates(scriptsPrefix)],
+    hasScopedNodeTests,
+  );
   return { language: 'polyglot', stackSummary: profiles.map((p) => p.stackSummary).join(' + '), gates: mergedGates };
 }
 
@@ -325,10 +397,33 @@ function resolveAgentDirName(targetDir) {
 
 function resolveDetectedProfile(detected, scriptsPrefix) {
   if (detected.length === 0) {
-    return { language: 'polyglot', stackSummary: 'POLYGLOT', gates: [{ name: 'Test Naming Governance', command: `node ${scriptsPrefix}/check-test-naming-governance.mjs` }] };
+    return { language: 'polyglot', stackSummary: 'POLYGLOT', gates: buildUniversalStackGates(scriptsPrefix) };
   }
-  if (detected.length === 1) return detected[0];
+  if (detected.length === 1) {
+    const single = detected[0];
+    return { ...single, gates: deduplicateGates([...single.gates, ...buildUniversalStackGates(scriptsPrefix)]) };
+  }
   return mergePolyglotProfiles(detected, scriptsPrefix);
+}
+
+/**
+ * Varre a raiz e subdiretórios de monorepo (`packages/*`, `apps/*`, `workspaces`, `pnpm-workspace.yaml`, etc.).
+ * @param {string} targetDir
+ * @param {{ strictTools?: boolean; agentDirName?: string }} [options]
+ */
+export function detectAllProjectStacks(targetDir, { strictTools = false, agentDirName } = {}) {
+  const resolvedAgentDir = agentDirName ?? resolveAgentDirName(targetDir);
+  const scriptsPrefix = `${resolvedAgentDir}/scripts`;
+  const detected = [];
+  const rootProfile = detectSingleDirProfile(targetDir, '', { strictTools, scriptsPrefix });
+  if (rootProfile) detected.push(rootProfile);
+  for (const sub of expandWorkspaceCandidateDirs(targetDir)) {
+    const subDir = path.join(targetDir, sub);
+    if (!fs.existsSync(subDir) || !fs.statSync(subDir).isDirectory()) continue;
+    const subProfile = detectSingleDirProfile(subDir, sub, { strictTools, scriptsPrefix });
+    if (subProfile) detected.push(subProfile);
+  }
+  return detected;
 }
 
 /**
@@ -340,15 +435,7 @@ function resolveDetectedProfile(detected, scriptsPrefix) {
 export function detectProjectStack(targetDir, { strictTools = false, agentDirName } = {}) {
   const resolvedAgentDir = agentDirName ?? resolveAgentDirName(targetDir);
   const scriptsPrefix = `${resolvedAgentDir}/scripts`;
-  const detected = [];
-  const rootProfile = detectSingleDirProfile(targetDir, '', { strictTools, scriptsPrefix });
-  if (rootProfile) detected.push(rootProfile);
-  for (const sub of MONOREPO_SUBDIRS) {
-    const subDir = path.join(targetDir, sub);
-    if (!fs.existsSync(subDir) || !fs.statSync(subDir).isDirectory()) continue;
-    const subProfile = detectSingleDirProfile(subDir, sub, { strictTools, scriptsPrefix });
-    if (subProfile) detected.push(subProfile);
-  }
+  const detected = detectAllProjectStacks(targetDir, { strictTools, agentDirName: resolvedAgentDir });
   const hasPython = detected.some((item) => item.language === 'python');
   const profile = resolveDetectedProfile(detected, scriptsPrefix);
   return { projectName: path.basename(targetDir), ...profile, hasPython, testDomains: discoverTestDomains(targetDir) };
@@ -363,9 +450,21 @@ function getManagedScriptNames() {
   return new Set([
     ...listFilenamesInDir(path.join(HARNESS_ROOT, 'templates', 'scripts')),
     ...listFilenamesInDir(path.join(HARNESS_ROOT, 'templates', 'scripts-python')),
-    'scan-clean-code.mjs',
+    ...listFilenamesInDir(path.join(HARNESS_ROOT, 'skills', 'sovereign', 'clean-code-audit', 'scripts')),
     ...LEGACY_MANAGED_SCRIPTS,
+    ...RETIRED_MANAGED_SCRIPTS,
   ]);
+}
+
+function cleanupRetiredManagedScripts(targetDir, agentDirName) {
+  const scriptsDir = path.join(targetDir, agentDirName, 'scripts');
+  if (!fs.existsSync(scriptsDir) || !fs.statSync(scriptsDir).isDirectory()) return;
+  for (const retired of RETIRED_MANAGED_SCRIPTS) {
+    const absPath = path.join(scriptsDir, retired);
+    if (fs.existsSync(absPath) && fs.statSync(absPath).isFile()) {
+      fs.rmSync(absPath, { force: true });
+    }
+  }
 }
 
 function cleanupLegacyRootScripts(targetDir) {
@@ -394,8 +493,11 @@ export function copyTemplateScripts(targetDir, { force = false, hasPython = fals
   if (hasPython) {
     copyFlatFiles(path.join(HARNESS_ROOT, 'templates', 'scripts-python'), targetScriptsDir, { force });
   }
-  const scannerSrc = path.join(HARNESS_ROOT, 'skills', 'sovereign', 'clean-code-audit', 'scripts', 'scan-clean-code.mjs');
-  copyFileIfAllowed(scannerSrc, path.join(targetScriptsDir, 'scan-clean-code.mjs'), force);
+  copyFlatFiles(
+    path.join(HARNESS_ROOT, 'skills', 'sovereign', 'clean-code-audit', 'scripts'),
+    targetScriptsDir,
+    { force, extFilter: '.mjs' },
+  );
 }
 
 /**
@@ -514,238 +616,6 @@ export function installCursorBridge(targetDir, { force = false, runtime = 'node'
   writeHookConfigFile(path.join(HARNESS_ROOT, 'templates', 'cursor', 'hooks.json'), path.join(targetDir, '.cursor', 'hooks.json'), { force, runtime });
 }
 
-function resolveGitHooksDir(targetDir) {
-  const dotGit = path.join(targetDir, '.git');
-  if (!fs.existsSync(dotGit)) return null;
-  if (fs.statSync(dotGit).isDirectory()) return path.join(dotGit, 'hooks');
-  const pointer = fs.readFileSync(dotGit, 'utf8').match(/^gitdir:\s+(.+)$/m);
-  if (!pointer) return null;
-  const resolved = path.resolve(targetDir, pointer[1].trim());
-  const norm = resolved.replace(/\\/g, '/');
-  const normRoot = path.resolve(targetDir).replace(/\\/g, '/');
-  if (!norm.startsWith(`${normRoot}/`) && !norm.includes('/.git/worktrees/')) return null;
-  const commonDirFile = path.join(resolved, 'commondir');
-  if (fs.existsSync(commonDirFile)) {
-    const commonRel = fs.readFileSync(commonDirFile, 'utf8').trim();
-    if (commonRel) return path.join(path.resolve(resolved, commonRel), 'hooks');
-  }
-  return path.join(resolved, 'hooks');
-}
-
-function canOverwriteHookFile({ hookPath, force, upgrade, marker }) {
-  if (!fs.existsSync(hookPath) || force) return true;
-  if (!upgrade) return false;
-  return fs.readFileSync(hookPath, 'utf8').includes(marker);
-}
-
-const PRE_COMMIT_HOOK_SCRIPT = [
-  '#!/usr/bin/env sh',
-  '# Aegis Harness — Trava física universal de pré-commit (Node.js | GF-05 safe)',
-  'if command -v node >/dev/null 2>&1; then',
-  '  if [ -f ".agents/scripts/aegis-hook-guard.mjs" ]; then',
-  '    exec node .agents/scripts/aegis-hook-guard.mjs --pre-commit',
-  '  elif [ -f ".agent/scripts/aegis-hook-guard.mjs" ]; then',
-  '    exec node .agent/scripts/aegis-hook-guard.mjs --pre-commit',
-  '  elif [ -f "scripts/aegis-hook-guard.mjs" ]; then',
-  '    exec node scripts/aegis-hook-guard.mjs --pre-commit',
-  '  fi',
-  'fi',
-  'echo "Aegis Pre-Commit: instale Node.js (>=20) e garanta .agents/scripts/aegis-hook-guard.mjs." >&2',
-  'exit 1',
-  '',
-].join('\n');
-
-const POST_COMMIT_HOOK_SCRIPT = [
-  '#!/bin/sh',
-  '# Aegis Harness — Registro FinOps determinístico pós-commit (JSONL-only, sem reescrever HEAD)',
-  'if [ "${AEGIS_POST_COMMIT_ACTIVE:-0}" = "1" ]; then',
-  '  exit 0',
-  'fi',
-  'if command -v node >/dev/null 2>&1; then',
-  '  if [ -f ".agents/scripts/compare-roi.mjs" ]; then',
-  '    node .agents/scripts/compare-roi.mjs --post-commit --no-auto-sync || true',
-  '  elif [ -f ".agent/scripts/compare-roi.mjs" ]; then',
-  '    node .agent/scripts/compare-roi.mjs --post-commit --no-auto-sync || true',
-  '  elif [ -f "scripts/compare-roi.mjs" ]; then',
-  '    node scripts/compare-roi.mjs --post-commit --no-auto-sync || true',
-  '  elif [ -f "templates/scripts/compare-roi.mjs" ]; then',
-  '    node templates/scripts/compare-roi.mjs --post-commit --no-auto-sync || true',
-  '  fi',
-  'fi',
-  'exit 0',
-  '',
-].join('\n');
-
-/**
- * Instala Git hook `.git/hooks/pre-commit` compatível com worktrees (resolve `.agents/scripts` -> `.agent/scripts` -> `scripts`, fail-closed).
- * Exemplo: installGitPreCommitHook(targetDir, { force: false, upgrade: true });
- * @param {string} targetDir
- * @param {{ force?: boolean; upgrade?: boolean }} [options]
- */
-export function installGitPreCommitHook(targetDir, { force = false, upgrade = false } = {}) {
-  const hooksDir = resolveGitHooksDir(targetDir);
-  if (!hooksDir) return;
-  fs.mkdirSync(hooksDir, { recursive: true });
-  const hookPath = path.join(hooksDir, 'pre-commit');
-  if (!canOverwriteHookFile({ hookPath, force, upgrade, marker: 'aegis-hook-guard' })) return;
-  fs.writeFileSync(hookPath, PRE_COMMIT_HOOK_SCRIPT, { encoding: 'utf8', mode: 0o755 });
-}
-
-/**
- * Instala Git hook `.git/hooks/post-commit` para registro FinOps JSONL-only (sem reescrever HEAD, GF-01/GF-07).
- * No `--upgrade` (sem `--force`), preserva hooks customizados que não pertençam ao Aegis.
- * @param {string} targetDir
- * @param {{ force?: boolean; upgrade?: boolean }} [options]
- */
-export function installGitPostCommitHook(targetDir, { force = false, upgrade = false } = {}) {
-  const hooksDir = resolveGitHooksDir(targetDir);
-  if (!hooksDir) return;
-  fs.mkdirSync(hooksDir, { recursive: true });
-  const hookPath = path.join(hooksDir, 'post-commit');
-  if (!canOverwriteHookFile({ hookPath, force, upgrade, marker: 'compare-roi.mjs' })) return;
-  fs.writeFileSync(hookPath, POST_COMMIT_HOOK_SCRIPT, { encoding: 'utf8', mode: 0o755 });
-}
-
-function runGitSafe(targetDir, args, extra = {}) {
-  try {
-    const stdout = execFileSync('git', args, {
-      cwd: targetDir,
-      encoding: 'utf8',
-      stdio: ['pipe', 'pipe', 'pipe'],
-      shell: false,
-      ...extra,
-    });
-    return { ok: true, stdout: stdout ?? '', error: '' };
-  } catch (err) {
-    const stderr = typeof err?.stderr === 'string' ? err.stderr.trim() : '';
-    const error = stderr.length > 0 ? stderr : String(err?.message ?? err);
-    return { ok: false, stdout: '', error };
-  }
-}
-
-function normalizeFsPath(p) {
-  const real = typeof fs.realpathSync.native === 'function' ? fs.realpathSync.native(p) : fs.realpathSync(p);
-  return process.platform === 'win32' ? real.toLowerCase() : real;
-}
-
-function isTargetGitRoot(targetDir) {
-  if (!fs.existsSync(path.join(targetDir, '.git'))) return false;
-  const top = runGitSafe(targetDir, ['rev-parse', '--show-toplevel']);
-  if (!top.ok || !top.stdout.trim()) return false;
-  try {
-    return normalizeFsPath(top.stdout.trim()) === normalizeFsPath(targetDir);
-  } catch (err) {
-    if (process.env.AEGIS_DEBUG) cliPrint(`[debug] realpathSync falhou: ${err.message}`);
-    return false;
-  }
-}
-
-function hasExistingPreCommitHook(targetDir) {
-  const customHooks = runGitSafe(targetDir, ['config', '--get', 'core.hooksPath']);
-  if (customHooks.ok && customHooks.stdout.trim()) {
-    const customDir = path.resolve(targetDir, customHooks.stdout.trim());
-    if (fs.existsSync(path.join(customDir, 'pre-commit'))) return true;
-  }
-  const hooksDir = resolveGitHooksDir(targetDir);
-  return Boolean(hooksDir && fs.existsSync(path.join(hooksDir, 'pre-commit')));
-}
-
-function parsePorcelainZPaths(rawOutput) {
-  if (!rawOutput) return [];
-  const tokens = rawOutput.split('\0');
-  const seen = new Set();
-  for (let i = 0; i < tokens.length; i++) {
-    const entry = tokens[i];
-    if (entry.length < MIN_PORCELAIN_ENTRY_LEN) continue;
-    const status = entry.slice(0, 2);
-    const filePath = entry.slice(3);
-    if (filePath) seen.add(filePath);
-    if ((status.includes('R') || status.includes('C')) && tokens[i + 1]) {
-      seen.add(tokens[i + 1]);
-      i += 1;
-    }
-  }
-  return Array.from(seen);
-}
-
-function inspectGitBootstrapState(targetDir) {
-  if (!isTargetGitRoot(targetDir)) {
-    return { isRepoRoot: false, wasClean: false, hadPreCommitHook: false };
-  }
-  const status = runGitSafe(targetDir, ['status', '--porcelain=v1', '-z', '-uall']);
-  return {
-    isRepoRoot: true,
-    wasClean: status.ok && status.stdout.length === 0,
-    hadPreCommitHook: hasExistingPreCommitHook(targetDir),
-  };
-}
-
-function rollbackStagedPaths(targetDir, paths) {
-  if (paths.length === 0) return;
-  const hasHead = runGitSafe(targetDir, ['rev-parse', '--verify', 'HEAD']).ok;
-  for (let i = 0; i < paths.length; i += GIT_ROLLBACK_CHUNK_SIZE) {
-    const chunk = paths.slice(i, i + GIT_ROLLBACK_CHUNK_SIZE);
-    const cmd = hasHead ? ['reset', '-q', 'HEAD', '--', ...chunk] : ['rm', '--cached', '-q', '--', ...chunk];
-    runGitSafe(targetDir, cmd);
-  }
-}
-
-function commitBootstrapChanges({ targetDir, mode }) {
-  const status = runGitSafe(targetDir, ['status', '--porcelain=v1', '-z', '-uall']);
-  if (!status.ok) return { committed: false, reason: status.error };
-  const paths = parsePorcelainZPaths(status.stdout);
-  if (paths.length === 0) {
-    cliPrint('ℹ️  [Aegis --commit] Nenhuma alteração rastreável para commitar.');
-    return { committed: false, reason: 'no_changes' };
-  }
-  const addRes = runGitSafe(targetDir, ['add', '--pathspec-from-file=-', '--pathspec-file-nul'], {
-    input: `${paths.join('\0')}\0`,
-  });
-  if (!addRes.ok) return { committed: false, reason: addRes.error };
-  const verb = mode === 'upgrade' ? 'upgrade' : 'install';
-  const msg = `chore(aegis): ${verb} Aegis Harness v${HARNESS_DISPLAY_VERSION}`;
-  const commitRes = runGitSafe(targetDir, ['commit', '-m', msg]);
-  if (!commitRes.ok) {
-    rollbackStagedPaths(targetDir, paths);
-    cliPrint(`⚠️  [Aegis --commit] Commit não concluído (staging revertido, sem --no-verify): ${commitRes.error.split('\n')[0]}`);
-    return { committed: false, reason: commitRes.error };
-  }
-  cliPrint(`✅ [Aegis --commit] Commit isolado criado (${paths.length} arquivo(s)): "${msg}"`);
-  return { committed: true, reason: '' };
-}
-
-function installBootstrapGitHooks(targetDir, opts) {
-  const hookOpts = { force: opts.force, upgrade: opts.upgrade };
-  installGitPreCommitHook(targetDir, hookOpts);
-  if (opts.withFinops) installGitPostCommitHook(targetDir, hookOpts);
-}
-
-function resolveCommitSkipNotice(opts, gitState) {
-  if (!opts.commit) return '💡 [Próximo Passo] Revise `git status` e faça um commit isolado do Aegis antes da primeira feature (ou use `--commit` em árvores limpas).';
-  if (!gitState.isRepoRoot) return '⚠️  [Aegis --commit] Pasta alvo não é raiz de um repositório Git — commit ignorado.';
-  if (!gitState.wasClean) return '⚠️  [Aegis --commit] Árvore Git já possuía alterações prévias — commit automático recusado para preservar seu trabalho.';
-  return '';
-}
-
-function finalizeBootstrapGitState({ targetDir, opts, gitState }) {
-  const skipNotice = resolveCommitSkipNotice(opts, gitState);
-  if (skipNotice) {
-    installBootstrapGitHooks(targetDir, opts);
-    cliPrint(skipNotice);
-    return;
-  }
-  const mode = opts.upgrade ? 'upgrade' : 'install';
-  const hookOpts = { force: opts.force, upgrade: opts.upgrade };
-  if (!gitState.hadPreCommitHook) {
-    commitBootstrapChanges({ targetDir, mode });
-    installBootstrapGitHooks(targetDir, opts);
-    return;
-  }
-  installGitPreCommitHook(targetDir, hookOpts);
-  commitBootstrapChanges({ targetDir, mode });
-  if (opts.withFinops) installGitPostCommitHook(targetDir, hookOpts);
-}
-
 async function reconcileMarkdownOnUpgrade({ targetPath, relPath, templateContent, force, upgrade, interactive, diffs }) {
   if (!fs.existsSync(targetPath) || force) {
     fs.mkdirSync(path.dirname(targetPath), { recursive: true });
@@ -834,6 +704,7 @@ function createHarnessConfigObject(stack, agentHost) {
   return {
     harness: 'aegis-harness',
     version: HARNESS_CONFIG_VERSION,
+    cleanCodeProfile: 'general',
     agentHost,
     language: stack.language,
     stackSummary: stack.stackSummary,
@@ -897,7 +768,10 @@ function resyncThreatHashIfClean(targetDir, wasCleanBeforeUpgrade) {
 async function installCoreArtifacts({ opts, stack, agentHost, agentDirName, forceMotor, upgradeDiffs }) {
   const wasThreatClean = capturePreUpgradeThreatState(opts);
   copyTemplateScripts(opts.target, { force: forceMotor, hasPython: Boolean(stack.hasPython), withFinops: Boolean(opts.withFinops), agentDirName });
-  if (opts.upgrade) cleanupLegacyRootScripts(opts.target);
+  if (opts.upgrade) {
+    cleanupLegacyRootScripts(opts.target);
+    cleanupRetiredManagedScripts(opts.target, agentDirName);
+  }
   installDocsAndConfigs(opts.target, stack, { force: opts.force, forceHooks: forceMotor, strictTools: Boolean(opts.strictTools), withFinops: Boolean(opts.withFinops), agentDirName });
   await installModularRules(opts.target, { force: opts.force, upgrade: opts.upgrade, interactive: opts.interactive, diffs: upgradeDiffs });
   await writeHarnessAndConstitution(opts.target, stack, { force: opts.force, upgrade: opts.upgrade, interactive: opts.interactive, agentHost, agentDirName, diffs: upgradeDiffs });
@@ -924,7 +798,7 @@ async function runBootstrapCli() {
   const upgradeDiffs = [];
   await installCoreArtifacts({ opts, stack, agentHost, agentDirName, forceMotor, upgradeDiffs });
   setupRecommendedMcps({ harnessRoot: HARNESS_ROOT, targetDir: opts.target, agentHost, setupMcp: opts.setupMcp, mcpGlobalPath: opts.mcpGlobalPath, print: cliPrint });
-  finalizeBootstrapGitState({ targetDir: opts.target, opts, gitState });
+  finalizeBootstrapGitState({ targetDir: opts.target, opts, gitState, displayVersion: HARNESS_DISPLAY_VERSION, print: cliPrint });
   reportUpgradeDiffs(opts.target, upgradeDiffs);
   cliPrint(`🎉 [Aegis Harness v${HARNESS_DISPLAY_VERSION} | host=${agentHost} | stack=${stack.language}] ${opts.upgrade ? 'Upgrade do motor concluído' : 'Instalação concluída'} em ${opts.target}!`);
 }

@@ -127,4 +127,31 @@ describe('Living Docs Governance — Estado Atual In-Place (Anti-Tripona & Stale
       fs.rmSync(repoDir, { recursive: true, force: true });
     }
   });
+
+  it('Cenário 6: BDD-09 & BDD-09b (GF-09) — bloqueia link relativo para alvo gitignored em README.md versionado e isenta doc que é ele próprio gitignored', () => {
+    const repoDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-ld-gitignored-404-'));
+    try {
+      fs.mkdirSync(path.join(repoDir, 'docs'), { recursive: true });
+      fs.writeFileSync(path.join(repoDir, '.gitignore'), 'docs/FINOPS_HISTORY.md\ndocs/TCC_AEGIS_HARNESS_ABNT.md\n', 'utf8');
+      fs.writeFileSync(path.join(repoDir, 'docs', 'FINOPS_HISTORY.md'), '# FinOps\n', 'utf8');
+      fs.writeFileSync(path.join(repoDir, 'README.md'), '# Repo\nVeja [FinOps](./docs/FINOPS_HISTORY.md).\n', 'utf8');
+      fs.writeFileSync(path.join(repoDir, 'docs', 'TCC_AEGIS_HARNESS_ABNT.md'), '# TCC\nVeja [FinOps](./FINOPS_HISTORY.md).\n', 'utf8');
+
+      // 1. README.md versionado tocado com link para alvo gitignored -> bloqueia (404 no GitHub)
+      const blocked = checkLivingDocsHealth(repoDir, { touchedFiles: ['README.md', 'docs/TCC_AEGIS_HARNESS_ABNT.md'] });
+      assert.equal(blocked.ok, false);
+      assert.equal(blocked.violations.length, 1);
+      assert.equal(blocked.violations[0].file, 'README.md');
+      assert.match(blocked.violations[0].reason, /gitignored|404/i);
+      assert.equal(blocked.warnings.length, 0, 'BDD-09b: doc gitignored não deve gerar warning nem violação');
+
+      // 2. Apenas doc gitignored tocado -> sem violações em docs gitignored (README.md intocado gera apenas warning)
+      const onlyIgnoredTouched = checkLivingDocsHealth(repoDir, { touchedFiles: ['docs/TCC_AEGIS_HARNESS_ABNT.md'] });
+      assert.equal(onlyIgnoredTouched.ok, true);
+      assert.equal(onlyIgnoredTouched.violations.length, 0);
+      assert.equal(onlyIgnoredTouched.warnings.length, 1);
+    } finally {
+      fs.rmSync(repoDir, { recursive: true, force: true });
+    }
+  });
 });

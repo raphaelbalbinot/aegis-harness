@@ -1,6 +1,6 @@
 {
   "name": "aegis-harness",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "description": "Adversarial Engineering Governance & Intelligent Skills — Polyglot AI Engineering Harness",
   "license": "MIT",
   "type": "module",
@@ -11,7 +11,7 @@
     "node": ">=20.0.0"
   },
   "scripts": {
-    "test": "node --test tests/governance/*.test.mjs",
+    "test": "node --test --test-concurrency=8 tests/governance/*.test.mjs",
     "simulate": "node scripts/simulate-efficacy.mjs",
     "audit:clean-code": "node skills/sovereign/clean-code-audit/scripts/scan-clean-code.mjs --changed --enforce-zero-rules",
     "audit:verify": "node templates/scripts/audit-verify.mjs",

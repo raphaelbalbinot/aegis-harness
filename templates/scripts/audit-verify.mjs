@@ -8,8 +8,14 @@ import {
   checkRuleFilesBudget,
   checkSkillsFrontmatterBudget,
   diagnoseParallelIssueBlocker,
-  recordGateStamp,
 } from './aegis-hook-guard.mjs';
+import {
+  listPorcelainEntries,
+  recordGateStamp,
+  resolveGitDir,
+  resolveWinExecutable,
+  validateSafeCommand,
+} from './aegis-runtime-core.mjs';
 import { isSecuritySurfaceFile } from './blast-radius.mjs';
 import { runDifferentialMutationCheck } from './aegis-diff-mutator.mjs';
 import { checkHallmarkUiCompliance } from './hallmark-ui-sensor.mjs';
@@ -30,59 +36,30 @@ const SURFACE_HASH_RE = /<!--\s*aegis-surface-hash:\s*([a-z0-9_-]+)\s*-->/i;
 const MONITORED_AGENT_SCRIPTS_RE = /^\.agents?\/scripts(?:\/|$)/;
 const ALLOWED_VACCINE_PREFIX_RE = /^(?:rules|tests|scripts|\.agents?\/scripts)\//;
 const VACCINE_ASSERT_RE = /\b(?:assert|expect|rule:|pattern:)/i;
-const ALLOWED_BINS = new Set(['node', 'npm', 'npx', 'pnpm', 'yarn', 'python', 'python3', 'pytest', '.venv/Scripts/python.exe', '.venv/bin/python', '.venv/Scripts/pytest.exe', '.venv/bin/pytest', 'uv', 'ruff', 'mypy', 'php', 'composer', 'phpunit', 'pest', 'phpstan', 'vendor/bin/phpunit', 'vendor/bin/pest', 'vendor/bin/phpstan', 'go', 'cargo', 'mvn', 'gradle', 'dotnet', 'flutter', 'dart', 'swift']);
-const METACHARS = /([;|&><$`'"\r\n])/;
-const EVAL_FLAGS = new Set(['-e', '--eval', '-p', '--print', '-c', '-r', '--require', '--import']);
-const TOKEN_REGEX = /^[a-zA-Z0-9_./\\@:=+-]+$/;
-
-function parseGateCommand(command) {
-  const args = Array.isArray(command) ? command : command.split(/\s+/).filter(Boolean);
-  if (args.length === 0) throw new Error('Vazio', { cause: 'empty_command' });
-  return args;
-}
-
-function validateSafety(args) {
-  const executable = args[0];
-  if (!ALLOWED_BINS.has(executable)) return false;
-  for (const token of args) {
-    if (METACHARS.test(token)) return false;
-    const flagName = token.split('=')[0];
-    if (EVAL_FLAGS.has(flagName) && ['node', 'python', 'python3', 'php'].includes(executable)) return false;
-  }
-  return true;
-}
-
-function resolveWinCommand(executable, args, cwd) {
-  if (executable === 'npm' || executable === 'npx') {
-    const cliScript = `${executable}-cli.js`;
-    const binPath = path.join(path.dirname(process.execPath), 'node_modules', 'npm', 'bin', cliScript);
-    return { bin: process.execPath, finalArgs: [binPath, ...args.slice(1)] };
-  }
-  try {
-    const whereOut = execFileSync('where.exe', [executable], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
-    const resolvedPath = (whereOut.split('\r\n')[0] ?? '');
-    if (resolvedPath.endsWith('.cmd') || resolvedPath.endsWith('.bat')) {
-      for (const token of args) {
-        if (!TOKEN_REGEX.test(token)) throw new Error('Invalido', { cause: 'untrusted_input' });
-      }
-      return { bin: process.env.ComSpec ?? 'cmd.exe', finalArgs: ['/d', '/s', '/c', resolvedPath, ...args.slice(1)] };
-    }
-  } catch (error) {
-    // Falha silenciosa
-  }
-  return { bin: executable, finalArgs: args.slice(1) };
-}
-
 const MAX_GATE_BUFFER = 64 * 1024 * 1024;
 const HEARTBEAT_INTERVAL_MS = 30000;
 
+function resolveLocalRepoExecutable(rawBin, cwd) {
+  if (!rawBin.includes('/')) return rawBin;
+  if (process.platform === 'win32' && fs.existsSync(path.join(cwd, `${rawBin}.bat`))) {
+    return path.join(cwd, `${rawBin}.bat`);
+  }
+  const absCandidate = path.join(cwd, rawBin);
+  return fs.existsSync(absCandidate) ? absCandidate : rawBin;
+}
+
+function resolveValidatedGateSpec(command, cwd) {
+  const check = validateSafeCommand(command);
+  if (!check.ok) {
+    throw new Error(`Gate bloqueado: recebido ${JSON.stringify(command)}, esperado comando seguro (${check.reason}).`, { cause: 'unsafe_command' });
+  }
+  const localBin = resolveLocalRepoExecutable(check.bin, cwd);
+  return resolveWinExecutable(localBin, check.baseArgs);
+}
+
 function resolveGitCachePath(repoRoot) {
-  const dotGit = path.join(repoRoot, '.git');
-  if (!fs.existsSync(dotGit)) return null;
   try {
-    if (fs.statSync(dotGit).isDirectory()) return path.join(dotGit, 'aegis-gate-cache.json');
-    const match = fs.readFileSync(dotGit, 'utf8').match(/^gitdir:\s*(.+)$/im);
-    return match ? path.join(path.resolve(repoRoot, match[1].trim()), 'aegis-gate-cache.json') : null;
+    return path.join(resolveGitDir(repoRoot), 'aegis-gate-cache.json');
   } catch {
     return null;
   }
@@ -119,18 +96,16 @@ function inferGateScope(gate) {
 function computeGateScopeHash(repoRoot, gate) {
   const scope = inferGateScope(gate);
   try {
-    const head = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repoRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
-    const status = execFileSync('git', ['status', '--porcelain', '--', scope], { cwd: repoRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
-    const hasher = crypto.createHash('sha256').update(`${gate.command}\0${head}\0${status}\0`, 'utf8');
-    for (const line of status.split(/\r?\n/)) {
-      if (!line.trim()) continue;
-      const rawPath = line.slice(3).trim();
-      const rel = rawPath.includes(' -> ') ? rawPath.split(' -> ').pop().trim() : rawPath;
-      const abs = path.resolve(repoRoot, rel.replace(/^"+|"+$/g, ''));
-      if (fs.existsSync(abs) && fs.statSync(abs).isFile()) {
-        hasher.update(rel).update(fs.readFileSync(abs));
+    const head = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repoRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], shell: false }).trim();
+    const entries = listPorcelainEntries(repoRoot, scope === '.' ? {} : { pathspecs: [scope] });
+    const statusKey = entries.map((e) => `${e.statusXY}:${e.origPath ?? ''}->${e.path}`).join('\0');
+    const hasher = crypto.createHash('sha256').update(`${gate.command}\0${head}\0${statusKey}\0`, 'utf8');
+    for (const entry of entries) {
+      const abs = path.resolve(repoRoot, entry.path);
+      if (!entry.statusXY.includes('D') && fs.existsSync(abs) && fs.statSync(abs).isFile()) {
+        hasher.update(entry.path).update(fs.readFileSync(abs));
       } else {
-        hasher.update(`${rel}:DELETED`);
+        hasher.update(`${entry.path}:DELETED`);
       }
     }
     return hasher.digest('hex');
@@ -140,20 +115,19 @@ function computeGateScopeHash(repoRoot, gate) {
 }
 
 function runGateCommand(command, cwd) {
-  const args = parseGateCommand(command);
-  if (!validateSafety(args)) throw new Error('Bloqueado', { cause: 'unsafe_command' });
-  const isWin = process.platform === 'win32';
-  const { bin, finalArgs } = isWin ? resolveWinCommand(args[0], args, cwd) : { bin: args[0], finalArgs: args.slice(1) };
+  const { bin, finalArgs } = resolveValidatedGateSpec(command, cwd);
   return execFileSync(bin, finalArgs, { cwd, shell: false, timeout: TIMEOUT_MS, stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', maxBuffer: MAX_GATE_BUFFER });
 }
 
 function runGateCommandAsync(command, cwd, signal) {
-  const args = parseGateCommand(command);
-  if (!validateSafety(args)) return Promise.reject(new Error('Bloqueado', { cause: 'unsafe_command' }));
-  const isWin = process.platform === 'win32';
-  const { bin, finalArgs } = isWin ? resolveWinCommand(args[0], args, cwd) : { bin: args[0], finalArgs: args.slice(1) };
+  let spec;
+  try {
+    spec = resolveValidatedGateSpec(command, cwd);
+  } catch (err) {
+    return Promise.reject(err);
+  }
   return new Promise((resolve, reject) => {
-    execFile(bin, finalArgs, { cwd, shell: false, timeout: TIMEOUT_MS, encoding: 'utf8', maxBuffer: MAX_GATE_BUFFER, signal }, (err, stdout, stderr) => {
+    execFile(spec.bin, spec.finalArgs, { cwd, shell: false, timeout: TIMEOUT_MS, encoding: 'utf8', maxBuffer: MAX_GATE_BUFFER, signal }, (err, stdout, stderr) => {
       if (err) {
         const errObj = /** @type {any} */ (err);
         errObj.stdout = stdout;
@@ -487,6 +461,7 @@ function runThreatOnlyCli(repoRoot, syncThreat) {
 }
 
 const AUTOSYNC_SUBDIRS = ['backend', 'frontend', 'api', 'web', 'server', 'client', 'app', 'mobile'];
+const MONOREPO_CONTAINER_DIRS = ['packages', 'apps'];
 const FLUTTER_MANIFEST_RE = /^\s*flutter\s*:/m;
 const SIMPLE_MANIFEST_GATES = [
   ['Package.swift', 'Swift Test', 'swift test'],
@@ -494,6 +469,19 @@ const SIMPLE_MANIFEST_GATES = [
   ['Cargo.toml', 'Cargo Test', 'cargo test'],
   ['pom.xml', 'Java Test', 'mvn test'],
 ];
+const AUTOSYNC_TOOL_EQUIV = {
+  pytest: /\bpytest\b/,
+  'npm test': /\b(?:npm|pnpm|yarn|vitest|jest)\b.*\btest\b|\bvitest\b|\bjest\b/,
+  'gradle test': /\bgradlew?\b.*\btest\b/,
+  'mvn test': /\bmvnw?\b.*\btest\b/,
+  'dotnet test': /\bdotnet\s+test\b/,
+  'flutter test': /\bflutter\s+test\b/,
+  'dart test': /\bdart\s+test\b/,
+  'swift test': /\bswift\s+test\b/,
+  'go test ./...': /\bgo\s+test\b/,
+  'cargo test': /\bcargo\s+test\b/,
+  'vendor/bin/phpunit': /\b(?:phpunit|pest|composer\s+test)\b/,
+};
 
 function detectJsAndPyGates(dirPath, relPrefix, suffix) {
   const gates = [];
@@ -537,10 +525,59 @@ function detectManifestGatesInDir(dirPath, relPrefix = '') {
   for (const [marker, label, command] of SIMPLE_MANIFEST_GATES) {
     if (fs.existsSync(path.join(dirPath, marker))) gates.push({ name: `${label}${suffix}`, command });
   }
+  if (fs.existsSync(path.join(dirPath, 'phpunit.xml')) || fs.existsSync(path.join(dirPath, 'phpunit.xml.dist'))) {
+    const phpCmd = relPrefix ? `vendor/bin/phpunit -c ${relPrefix}` : 'vendor/bin/phpunit';
+    gates.push({ name: `PHPUnit Suite${suffix}`, command: phpCmd });
+  }
   if (fs.existsSync(dirPath) && fs.readdirSync(dirPath).some((f) => f.endsWith('.csproj') || f.endsWith('.sln'))) {
-    gates.push({ name: `Dotnet Test${suffix}`, command: 'dotnet test' });
+    gates.push({ name: `Dotnet Test${suffix}`, command: relPrefix ? `dotnet test ${relPrefix}` : 'dotnet test' });
   }
   return gates;
+}
+
+function listImmediateChildSubdirs(repoRoot, containerRel) {
+  const containerAbs = path.join(repoRoot, containerRel);
+  if (!fs.existsSync(containerAbs) || !fs.statSync(containerAbs).isDirectory()) return [];
+  return fs.readdirSync(containerAbs, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && !entry.name.startsWith('.') && entry.name !== 'node_modules')
+    .map((entry) => `${containerRel}/${entry.name}`);
+}
+
+function readRootWorkspacePatterns(repoRoot) {
+  const pkgPath = path.join(repoRoot, 'package.json');
+  if (!fs.existsSync(pkgPath)) return [];
+  try {
+    const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
+    const raw = Array.isArray(pkg?.workspaces) ? pkg.workspaces : pkg?.workspaces?.packages;
+    return Array.isArray(raw) ? raw.filter((item) => typeof item === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+function expandWorkspacePatternRelDirs(repoRoot, rawPattern) {
+  const norm = rawPattern.trim().replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/+$/, '');
+  if (!norm || norm.startsWith('!') || norm.includes('..')) return [];
+  if (norm.endsWith('/*') || norm.endsWith('/**')) {
+    return listImmediateChildSubdirs(repoRoot, norm.replace(/\/\*\*?$/, ''));
+  }
+  const absTarget = path.join(repoRoot, norm);
+  return fs.existsSync(absTarget) && fs.statSync(absTarget).isDirectory() ? [norm] : [];
+}
+
+function collectAutoSyncCandidateRelDirs(repoRoot) {
+  const candidates = new Set();
+  for (const sub of AUTOSYNC_SUBDIRS) {
+    const subPath = path.join(repoRoot, sub);
+    if (fs.existsSync(subPath) && fs.statSync(subPath).isDirectory()) candidates.add(sub);
+  }
+  for (const container of MONOREPO_CONTAINER_DIRS) {
+    for (const rel of listImmediateChildSubdirs(repoRoot, container)) candidates.add(rel);
+  }
+  for (const pattern of readRootWorkspacePatterns(repoRoot)) {
+    for (const rel of expandWorkspacePatternRelDirs(repoRoot, pattern)) candidates.add(rel);
+  }
+  return Array.from(candidates);
 }
 
 /**
@@ -554,16 +591,18 @@ export function syncDetectedStacksToConfig(repoRoot, configPath) {
   if (config.autoSyncStacks === false) return [];
   const existing = Array.isArray(config.gates) ? config.gates : [];
   const existingCmds = existing.map((g) => (typeof g?.command === 'string' ? g.command.trim() : ''));
-  const TOOL_EQUIV = { pytest: /\bpytest\b/, 'npm test': /\b(?:npm|pnpm|yarn|vitest|jest)\b.*\btest\b|\bvitest\b|\bjest\b/, 'gradle test': /\bgradlew?\b.*\btest\b/, 'mvn test': /\bmvnw?\b.*\btest\b/, 'dotnet test': /\bdotnet\s+test\b/, 'flutter test': /\bflutter\s+test\b/, 'dart test': /\bdart\s+test\b/, 'swift test': /\bswift\s+test\b/, 'go test ./...': /\bgo\s+test\b/, 'cargo test': /\bcargo\s+test\b/ };
-  const hasEquivalentGate = (cmd) => existingCmds.some((e) => e === cmd || Boolean(TOOL_EQUIV[cmd]?.test(e)));
+  const hasEquivalentGate = (cmd) => existingCmds.some((e) => e === cmd || Boolean(AUTOSYNC_TOOL_EQUIV[cmd]?.test(e)));
   const discovered = [...detectManifestGatesInDir(repoRoot, '')];
-  for (const sub of AUTOSYNC_SUBDIRS) {
-    const subPath = path.join(repoRoot, sub);
-    if (fs.existsSync(subPath) && fs.statSync(subPath).isDirectory()) {
-      discovered.push(...detectManifestGatesInDir(subPath, sub));
-    }
+  for (const relSub of collectAutoSyncCandidateRelDirs(repoRoot)) {
+    discovered.push(...detectManifestGatesInDir(path.join(repoRoot, relSub), relSub));
   }
-  const added = discovered.filter((g) => !hasEquivalentGate(g.command.trim()));
+  const seenCmds = new Set(existingCmds);
+  const added = discovered.filter((g) => {
+    const cmd = g.command.trim();
+    if (seenCmds.has(cmd) || hasEquivalentGate(cmd)) return false;
+    seenCmds.add(cmd);
+    return true;
+  });
   if (added.length > 0) {
     config.gates = [...existing, ...added];
     fs.writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`, 'utf8');
@@ -599,16 +638,7 @@ function failWithRemediationList(eventName, violations) {
 
 function collectGitTouchedRelPaths(repoRoot) {
   if (!fs.existsSync(path.join(repoRoot, '.git'))) return [];
-  try {
-    const out = execFileSync('git', ['status', '--porcelain'], { cwd: repoRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], shell: false });
-    return out
-      .split(/\r?\n/)
-      .map((l) => l.replace(/^\s*(?:\?\?|[MADRCU?!]{1,2})\s+/, '').trim().replace(/^"+|"+$/g, ''))
-      .map((p) => (p.includes(' -> ') ? p.split(' -> ').pop()?.trim() ?? '' : p).replace(/\\/g, '/'))
-      .filter(Boolean);
-  } catch {
-    return [];
-  }
+  return listPorcelainEntries(repoRoot).map((entry) => entry.path).filter(Boolean);
 }
 
 function runCrossCuttingSensors(repoRoot) {

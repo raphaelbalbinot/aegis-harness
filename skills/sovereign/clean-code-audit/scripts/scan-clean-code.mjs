@@ -2,10 +2,10 @@
 /**
  * scan-clean-code.mjs
  *
- * Motor determinístico híbrido da skill `clean-code-audit` (Issue #121).
- * Audita código-fonte (TypeScript/JavaScript, Python, Ruby) contra as 22 Regras
- * de Clean Code, AI-Friendly Engineering & Serverless Anti-Freeze, classificando
- * cada desvio por Severidade e Facilidade / Risco de Regressão (🟢 Quick Win,
+ * Motor determinístico híbrido da skill `clean-code-audit` (10 stacks + Ruby).
+ * Audita código-fonte (TS/JS, Python, Go, Rust, Java, Kotlin, C#, Dart, Swift, PHP, Ruby)
+ * contra as 22 Regras de Clean Code, AI-Friendly Engineering & Perfis (`general` | `serverless`),
+ * classificando cada desvio por Severidade e Facilidade / Risco de Regressão (🟢 Quick Win,
  * 🟡 Refatoração Local, 🔴 Estrutural) e emitindo o Ranking Top 5 Hotspots.
  *
  * Exemplos de uso:
@@ -74,8 +74,20 @@ export const ZERO_TOLERANCE_RULE_IDS = [
   'R22',
 ];
 
-const SUPPORTED_EXTENSIONS = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.py', '.rb', '.php']);
-const IGNORED_DIRS = new Set(['node_modules', '.next', 'dist', 'build', 'coverage', '.git', '.firebase', 'playwright-report', 'test-results', 'scratch', 'vendor', 'fallback-cache', '.agents', '.agent', '.venv', 'venv', '__pycache__', '.pytest_cache']);
+const SUPPORTED_EXTENSIONS = new Set([
+  '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs',
+  '.py', '.rb', '.php', '.go', '.rs', '.java',
+  '.kt', '.cs', '.dart', '.swift',
+]);
+const POLYGLOT_BRACE_EXTENSIONS = new Set(['.go', '.rs', '.java', '.kt', '.cs', '.dart', '.swift', '.php']);
+const VALID_PROFILES = new Set(['general', 'serverless']);
+const MAX_PROFILE_WALK_DEPTH = 6;
+const IGNORED_DIRS = new Set([
+  'node_modules', '.next', 'dist', 'build', 'coverage', '.git', '.firebase',
+  'playwright-report', 'test-results', 'scratch', 'vendor', 'fallback-cache',
+  '.agents', '.agent', '.venv', 'venv', '__pycache__', '.pytest_cache',
+  '.dart_tool', '.gradle',
+]);
 const VAGUE_DIRECTORY_NAMES = new Set(['misc', 'helpers2', 'util2', 'utils2', 'stuff', 'temp', 'tmp', 'dump', 'old']);
 const GENERIC_IDENTIFIER_NAMES = new Set(['data', 'temp', 'tmp', 'info', 'obj', 'val', 'stuff']);
 const ALLOWED_NUMERIC_LITERALS = new Set([0, 1, 2, 3, -1, 10, 16, 36, 60, 100, 200, 201, 204, 300, 500, 400, 401, 403, 404, 409, 422, 429, 502, 503, 504]);
@@ -102,10 +114,10 @@ const CRAP_WARN_THRESHOLD = 10;
 const CYCLOMATIC_NO_COV_WARN_THRESHOLD = 15;
 const CRAP_CRITICAL_THRESHOLD = 30;
 const FORBIDDEN_TEST_FILE_PATTERNS = [
-  /issue-?\d+/i,
-  /pr-?\d+/i,
-  /task-?\d+/i,
-  /fatia-?\d+/i,
+  /issue[-_]?\d+/i,
+  /pr[-_]?\d+/i,
+  /task[-_]?\d+/i,
+  /fatia[-_]?\d+/i,
 ];
 const LIFECYCLE_BOOLEAN_FLAGS = new Set([
   'isLoading',
@@ -178,10 +190,13 @@ function stripStringsAndComments(line) {
 
 function isTestFilePath(filePath) {
   const norm = filePath.replace(/\\/g, '/');
+  if (norm.includes('/tests/') || norm.includes('/test/') || norm.includes('/e2e/fixtures/')) {
+    return true;
+  }
   return (
-    norm.includes('/tests/') ||
-    norm.includes('/e2e/fixtures/') ||
-    /\.(test|spec|mcp)\.(ts|tsx|js|jsx|mjs)$/.test(norm)
+    /\.(test|spec|mcp)\.(ts|tsx|js|jsx|mjs|cjs)$/.test(norm) ||
+    /(?:_test\.(?:go|rs|dart|py)|Tests?\.(?:java|kt|cs|swift|php))$/.test(norm) ||
+    /(?:^|\/)test_[^/]+\.py$/.test(norm)
   );
 }
 
@@ -196,8 +211,23 @@ function isTestOrClientOnlyFile(filePath, lines) {
   return firstMeaningfulLines.some((l) => /^['"]use client['"];?$/.test(l));
 }
 
+function parsePorcelainZPaths(rawOut) {
+  const tokens = rawOut.split('\0');
+  const relPaths = [];
+  for (let idx = 0; idx < tokens.length; idx += 1) {
+    const entry = tokens[idx];
+    if (entry.length < 4) continue;
+    const status = entry.slice(0, 2);
+    const relPath = entry.slice(3);
+    if (status[0] === 'R' || status[0] === 'C') idx += 1;
+    if (!status.includes('D')) relPaths.push(relPath);
+  }
+  return relPaths;
+}
+
 /**
  * Resolve a lista de arquivos de código-fonte modificados ou não rastreados no Git (`--changed`).
+ * Usa `-z -uall` (delimitado por NUL) para suportar caminhos UTF-8 acentuados sem escape octal.
  * Exemplo: const changed = resolveChangedFiles(process.cwd());
  *
  * @param {string} cwd Diretório raiz do repositório Git
@@ -205,20 +235,14 @@ function isTestOrClientOnlyFile(filePath, lines) {
  */
 export function resolveChangedFiles(cwd = process.cwd()) {
   try {
-    const out = execFileSync('git', ['status', '--porcelain'], {
+    const out = execFileSync('git', ['status', '--porcelain=v1', '-z', '-uall'], {
       cwd,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],
       shell: false,
     });
-    return out
-      .split(/\r?\n/)
-      .filter((rawLine) => rawLine.length >= 4 && !rawLine.slice(0, 2).includes('D'))
-      .map((rawLine) => {
-        const rawRel = rawLine.slice(3);
-        const unquoted = rawRel.startsWith('"') ? JSON.parse(rawRel) : rawRel;
-        return path.resolve(cwd, unquoted);
-      })
+    return parsePorcelainZPaths(out)
+      .map((relPath) => path.resolve(cwd, relPath))
       .filter((fullPath) => {
         const relSegments = path.relative(cwd, fullPath).split(/[/\\]/);
         if (relSegments.some((seg) => IGNORED_DIRS.has(seg))) return false;
@@ -228,6 +252,47 @@ export function resolveChangedFiles(cwd = process.cwd()) {
     const reason = err instanceof Error ? err.message : String(err);
     throw new Error(`Falha ao consultar git status em resolveChangedFiles: recebido cwd=${cwd}, erro=${reason}`, { cause: err });
   }
+}
+
+function readProfileFromConfigDir(dirPath) {
+  const cfgPath = path.join(dirPath, 'harness.config.json');
+  if (!fs.existsSync(cfgPath)) return null;
+  try {
+    const parsed = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+    const configured = parsed?.cleanCodeProfile;
+    return VALID_PROFILES.has(configured) ? configured : null;
+  } catch (err) {
+    if (process.env.AEGIS_DEBUG === '1') {
+      process.stderr.write(`${JSON.stringify({ event: 'clean_code_profile_parse_warn', cfgPath, error: String(err) })}\n`);
+    }
+    return null;
+  }
+}
+
+/**
+ * Resolve o perfil de regras (`general` | `serverless`) via argumento explícito ou `harness.config.json`.
+ * Exemplo: resolveCleanCodeProfile(process.cwd(), 'serverless') === 'serverless'
+ *
+ * @param {string} [startDir=process.cwd()] Diretório inicial para busca de `harness.config.json`
+ * @param {string} [explicitProfile] Perfil explícito (`general` | `serverless`)
+ * @returns {'general' | 'serverless'} Perfil ativo (padrão `'general'`)
+ */
+export function resolveCleanCodeProfile(startDir = process.cwd(), explicitProfile = undefined) {
+  if (explicitProfile !== undefined && explicitProfile !== '') {
+    if (!VALID_PROFILES.has(explicitProfile)) {
+      throw new Error(`Perfil inválido em --profile: recebido ${JSON.stringify(explicitProfile)}, esperado "general" ou "serverless".`);
+    }
+    return /** @type {'general' | 'serverless'} */ (explicitProfile);
+  }
+  let currentDir = path.resolve(startDir);
+  for (let step = 0; step < MAX_PROFILE_WALK_DEPTH; step += 1) {
+    const detected = readProfileFromConfigDir(currentDir);
+    if (detected) return /** @type {'general' | 'serverless'} */ (detected);
+    const parentDir = path.dirname(currentDir);
+    if (parentDir === currentDir) break;
+    currentDir = parentDir;
+  }
+  return 'general';
 }
 
 /**
@@ -343,66 +408,186 @@ function extractParamNames(rawParamSection) {
     .filter((name) => /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(name));
 }
 
+function fallbackPythonPositionalCount(rawParams) {
+  if (!rawParams.trim()) return 0;
+  let count = 0;
+  const parts = rawParams.split(',');
+  for (let idx = 0; idx < parts.length; idx += 1) {
+    const token = parts[idx].trim();
+    if (!token || token === '/' || token.startsWith('**')) continue;
+    if (token === '*' || token.startsWith('*')) break;
+    const pName = token.split(/[:=]/)[0].trim();
+    if (idx === 0 && (pName === 'self' || pName === 'cls')) continue;
+    count += 1;
+  }
+  return count;
+}
+
+function fallbackPythonDecisionPoints(cleanLine) {
+  const trimmed = cleanLine.trim();
+  if (!trimmed) return 0;
+  const branches = trimmed.match(/\b(?:if|elif|for|while|except|case)\b/g)?.length ?? 0;
+  const boolOps = trimmed.match(/\b(?:and|or)\b/g)?.length ?? 0;
+  return branches + boolOps;
+}
+
+function parsePythonDefSignature(lines, startIdx) {
+  const singleMatch = lines[startIdx].match(/^(\s*)(?:async\s+)?def\s+([A-Za-z0-9_]+)\s*\(([^)]*)\)\s*(->\s*[^:]+)?\s*:/);
+  if (singleMatch) {
+    return {
+      baseIndent: singleMatch[1].length,
+      fnName: singleMatch[2],
+      rawParams: singleMatch[3].trim(),
+      hasReturnHint: Boolean(singleMatch[4]),
+      bodyStartIdx: startIdx + 1,
+    };
+  }
+  const multiStart = lines[startIdx].match(/^(\s*)(?:async\s+)?def\s+([A-Za-z0-9_]+)\s*\(/);
+  if (!multiStart || multiStart[2].startsWith('_')) return null;
+  const rawParams = extractCompleteParamSection(lines, startIdx).trim();
+  for (let idx = startIdx + 1; idx < Math.min(lines.length, startIdx + 12); idx += 1) {
+    if (/\)\s*(?:->\s*[^:]+)?\s*:\s*(?:#.*)?$/.test(lines[idx])) {
+      return {
+        baseIndent: multiStart[1].length,
+        fnName: multiStart[2],
+        rawParams,
+        hasReturnHint: /->\s*[^:]+\s*:/.test(lines[idx]),
+        bodyStartIdx: idx + 1,
+      };
+    }
+  }
+  return null;
+}
+
+function advancePythonDocstring(trimmed, inDocstring) {
+  const tripleCount = (trimmed.match(/"""|'''/g) ?? []).length;
+  if (inDocstring) return { skipLine: true, nextInDocstring: tripleCount % 2 === 0 };
+  if (tripleCount > 0) return { skipLine: true, nextInDocstring: tripleCount % 2 === 1 };
+  return { skipLine: false, nextInDocstring: false };
+}
+
+function stripPythonLine(rawLine) {
+  return rawLine
+    .replace(DOUBLE_QUOTED_STR_RE, '""')
+    .replace(SINGLE_QUOTED_STR_RE, "''")
+    .replace(/#.*$/, '');
+}
+
+function measurePythonBodyMetrics(lines, bodyStartIdx, baseIndent, countDecisionFn) {
+  let logicLines = 0;
+  let maxNesting = 0;
+  let complexity = 1;
+  let inDocstring = false;
+  const controlIndents = [];
+  for (let idx = bodyStartIdx; idx < lines.length; idx += 1) {
+    const trimmed = lines[idx].trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    const indent = (lines[idx].match(/^(\s*)/)?.[1] ?? '').length;
+    if (!inDocstring && indent <= baseIndent) break;
+    const docStep = advancePythonDocstring(trimmed, inDocstring);
+    inDocstring = docStep.nextInDocstring;
+    if (docStep.skipLine) continue;
+    while (controlIndents.length > 0 && indent <= controlIndents[controlIndents.length - 1]) {
+      controlIndents.pop();
+    }
+    logicLines += 1;
+    complexity += countDecisionFn(stripPythonLine(lines[idx]));
+    if (/^(?:if|for|while|with|match)\b/.test(trimmed)) {
+      controlIndents.push(indent);
+      maxNesting = Math.max(maxNesting, controlIndents.length);
+    }
+  }
+  return { logicLines, maxNesting, complexity };
+}
+
+function buildPythonFunctionFindings(fileCtx, sig, startLine, metrics) {
+  const { filePath, coverageByFunction, polyglotMod } = fileCtx;
+  const out = [];
+  const countParamsFn = polyglotMod?.countPythonPositionalParams ?? fallbackPythonPositionalCount;
+  const positionalCount = countParamsFn(sig.rawParams);
+  const missingHints = !sig.hasReturnHint || (sig.rawParams.length > 0 && !sig.rawParams.includes(':') && sig.rawParams !== 'self' && sig.rawParams !== 'cls');
+  if (!isTestFilePath(filePath) && missingHints) {
+    out.push({
+      ruleId: 'R5',
+      severity: 'warning',
+      easeAndRisk: '🟡 Refatoração Local (Risco Baixo)',
+      file: filePath,
+      line: startLine,
+      message: `Função Python "${sig.fnName}" sem type hints explícitos nos parâmetros e/ou retorno.`,
+      suggestion: `Adicionar anotações de tipo explícitas: def ${sig.fnName}(param: Tipo) -> Retorno:`,
+    });
+  }
+  if (positionalCount > MAX_POSITIONAL_PARAMS) {
+    out.push({
+      ruleId: 'R15',
+      severity: 'warning',
+      easeAndRisk: '🟡 Refatoração Local (Risco Baixo)',
+      file: filePath,
+      line: startLine,
+      message: `Função Python "${sig.fnName}" recebe ${positionalCount} parâmetros posicionais (limite recomendado <= 3).`,
+      suggestion: `Agrupar parâmetros de "${sig.fnName}" em dataclass/TypedDict ou usar keyword-only (*, ...).`,
+    });
+  }
+  if (!isTestFilePath(filePath) && metrics.logicLines > MAX_IDEAL_FN_LINES) {
+    out.push({
+      ruleId: 'R1',
+      severity: metrics.logicLines > CRITICAL_FN_LINES ? 'critical' : 'warning',
+      easeAndRisk: '🟡 Refatoração Local (Risco Baixo)',
+      file: filePath,
+      line: startLine,
+      message: `Função Python "${sig.fnName}" possui ${metrics.logicLines} linhas de lógica (ideal: 4 a ${MAX_IDEAL_FN_LINES} linhas).`,
+      suggestion: `Decompor "${sig.fnName}" em funções auxiliares menores de responsabilidade única.`,
+    });
+  }
+  const effectiveCov = typeof coverageByFunction?.[sig.fnName] === 'number' ? coverageByFunction[sig.fnName] : 1.0;
+  const crapScore = computeCrapScore(metrics.complexity, effectiveCov);
+  if (metrics.maxNesting >= 3 || crapScore >= CRAP_WARN_THRESHOLD) {
+    const isCritical = metrics.maxNesting >= 4 || crapScore >= CRAP_CRITICAL_THRESHOLD;
+    out.push({
+      ruleId: 'R9',
+      severity: isCritical ? 'critical' : 'warning',
+      easeAndRisk: '🟡 Refatoração Local (Risco Baixo)',
+      file: filePath,
+      line: startLine,
+      message: `Função Python "${sig.fnName}" apresenta CRAP = ${crapScore} (complexidade = ${metrics.complexity}, aninhamento = ${metrics.maxNesting}, limite CRAP < ${CRAP_WARN_THRESHOLD}).`,
+      suggestion: `Aplicar guard clauses (early return) e extrair subfunções em "${sig.fnName}" para manter CRAP < 10.`,
+    });
+  }
+  return out;
+}
+
+function checkPythonEmptyExceptBlocks(filePath, lines) {
+  const findings = [];
+  for (let idx = 0; idx < lines.length - 1; idx += 1) {
+    const trimmed = lines[idx].trim();
+    if (!/^except\b.*:\s*$/.test(trimmed)) continue;
+    if (lines[idx + 1].trim() === 'pass') {
+      findings.push({
+        ruleId: 'R13',
+        severity: 'critical',
+        easeAndRisk: '🟢 Quick Win (Risco Zero)',
+        file: filePath,
+        line: idx + 1,
+        message: 'Bloco except vazio (pass sem comentário nem re-raise) engole exceções em Python.',
+        suggestion: 'Registrar log estruturado com contexto ou relançar preservando a causa (raise ... from err).',
+      });
+    }
+  }
+  return findings;
+}
+
 /**
- * Analisa tamanho e aninhamento de funções em arquivos Python por indentação.
+ * Analisa tamanho, parâmetros (R15), aninhamento e CRAP (R9) de funções em arquivos Python.
  */
 function checkPythonFunctions(fileCtx) {
-  const { filePath, lines } = fileCtx;
-  const localFindings = [];
-  for (let i = 0; i < lines.length; i++) {
-    const match = lines[i].match(/^(\s*)def\s+([A-Za-z0-9_]+)\s*\(([^)]*)\)\s*(->\s*[^:]+)?\s*:/);
-    if (!match) continue;
-    const [, indentStr, fnName, rawParams, returnAnnotation] = match;
-    const baseIndent = indentStr.length;
-    const params = rawParams.trim();
-    const startLine = i + 1;
-
-    if (!returnAnnotation || (params.length > 0 && !params.includes(':') && params !== 'self')) {
-      localFindings.push({
-        ruleId: 'R5',
-        severity: 'warning',
-        easeAndRisk: '🟡 Refatoração Local (Risco Baixo)',
-        file: filePath,
-        line: startLine,
-        message: `Função Python "${fnName}" sem type hints explícitos nos parâmetros e/ou retorno.`,
-        suggestion: `Adicionar anotações de tipo explícitas: def ${fnName}(param: Tipo) -> Retorno:`,
-      });
-    }
-
-    let logicLines = 0;
-    let maxNesting = 0;
-    for (let j = i + 1; j < lines.length; j++) {
-      const trimmed = lines[j].trim();
-      if (!trimmed || trimmed.startsWith('#')) continue;
-      const indent = (lines[j].match(/^(\s*)/)?.[1] ?? '').length;
-      if (indent <= baseIndent) break;
-      logicLines++;
-      if (/^(if|for|while|try|with)\b/.test(trimmed)) {
-        maxNesting = Math.max(maxNesting, Math.floor((indent - baseIndent) / 4));
-      }
-    }
-    if (logicLines > MAX_IDEAL_FN_LINES) {
-      localFindings.push({
-        ruleId: 'R1',
-        severity: logicLines > CRITICAL_FN_LINES ? 'critical' : 'warning',
-        easeAndRisk: '🟡 Refatoração Local (Risco Baixo)',
-        file: filePath,
-        line: startLine,
-        message: `Função Python "${fnName}" possui ${logicLines} linhas de lógica (ideal: 4 a ${MAX_IDEAL_FN_LINES} linhas).`,
-        suggestion: `Decompor "${fnName}" em funções auxiliares menores de responsabilidade única.`,
-      });
-    }
-    if (maxNesting >= 3) {
-      localFindings.push({
-        ruleId: 'R9',
-        severity: 'warning',
-        easeAndRisk: '🟡 Refatoração Local (Risco Baixo)',
-        file: filePath,
-        line: startLine,
-        message: `Função Python "${fnName}" possui aninhamento profundo (nível ${maxNesting}).`,
-        suggestion: 'Usar guard clauses (early return) para reduzir níveis de indentação.',
-      });
-    }
+  const { filePath, lines, polyglotMod } = fileCtx;
+  const countDecisionFn = polyglotMod?.countPythonDecisionPoints ?? fallbackPythonDecisionPoints;
+  const localFindings = [...checkPythonEmptyExceptBlocks(filePath, lines)];
+  for (let idx = 0; idx < lines.length; idx += 1) {
+    const sig = parsePythonDefSignature(lines, idx);
+    if (!sig) continue;
+    const metrics = measurePythonBodyMetrics(lines, sig.bodyStartIdx, sig.baseIndent, countDecisionFn);
+    localFindings.push(...buildPythonFunctionFindings(fileCtx, sig, idx + 1, metrics));
   }
   return localFindings;
 }
@@ -418,7 +603,22 @@ function checkFunctionSizeAndNesting(fileCtx) {
     return t.length > 0 && !isCommentText(t);
   }).length;
 
-  if (ext === '.py') return [...localFindings, ...checkPythonFunctions(fileCtx)];
+  if (ext === '.py') {
+    localFindings.push(...checkPythonFunctions(fileCtx));
+    const hasBloatedPyFn = localFindings.some((f) => f.ruleId === 'R1' || f.ruleId === 'R9');
+    if (!isTestFilePath(filePath) && effectiveFileLines > WARN_FILE_LINES && hasBloatedPyFn) {
+      localFindings.unshift({
+        ruleId: 'R1',
+        severity: effectiveFileLines > CRITICAL_FILE_LINES ? 'critical' : 'warning',
+        easeAndRisk: '🟡 Refatoração Local (Risco Baixo)',
+        file: filePath,
+        line: 1,
+        message: `Arquivo possui ${effectiveFileLines} linhas efetivas de código combinado com funções complexas/extensas (ideal ≤ 250, limite de alerta 300).`,
+        suggestion: 'Extrair subfunções auxiliares coesas ou dividir responsabilidades em submódulos.',
+      });
+    }
+    return localFindings;
+  }
 
   const fnStartRegex =
     /^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s+([A-Za-z0-9_$]+)?\s*\(([^)]*)\)?|^\s*(?:export\s+)?const\s+([A-Za-z0-9_$]+)\s*=\s*(?:async\s*)?\(([^)]*)\)\s*(?::\s*[^=]+)?=>\s*\{/;
@@ -804,7 +1004,8 @@ function checkDomainStateModeling(fileCtx) {
  * Avalia uma única linha contra as regras R3, R4, R5, R8, R10..R14, R17..R20 e R22.
  */
 function evaluateSingleLine(lineCtx) {
-  const { filePath, line, prevLine, lineNum, ext, braceDepth, isClientOrTest } = lineCtx;
+  const { filePath, line, prevLine, lineNum, ext, braceDepth, isClientOrTest, profile } = lineCtx;
+  const isServerless = profile === 'serverless';
   const trimmed = line.trim();
   const isCommentLine = isCommentText(trimmed);
   const isStringLiteralLine = /^(["'`]).*\1\s*,?$/.test(trimmed);
@@ -818,7 +1019,9 @@ function evaluateSingleLine(lineCtx) {
   const out = [];
 
   if (!isCommentLine && !isRegexDetectorLine && !isClientOrTest && braceDepth === 0) {
-    if (/^\s*let\s+[A-Za-z0-9_$]+\s*=/.test(line) || /^\s*(?:const|let|var)\s+[a-z][A-Za-z0-9_$]*\s*=\s*new\s+(?:Map|Set)\b/.test(line)) {
+    const hasMutableLet = /^\s*let\s+[A-Za-z0-9_$]+\s*=/.test(line);
+    const hasModuleCollection = isServerless && /^\s*(?:const|let|var)\s+[a-z][A-Za-z0-9_$]*\s*=\s*new\s+(?:Map|Set)\b/.test(line);
+    if (hasMutableLet || hasModuleCollection) {
       out.push({
         ruleId: 'R19',
         severity: 'critical',
@@ -990,7 +1193,7 @@ function evaluateSingleLine(lineCtx) {
     }
   }
 
-  if (!isCommentLine && !isRegexDetectorLine && !isClientOrTest && /\b(setTimeout|setInterval)\s*\(/.test(trimmed)) {
+  if (isServerless && !isCommentLine && !isRegexDetectorLine && !isClientOrTest && /\b(setTimeout|setInterval)\s*\(/.test(trimmed)) {
     out.push({
       ruleId: 'R17',
       severity: 'critical',
@@ -1052,7 +1255,7 @@ function evaluateSingleLine(lineCtx) {
  * Executa as verificações linha a linha para um arquivo.
  */
 function checkLineLevelRules(fileCtx) {
-  const { filePath, lines, ext } = fileCtx;
+  const { filePath, lines, ext, profile } = fileCtx;
   const isClientOrTest = isTestOrClientOnlyFile(filePath, lines);
   const localFindings = [];
   let braceDepth = 0;
@@ -1065,7 +1268,7 @@ function checkLineLevelRules(fileCtx) {
 
     if (!inMultilineTemplate) {
       const prevLine = i > 0 ? lines[i - 1].trim() : '';
-      const lineFindings = evaluateSingleLine({ filePath, line, prevLine, lineNum: i + 1, ext, braceDepth, isClientOrTest });
+      const lineFindings = evaluateSingleLine({ filePath, line, prevLine, lineNum: i + 1, ext, braceDepth, isClientOrTest, profile });
       localFindings.push(...lineFindings);
     }
 
@@ -1100,6 +1303,10 @@ function isDryCandidateLine(trimmed) {
   }
   return (
     !trimmed.startsWith('import ') &&
+    !trimmed.startsWith('package ') &&
+    !trimmed.startsWith('using ') &&
+    !trimmed.startsWith('use ') &&
+    !trimmed.startsWith('namespace ') &&
     !trimmed.startsWith('export interface') &&
     !trimmed.startsWith('interface ') &&
     !trimmed.startsWith('export type ') &&
@@ -1293,39 +1500,49 @@ function buildRulesSummaryMatrix(findings) {
   });
 }
 
+async function loadPolyglotAnalyzer() {
+  const siblingUrl = new URL('./clean-code-polyglot.mjs', import.meta.url);
+  if (!fs.existsSync(fileURLToPath(siblingUrl))) return null;
+  return import(siblingUrl.href);
+}
+
+function scanSingleSourceFile(fileCtx) {
+  const { ext, polyglotMod } = fileCtx;
+  if (POLYGLOT_BRACE_EXTENSIONS.has(ext)) {
+    return polyglotMod ? polyglotMod.analyzePolyglotSourceFile(fileCtx) : checkPhpTextualAnomalies(fileCtx);
+  }
+  return [
+    ...checkModuleStructureAndCohesion(fileCtx),
+    ...checkFunctionSizeAndNesting(fileCtx),
+    ...checkLineLevelRules(fileCtx),
+    ...checkTestBehaviorAndNamingQuality(fileCtx),
+    ...checkDomainStateModeling(fileCtx),
+  ];
+}
+
 /**
  * Executa a auditoria determinística completa das 22 regras sobre um arquivo, diretório ou lista de arquivos.
- * Exemplo: const report = await scanCodeQuality('./backend/src');
+ * Exemplo: const report = await scanCodeQuality('./backend/src', { profile: 'general' });
  *
  * @param {string} targetPath Caminho do arquivo ou diretório a ser auditado
- * @param {{ explicitFiles?: string[]; coverageByFunction?: Record<string, number> }} [options]
+ * @param {{ explicitFiles?: string[]; coverageByFunction?: Record<string, number>; profile?: 'general' | 'serverless' }} [options]
  */
 export async function scanCodeQuality(targetPath, options = {}) {
   const resolvedTarget = path.resolve(targetPath);
   const rootDir = fs.existsSync(resolvedTarget) && fs.statSync(resolvedTarget).isDirectory() ? resolvedTarget : path.dirname(resolvedTarget);
+  const activeProfile = resolveCleanCodeProfile(rootDir, options.profile);
+  const polyglotMod = await loadPolyglotAnalyzer();
   const files = options.explicitFiles ?? collectSourceFiles(resolvedTarget);
   const findings = [];
   const fileEntries = [];
-
   for (const filePath of files) {
     const lines = fs.readFileSync(filePath, 'utf8').split(/\r?\n/);
     const ext = path.extname(filePath).toLowerCase();
-    const fileCtx = { filePath, lines, ext, rootDir, coverageByFunction: options.coverageByFunction };
     fileEntries.push({ filePath, lines });
-    if (ext === '.php') {
-      findings.push(...checkPhpTextualAnomalies(fileCtx));
-    } else {
-      findings.push(
-        ...checkModuleStructureAndCohesion(fileCtx),
-        ...checkFunctionSizeAndNesting(fileCtx),
-        ...checkLineLevelRules(fileCtx),
-        ...checkTestBehaviorAndNamingQuality(fileCtx),
-        ...checkDomainStateModeling(fileCtx)
-      );
-    }
+    findings.push(...scanSingleSourceFile({ filePath, lines, ext, rootDir, coverageByFunction: options.coverageByFunction, profile: activeProfile, polyglotMod }));
   }
   findings.push(...detectDryViolations(fileEntries), ...detectCircularDependencies(fileEntries));
-  return { targetPath: resolvedTarget, scannedFilesCount: files.length, findings, matrix: buildRulesSummaryMatrix(findings), hotspots: buildHotspotsRanking(findings) };
+  return { targetPath: resolvedTarget, profile: activeProfile, scannedFilesCount: files.length, findings, matrix: buildRulesSummaryMatrix(findings), hotspots: buildHotspotsRanking(findings) };
 }
 
 function renderHotspotRows(hotspots) {
@@ -1399,40 +1616,64 @@ export function formatMarkdownReport(report) {
   });
 }
 
+function parseCliArgs(rawArgs) {
+  let asJson = false;
+  let onlyChanged = false;
+  let enforceZeroRules = false;
+  let profile;
+  let positionalTarget = '.';
+  for (let idx = 0; idx < rawArgs.length; idx += 1) {
+    const arg = rawArgs[idx];
+    if (arg === '--json') asJson = true;
+    else if (arg === '--changed') onlyChanged = true;
+    else if (arg === '--enforce-zero-rules') enforceZeroRules = true;
+    else if (arg === '--profile' && rawArgs[idx + 1]) {
+      profile = rawArgs[idx + 1];
+      idx += 1;
+    } else if (arg.startsWith('--profile=')) {
+      profile = arg.slice('--profile='.length);
+    } else if (!arg.startsWith('--') && positionalTarget === '.') {
+      positionalTarget = arg;
+    }
+  }
+  return { asJson, onlyChanged, enforceZeroRules, profile, positionalTarget };
+}
+
 const isMainModule = process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
 
 if (isMainModule) {
-  const args = process.argv.slice(2);
-  const asJson = args.includes('--json');
-  const onlyChanged = args.includes('--changed');
-  const enforceZeroRules = args.includes('--enforce-zero-rules');
-  const positionalTarget = args.find((a) => !a.startsWith('--')) || '.';
-  const explicitFiles = onlyChanged ? resolveChangedFiles(process.cwd()) : undefined;
+  try {
+    const cli = parseCliArgs(process.argv.slice(2));
+    const explicitFiles = cli.onlyChanged ? resolveChangedFiles(process.cwd()) : undefined;
 
-  scanCodeQuality(positionalTarget, { explicitFiles })
-    .then((report) => {
-      if (enforceZeroRules) {
-        const zeroSet = new Set(ZERO_TOLERANCE_RULE_IDS);
-        const zeroViolations = report.findings.filter((f) => zeroSet.has(f.ruleId));
-        if (zeroViolations.length > 0) {
-          process.stderr.write(
-            `✖ Falha no gate --enforce-zero-rules (${zeroViolations.length} violação(ões) nas ${ZERO_TOLERANCE_RULE_IDS.length} regras de Tolerância Zero):\n`
-          );
-          for (const v of zeroViolations) {
-            process.stderr.write(`  - [${v.ruleId}] ${v.file}:${v.line} — ${v.message}\n`);
-            if (v.suggestion) process.stderr.write(`    → Como corrigir: ${v.suggestion}\n`);
+    scanCodeQuality(cli.positionalTarget, { explicitFiles, profile: cli.profile })
+      .then((report) => {
+        if (cli.enforceZeroRules) {
+          const zeroSet = new Set(ZERO_TOLERANCE_RULE_IDS);
+          const zeroViolations = report.findings.filter((f) => zeroSet.has(f.ruleId));
+          if (zeroViolations.length > 0) {
+            process.stderr.write(
+              `✖ Falha no gate --enforce-zero-rules (${zeroViolations.length} violação(ões) nas ${ZERO_TOLERANCE_RULE_IDS.length} regras de Tolerância Zero):\n`
+            );
+            for (const v of zeroViolations) {
+              process.stderr.write(`  - [${v.ruleId}] ${v.file}:${v.line} — ${v.message}\n`);
+              if (v.suggestion) process.stderr.write(`    → Como corrigir: ${v.suggestion}\n`);
+            }
+            process.exit(1);
           }
-          process.exit(1);
+          process.stdout.write(
+            `✔ Gate --enforce-zero-rules aprovado: 0 violações nas ${ZERO_TOLERANCE_RULE_IDS.length}/22 regras de Tolerância Zero (${report.scannedFilesCount} arquivos analisados).\n`
+          );
+          return;
         }
-        process.stdout.write(
-          `✔ Gate --enforce-zero-rules aprovado: 0 violações nas ${ZERO_TOLERANCE_RULE_IDS.length}/22 regras de Tolerância Zero (${report.scannedFilesCount} arquivos analisados).\n`
-        );
-        return;
-      }
-      process.stdout.write((asJson ? JSON.stringify(report, null, 2) : formatMarkdownReport(report)) + '\n');
-    })
-    .catch((err) => {
-      process.stderr.write(`Erro ao executar scan-clean-code: ${err instanceof Error ? err.message : String(err)}\n`);
-      process.exit(1);
-    });
+        process.stdout.write((cli.asJson ? JSON.stringify(report, null, 2) : formatMarkdownReport(report)) + '\n');
+      })
+      .catch((err) => {
+        process.stderr.write(`Erro ao executar scan-clean-code: ${err instanceof Error ? err.message : String(err)}\n`);
+        process.exit(1);
+      });
+  } catch (err) {
+    process.stderr.write(`Erro ao inicializar scan-clean-code: ${err instanceof Error ? err.message : String(err)}\n`);
+    process.exit(1);
+  }
 }

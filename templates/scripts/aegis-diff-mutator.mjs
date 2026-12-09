@@ -13,56 +13,62 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import {
+  listPorcelainEntries,
+  resolveGitDir,
+  resolveWinExecutable,
+  validateSafeCommand,
+} from './aegis-runtime-core.mjs';
 
 const MAX_MUTANTS_TOTAL = 12;
-const MAX_TOTAL_BUDGET_MS = 20000;
-const MAX_BASELINE_TEST_MS = 3000;
+const MAX_TOTAL_BUDGET_MS = 30000;
+const MAX_BASELINE_TEST_MS = 8000;
 const MIN_MUTANT_TIMEOUT_MS = 1500;
-const MAX_MUTANT_TIMEOUT_MS = 4000;
+const MAX_MUTANT_TIMEOUT_MS = 8000;
 const MUTANT_TIMEOUT_MULTIPLIER = 3;
 const MIN_MUTANTS_FOR_SCORE_GATE = 3;
 const MIN_PASSING_SCORE_PCT = 80;
 const PERCENT_SCALE = 100;
 const WORKTREE_HASH_LEN = 12;
-const PORCELAIN_MIN_LEN = 4;
-const PORCELAIN_STATUS_LEN = 2;
-const PORCELAIN_PATH_OFFSET = 3;
+const MIN_STEM_MATCH_LEN = 4;
 
-const MUTABLE_SOURCE_RE = /\.(?:[cm]?[jt]s|py|go)$/i;
-const TEST_PATH_RE = /(?:^|\/)(?:tests?\/|__tests__\/|.*\.(?:test|spec)\.[cm]?[jt]sx?$|test_[^/]+\.py$|[^/]+_test\.(?:py|go)$)/i;
+const MUTABLE_SOURCE_RE = /\.(?:[cm]?[jt]sx?|py|go|rs|java|kt|cs|dart|swift|php)$/i;
+const JS_OR_PHP_EXT_RE = /\.(?:[cm]?[jt]sx?|php)$/i;
+const TEST_DIR_RE = /(?:^|\/)(?:tests?|__tests__|spec)\//i;
+const TEST_SUFFIX_RE = /(?:\.(?:test|spec)\.[cm]?[jt]sx?$|(?<=^|\/)test_[^/]+\.py$|_test\.(?:py|go|rs|dart)$)/i;
+const PASCAL_TEST_SUFFIX_RE = /Tests?\.(?:java|kt|cs|swift|php)$/;
 const SECURITY_FILE_RE = /(?:^|\/|[._-])(?:auth|guard|rbac|token|webhook|crypto|permission|session|verifier)(?:[._-]|\/|\.)/i;
 const CORE_DOMAIN_RE = /(?:^|\/)(?:domain|core|engine|calculation|pricing|billing|validators)(?:\/|[._-])/i;
 const LOOP_HEADER_RE = /\b(?:for|while)\s*\(/;
-const LOG_OR_COMMENT_RE = /^\s*(?:\/\/|#|\/\*|\*)|console\.|logger\.|process\.std(?:out|err)\.write/;
-const IGNORED_SYNC_PREFIX_RE = /^(?:node_modules|\.venv|\.git)(?:\/|$)/;
-const SAFE_TOKEN_RE = /^[a-zA-Z0-9_./\\@:=+-]+$/;
+const LOG_OR_COMMENT_RE = /^\s*(?:\/\/|#|\/\*|\*)|console\.|logger\.|process\.std(?:out|err)\.write|println!\s*\(|System\.out\.print|Console\.Write/;
+const IGNORED_SYNC_PATH_RE = /(?:^|\/)(?:node_modules|\.venv|\.git)(?:\/|$)/;
+const FLUTTER_MANIFEST_RE = /^\s*flutter\s*:/m;
+const WORKSPACE_CONTAINERS = ['packages', 'apps'];
+const IGNORED_WALK_DIRS = new Set(['node_modules', 'target', 'build', 'bin', 'obj', 'vendor', 'dist', 'coverage', '__pycache__']);
 
-const ALLOWED_BINS = new Set([
-  'node',
-  'npm',
-  'npx',
-  'pnpm',
-  'yarn',
-  'vitest',
-  'jest',
-  'python',
-  'python3',
-  'pytest',
-  '.venv/Scripts/python.exe',
-  '.venv/bin/python',
-  '.venv/Scripts/pytest.exe',
-  '.venv/bin/pytest',
-  'go',
-]);
-const METACHARS = /([;|&><$`'"\r\n])/;
-const EVAL_FLAGS = new Set(['-e', '--eval', '-p', '--print', '-c', '-r', '--require', '--import']);
-const EVAL_CAPABLE_BINS = new Set(['node', 'python', 'python3']);
-
-const OPERATOR_MUTATIONS = [
+const PYTHON_OPERATOR_MUTATIONS = [
+  ['>=', '>'],
+  ['<=', '<'],
+  ['==', '!='],
+  ['!=', '=='],
+  [' and ', ' or '],
+  [' or ', ' and '],
+];
+const JS_PHP_OPERATOR_MUTATIONS = [
   ['>=', '>'],
   ['<=', '<'],
   ['===', '!=='],
   ['!==', '==='],
+  ['==', '!='],
+  ['!=', '=='],
+  ['&&', '||'],
+  ['||', '&&'],
+];
+const STATIC_BRACE_OPERATOR_MUTATIONS = [
+  ['>=', '>'],
+  ['<=', '<'],
+  ['==', '!='],
+  ['!=', '=='],
   ['&&', '||'],
   ['||', '&&'],
 ];
@@ -79,16 +85,38 @@ export function resolveMutatorWorktreeDir(repoRoot) {
   return path.join(os.tmpdir(), `aegis-mutator-${hash}`);
 }
 
-function resolveGitDir(repoRoot) {
-  const dotGit = path.join(repoRoot, '.git');
-  if (!fs.existsSync(dotGit)) return null;
+function resolveGitDirOrNull(repoRoot) {
   try {
-    if (fs.statSync(dotGit).isDirectory()) return dotGit;
-    const match = fs.readFileSync(dotGit, 'utf8').match(/^gitdir:\s*(.+)$/im);
-    return match ? path.resolve(repoRoot, match[1].trim()) : null;
+    return resolveGitDir(repoRoot);
   } catch {
     return null;
   }
+}
+
+/**
+ * Verifica se um caminho relativo pertence a suíte/arquivo de testes em qualquer uma das 10 stacks.
+ * Exemplo: isTestFileRelPath('src/auth/AuthGuardTest.java') === true
+ *
+ * @param {string} relPath
+ * @returns {boolean}
+ */
+export function isTestFileRelPath(relPath) {
+  const norm = String(relPath ?? '').replace(/\\/g, '/');
+  return TEST_DIR_RE.test(norm) || TEST_SUFFIX_RE.test(norm) || PASCAL_TEST_SUFFIX_RE.test(norm);
+}
+
+/**
+ * Seleciona a tabela de mutação de operadores específica para a linguagem do arquivo alvo (BDD-07).
+ * Exemplo: selectOperatorMutations('src/domain/calc.py')
+ *
+ * @param {string} relFile
+ * @returns {string[][]}
+ */
+export function selectOperatorMutations(relFile) {
+  const lower = String(relFile ?? '').toLowerCase();
+  if (lower.endsWith('.py')) return PYTHON_OPERATOR_MUTATIONS;
+  if (JS_OR_PHP_EXT_RE.test(lower)) return JS_PHP_OPERATOR_MUTATIONS;
+  return STATIC_BRACE_OPERATOR_MUTATIONS;
 }
 
 function readHeadShaSafe(repoRoot) {
@@ -119,9 +147,16 @@ function matchesCriticalThreatEntry(normPath, entry) {
   return entry.endsWith('/*') && normPath.startsWith(entry.slice(0, -1));
 }
 
-function classifyMutationTarget(relPath, criticalEntries = []) {
+/**
+ * Classifica se o arquivo modificado é alvo elegível de mutação (superfície de segurança ou domínio core — GF-07).
+ * Exemplo: classifyMutationTarget('frontend/components/Button.tsx').eligible === false
+ *
+ * @param {string} relPath
+ * @param {string[]} [criticalEntries]
+ */
+export function classifyMutationTarget(relPath, criticalEntries = []) {
   const norm = relPath.replace(/\\/g, '/');
-  if (!MUTABLE_SOURCE_RE.test(norm) || TEST_PATH_RE.test(norm)) {
+  if (!MUTABLE_SOURCE_RE.test(norm) || isTestFileRelPath(norm)) {
     return { eligible: false, isSecurityCritical: false };
   }
   const inThreatCritical = criticalEntries.some((entry) => matchesCriticalThreatEntry(norm, entry));
@@ -174,36 +209,49 @@ function walkTestCandidates(dirPath, rootDir) {
   if (!fs.existsSync(dirPath)) return [];
   const collected = [];
   for (const entry of fs.readdirSync(dirPath, { withFileTypes: true })) {
-    if (entry.name === 'node_modules' || entry.name.startsWith('.')) continue;
+    if (IGNORED_WALK_DIRS.has(entry.name) || entry.name.startsWith('.')) continue;
     const full = path.join(dirPath, entry.name);
     if (entry.isDirectory()) {
       collected.push(...walkTestCandidates(full, rootDir));
-    } else if (TEST_PATH_RE.test(path.relative(rootDir, full).replace(/\\/g, '/'))) {
+    } else if (isTestFileRelPath(path.relative(rootDir, full))) {
       collected.push(full);
     }
   }
   return collected;
 }
 
-function isMatchingUnitTestFile(absTest, baseStem, sourceBaseName) {
-  const testName = path.basename(absTest);
-  if (testName.startsWith(`${baseStem}.test.`) || testName.startsWith(`${baseStem}.spec.`)) return true;
-  if (testName === `test_${baseStem}.py` || testName === `${baseStem}_test.go`) return true;
+function matchesUnitTestName(testName, baseStem) {
+  const lowerTest = testName.toLowerCase();
+  const lowerStem = baseStem.toLowerCase();
+  const snakeStem = baseStem.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase();
+  if (lowerTest.startsWith(`${lowerStem}.test.`) || lowerTest.startsWith(`${lowerStem}.spec.`)) return true;
+  if (lowerTest === `test_${lowerStem}.py` || lowerTest === `test_${snakeStem}.py` || lowerTest === `${lowerStem}.rs`) return true;
+  if (lowerTest.startsWith(`${lowerStem}_test.`) || lowerTest.startsWith(`${snakeStem}_test.`)) return true;
+  return lowerTest.startsWith(`${lowerStem}test.`) || lowerTest.startsWith(`${lowerStem}tests.`);
+}
+
+const TEST_IMPORT_LINE_RE = /(?:^\s*(?:import|from|use|using)\b|\bfrom\s+['"]|\b(?:require|import)\s*\()/;
+
+function scoreUnitTestCandidate(absTest, baseStem, sourceBaseName) {
+  if (matchesUnitTestName(path.basename(absTest), baseStem)) return 3;
   try {
-    return fs.readFileSync(absTest, 'utf8').includes(sourceBaseName);
+    const content = fs.readFileSync(absTest, 'utf8');
+    const importsSource = content.split(/\r?\n/).some((line) => TEST_IMPORT_LINE_RE.test(line) && (line.includes(sourceBaseName) || (baseStem.length >= MIN_STEM_MATCH_LEN && line.includes(baseStem))));
+    return importsSource ? 2 : 0;
   } catch {
-    return false;
+    return 0;
   }
 }
 
 function findMatchingTestRelPath(repoRoot, relSourceFile) {
-  const baseStem = path.basename(relSourceFile).replace(/\.[cm]?[jt]sx?$|\.(?:py|go)$/i, '');
+  const baseStem = path.basename(relSourceFile).replace(MUTABLE_SOURCE_RE, '');
   const sourceBaseName = path.basename(relSourceFile);
-  const allTests = walkTestCandidates(repoRoot, repoRoot);
-  const matching = allTests.filter((absTest) => isMatchingUnitTestFile(absTest, baseStem, sourceBaseName));
-  if (matching.length === 0) return null;
-  matching.sort((a, b) => a.length - b.length);
-  return path.relative(repoRoot, matching[0]).replace(/\\/g, '/');
+  const scored = walkTestCandidates(repoRoot, repoRoot)
+    .map((absTest) => ({ absTest, score: scoreUnitTestCandidate(absTest, baseStem, sourceBaseName) }))
+    .filter((item) => item.score > 0);
+  if (scored.length === 0) return null;
+  scored.sort((a, b) => (b.score - a.score) || (a.absTest.length - b.absTest.length));
+  return path.relative(repoRoot, scored[0].absTest).replace(/\\/g, '/');
 }
 
 function extractRawMutationRunner(repoRoot, overrideRunner) {
@@ -224,21 +272,9 @@ function extractRawMutationRunner(repoRoot, overrideRunner) {
 }
 
 function validateMutationRunnerCommand(rawCommand) {
-  if (METACHARS.test(rawCommand)) {
-    return { ok: false, reason: `Metacaractere proibido (CWE-78) detectado em "${rawCommand}".` };
-  }
-  const tokens = rawCommand.split(/\s+/).filter(Boolean);
-  if (tokens.length === 0) return { ok: false, reason: 'Comando mutationRunner vazio.' };
-  const normBin = tokens[0].replace(/\\/g, '/');
-  if (!ALLOWED_BINS.has(normBin)) {
-    return { ok: false, reason: `Binário "${normBin}" fora da whitelist ALLOWED_BINS.` };
-  }
-  const baseBin = path.posix.basename(normBin).replace(/\.exe$/i, '');
-  const hasEvalFlag = EVAL_CAPABLE_BINS.has(baseBin) && tokens.slice(1).some((tok) => EVAL_FLAGS.has(tok.split('=')[0]));
-  if (hasEvalFlag) {
-    return { ok: false, reason: `Flag de avaliação inline (-e/--eval/-c/-r) proibida para "${normBin}".` };
-  }
-  return { ok: true, bin: normBin, baseArgs: tokens.slice(1), rawCommand };
+  const check = validateSafeCommand(rawCommand);
+  if (!check.ok) return { ok: false, reason: check.reason };
+  return { ok: true, bin: check.bin, baseArgs: check.baseArgs, rawCommand };
 }
 
 function resolveVenvPythonRunner(repoRoot, chosenRel) {
@@ -256,9 +292,8 @@ function resolveVenvPythonRunner(repoRoot, chosenRel) {
   return { testFile: chosenRel, bin: 'pytest', args: [chosenRel, '-q'], isPythonVenv: false, runnerId: 'pytest' };
 }
 
-function detectJsRunnerKind(repoRoot) {
-  const pkgPath = path.join(repoRoot, 'package.json');
-  if (!fs.existsSync(pkgPath)) return 'node';
+function readJsRunnerFromPkg(pkgPath) {
+  if (!fs.existsSync(pkgPath)) return '';
   try {
     const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
     const allDeps = { ...(pkg.dependencies ?? {}), ...(pkg.devDependencies ?? {}) };
@@ -266,9 +301,18 @@ function detectJsRunnerKind(repoRoot) {
     if (allDeps.vitest || /\bvitest\b/i.test(testScript)) return 'vitest';
     if (allDeps.jest || /\bjest\b/i.test(testScript)) return 'jest';
   } catch {
-    return 'node';
+    return '';
   }
-  return 'node';
+  return '';
+}
+
+function detectJsRunnerKind(repoRoot, chosenRel) {
+  const parts = chosenRel.split('/');
+  if (parts.length >= 2 && WORKSPACE_CONTAINERS.includes(parts[0])) {
+    const wsKind = readJsRunnerFromPkg(path.join(repoRoot, parts[0], parts[1], 'package.json'));
+    if (wsKind) return wsKind;
+  }
+  return readJsRunnerFromPkg(path.join(repoRoot, 'package.json')) || 'node';
 }
 
 function resolveConfiguredBin(repoRoot, rawBin, isVenv) {
@@ -280,66 +324,117 @@ function resolveConfiguredBin(repoRoot, rawBin, isVenv) {
 function buildConfiguredRunnerSpec(repoRoot, chosenRel, configuredRunner) {
   const isVenv = configuredRunner.bin.startsWith('.venv/');
   const resolvedBin = resolveConfiguredBin(repoRoot, configuredRunner.bin, isVenv);
+  const pkgDir = path.posix.dirname(chosenRel);
   const targetArg = configuredRunner.bin === 'go' && chosenRel.endsWith('_test.go')
-    ? `./${path.posix.dirname(chosenRel)}`
+    ? (pkgDir === '.' ? '.' : `./${pkgDir}`)
     : chosenRel;
   const hasPlaceholder = configuredRunner.baseArgs.includes('{testFile}');
   const args = hasPlaceholder
-    ? configuredRunner.baseArgs.map((arg) => {
-      if (arg === '{testFile}') return targetArg;
-      return arg;
-    })
+    ? configuredRunner.baseArgs.map((arg) => (arg === '{testFile}' ? targetArg : arg))
     : [...configuredRunner.baseArgs, targetArg];
   return { testFile: chosenRel, bin: resolvedBin, args, isPythonVenv: isVenv, runnerId: configuredRunner.rawCommand };
 }
 
-function buildAutoRunnerSpec(repoRoot, chosenRel) {
-  if (chosenRel.endsWith('.py')) return resolveVenvPythonRunner(repoRoot, chosenRel);
-  if (chosenRel.endsWith('_test.go')) {
-    return { testFile: chosenRel, bin: 'go', args: ['test', `./${path.posix.dirname(chosenRel)}`], isPythonVenv: false, runnerId: 'go test' };
+function resolveJvmOrDotnetRunner(repoRoot, chosenRel) {
+  const stem = path.basename(chosenRel).replace(/\.(?:java|kt|cs)$/i, '');
+  if (chosenRel.toLowerCase().endsWith('.cs')) {
+    return { testFile: chosenRel, bin: 'dotnet', args: ['test', '--filter', stem], isPythonVenv: false, runnerId: 'dotnet test' };
   }
-  const jsKind = detectJsRunnerKind(repoRoot);
-  if (jsKind === 'vitest') {
-    return { testFile: chosenRel, bin: 'npx', args: ['vitest', 'run', chosenRel], isPythonVenv: false, runnerId: 'npx vitest run' };
+  if (fs.existsSync(path.join(repoRoot, 'pom.xml'))) {
+    return { testFile: chosenRel, bin: 'mvn', args: ['test', `-Dtest=${stem}`], isPythonVenv: false, runnerId: 'mvn test' };
   }
-  if (jsKind === 'jest') {
-    return { testFile: chosenRel, bin: 'npx', args: ['jest', '--runInBand', chosenRel], isPythonVenv: false, runnerId: 'npx jest' };
+  return { testFile: chosenRel, bin: 'gradle', args: ['test', '--tests', stem], isPythonVenv: false, runnerId: 'gradle test' };
+}
+
+function resolveMobileOrPhpOrRustRunner(repoRoot, chosenRel) {
+  const lower = chosenRel.toLowerCase();
+  if (lower.endsWith('.rs')) {
+    const intMatch = chosenRel.match(/(?:^|\/)tests\/([^/]+)\.rs$/);
+    const args = intMatch ? ['test', '--test', intMatch[1]] : ['test'];
+    return { testFile: chosenRel, bin: 'cargo', args, isPythonVenv: false, runnerId: 'cargo test' };
   }
+  if (lower.endsWith('.dart')) {
+    const pubspec = path.join(repoRoot, 'pubspec.yaml');
+    const isFlutter = fs.existsSync(pubspec) && FLUTTER_MANIFEST_RE.test(fs.readFileSync(pubspec, 'utf8').replace(/#.*$/gm, ''));
+    const bin = isFlutter ? 'flutter' : 'dart';
+    return { testFile: chosenRel, bin, args: ['test', chosenRel], isPythonVenv: false, runnerId: `${bin} test` };
+  }
+  if (lower.endsWith('.swift')) {
+    return { testFile: chosenRel, bin: 'swift', args: ['test', '--filter', path.basename(chosenRel, '.swift')], isPythonVenv: false, runnerId: 'swift test' };
+  }
+  const hasVendorPhpunit = fs.existsSync(path.join(repoRoot, 'vendor', 'bin', 'phpunit')) || fs.existsSync(path.join(repoRoot, 'vendor', 'bin', 'phpunit.bat'));
+  const phpBin = hasVendorPhpunit ? 'vendor/bin/phpunit' : 'phpunit';
+  return { testFile: chosenRel, bin: phpBin, args: [chosenRel], isPythonVenv: false, runnerId: phpBin };
+}
+
+/**
+ * Auto-detecta o runner direto de testes unitários para qualquer uma das 10 stacks suportadas (BDD-07).
+ * Exemplo: resolveAutoMutationRunner(process.cwd(), 'src/auth/guard_test.go')
+ *
+ * @param {string} repoRoot
+ * @param {string} chosenRel
+ */
+export function resolveAutoMutationRunner(repoRoot, chosenRel) {
+  const lower = chosenRel.toLowerCase();
+  if (lower.endsWith('.py')) return resolveVenvPythonRunner(repoRoot, chosenRel);
+  if (lower.endsWith('.go')) {
+    const pkgDir = path.posix.dirname(chosenRel);
+    return { testFile: chosenRel, bin: 'go', args: ['test', pkgDir === '.' ? '.' : `./${pkgDir}`], isPythonVenv: false, runnerId: 'go test' };
+  }
+  if (/\.(?:java|kt|cs)$/i.test(lower)) return resolveJvmOrDotnetRunner(repoRoot, chosenRel);
+  if (/\.(?:rs|dart|swift|php)$/i.test(lower)) return resolveMobileOrPhpOrRustRunner(repoRoot, chosenRel);
+  const jsKind = detectJsRunnerKind(repoRoot, chosenRel);
+  if (jsKind === 'vitest') return { testFile: chosenRel, bin: 'npx', args: ['vitest', 'run', chosenRel], isPythonVenv: false, runnerId: 'npx vitest run' };
+  if (jsKind === 'jest') return { testFile: chosenRel, bin: 'npx', args: ['jest', '--runInBand', chosenRel], isPythonVenv: false, runnerId: 'npx jest' };
   return { testFile: chosenRel, bin: process.execPath, args: ['--test', chosenRel], isPythonVenv: false, runnerId: 'node --test' };
 }
 
-function resolveWinExecSpec(bin, args) {
-  if (bin === 'npm' || bin === 'npx') {
-    const cliPath = path.join(path.dirname(process.execPath), 'node_modules', 'npm', 'bin', `${bin}-cli.js`);
-    return { bin: process.execPath, finalArgs: [cliPath, ...args] };
+function resolveLocalRunnerBin(repoRoot, rawBin) {
+  if (path.isAbsolute(rawBin) || !rawBin.includes('/')) return rawBin;
+  if (process.platform === 'win32' && fs.existsSync(path.join(repoRoot, `${rawBin}.bat`))) {
+    return path.join(repoRoot, `${rawBin}.bat`);
   }
-  if (path.isAbsolute(bin) || bin.endsWith('.exe')) return { bin, finalArgs: args };
-  try {
-    const whereOut = execFileSync('where.exe', [bin], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], shell: false });
-    const resolvedPath = (whereOut.split(/\r?\n/)[0] ?? '').trim();
-    if (resolvedPath.endsWith('.cmd') || resolvedPath.endsWith('.bat')) {
-      const unsafeArg = args.find((tok) => !SAFE_TOKEN_RE.test(tok));
-      if (unsafeArg) throw new Error(`Argumento inseguro para wrapper .cmd: recebido ${JSON.stringify(unsafeArg)}, esperado token seguro.`);
-      return { bin: process.env.ComSpec ?? 'cmd.exe', finalArgs: ['/d', '/s', '/c', resolvedPath, ...args] };
-    }
-  } catch (err) {
-    if (err instanceof Error && err.message.startsWith('Argumento inseguro')) throw err;
-  }
-  return { bin, finalArgs: args };
+  const absCandidate = path.join(repoRoot, rawBin);
+  return fs.existsSync(absCandidate) ? absCandidate : rawBin;
 }
 
 function maskStringsAndComments(lineText) {
   return lineText
     .replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`/g, (m) => ' '.repeat(m.length))
+    .replace(/(?<=[=(,:?!&|[\s])\/(?:\\.|\[(?:\\.|[^\]\\])*\]|[^/\\\r\n])+\/[gimsuvy]*/g, (m) => ' '.repeat(m.length))
     .replace(/\/\/.*$/, (m) => ' '.repeat(m.length))
     .replace(/(?<=^|\s)#.*$/, (m) => ' '.repeat(m.length));
 }
 
-function findFirstLineMutation(lineText) {
+const EQ_COMPOUND_PREFIXES = new Set(['=', '!', '<', '>']);
+const LE_COMPOUND_SUFFIXES = new Set(['=', '>']);
+
+function isValidOperatorBoundary(masked, idx, origOp) {
+  const prev = masked[idx - 1] ?? '';
+  const next = masked[idx + origOp.length] ?? '';
+  if (origOp === '==') return !EQ_COMPOUND_PREFIXES.has(prev) && next !== '=';
+  if (origOp === '!=') return next !== '=';
+  if (origOp === '<=') return prev !== '<' && !LE_COMPOUND_SUFFIXES.has(next);
+  if (origOp === '>=') return prev !== '=' && next !== '=';
+  return true;
+}
+
+function findSafeOperatorIndex(masked, origOp) {
+  let searchFrom = 0;
+  while (searchFrom < masked.length) {
+    const idx = masked.indexOf(origOp, searchFrom);
+    if (idx < 0) return -1;
+    if (isValidOperatorBoundary(masked, idx, origOp)) return idx;
+    searchFrom = idx + 1;
+  }
+  return -1;
+}
+
+function findFirstLineMutation(lineText, operatorTable) {
   const masked = maskStringsAndComments(lineText);
-  for (const [origOp, mutOp] of OPERATOR_MUTATIONS) {
-    const idx = masked.indexOf(origOp);
-    if (idx < 0 || (origOp === '>' && masked[idx - 1] === '=')) continue;
+  for (const [origOp, mutOp] of operatorTable) {
+    const idx = findSafeOperatorIndex(masked, origOp);
+    if (idx < 0) continue;
     return { origOp, mutOp, mutatedLine: `${lineText.slice(0, idx)}${mutOp}${lineText.slice(idx + origOp.length)}` };
   }
   return null;
@@ -348,11 +443,12 @@ function findFirstLineMutation(lineText) {
 function extractLineMutants(relFile, rawContent, addedLineSet) {
   const eol = rawContent.includes('\r\n') ? '\r\n' : '\n';
   const lines = rawContent.split(eol);
+  const operatorTable = selectOperatorMutations(relFile);
   const mutants = [];
   for (const lineNo of Array.from(addedLineSet).sort((a, b) => a - b)) {
     const lineText = lines[lineNo - 1];
     if (!lineText || LOG_OR_COMMENT_RE.test(lineText) || LOOP_HEADER_RE.test(lineText)) continue;
-    const hit = findFirstLineMutation(lineText);
+    const hit = findFirstLineMutation(lineText, operatorTable);
     if (!hit) continue;
     const nextLines = [...lines];
     nextLines[lineNo - 1] = hit.mutatedLine;
@@ -375,9 +471,8 @@ function runTestRunnerOnce(wtDir, runner, timeoutMs) {
   if (runner.isPythonVenv) {
     childEnv.PYTHONPATH = childEnv.PYTHONPATH ? `${wtDir}${path.delimiter}${childEnv.PYTHONPATH}` : wtDir;
   }
-  const execSpec = process.platform === 'win32'
-    ? resolveWinExecSpec(runner.bin, runner.args)
-    : { bin: runner.bin, finalArgs: runner.args };
+  const resolvedBin = resolveLocalRunnerBin(runner.repoRoot ?? wtDir, runner.bin);
+  const execSpec = resolveWinExecutable(resolvedBin, runner.args);
   try {
     execFileSync(execSpec.bin, execSpec.finalArgs, { cwd: wtDir, stdio: 'ignore', timeout: timeoutMs, shell: false, env: childEnv });
     return { passed: true, timedOut: false, durationMs: Date.now() - started };
@@ -386,22 +481,42 @@ function runTestRunnerOnce(wtDir, runner, timeoutMs) {
   }
 }
 
-function unlinkNodeModulesLink(wtDir) {
-  const wtNodeModules = path.join(wtDir, 'node_modules');
+function safeUnlinkJunction(linkPath) {
   try {
-    const linkStat = fs.lstatSync(wtNodeModules);
-    if (linkStat.isSymbolicLink()) fs.unlinkSync(wtNodeModules);
+    if (fs.lstatSync(linkPath).isSymbolicLink()) fs.unlinkSync(linkPath);
   } catch {
     return;
   }
 }
 
-function linkNodeModulesIntoWorktree(repoRoot, wtDir) {
-  const repoNodeModules = path.join(repoRoot, 'node_modules');
-  const wtNodeModules = path.join(wtDir, 'node_modules');
-  if (!fs.existsSync(repoNodeModules) || fs.existsSync(wtNodeModules)) return;
+function unlinkNodeModulesLinks(wtDir) {
+  safeUnlinkJunction(path.join(wtDir, 'node_modules'));
+  for (const container of WORKSPACE_CONTAINERS) {
+    const absContainer = path.join(wtDir, container);
+    if (!fs.existsSync(absContainer)) continue;
+    for (const entry of fs.readdirSync(absContainer, { withFileTypes: true })) {
+      if (entry.isDirectory()) safeUnlinkJunction(path.join(absContainer, entry.name, 'node_modules'));
+    }
+  }
+}
+
+function createJunctionIfPresent(srcNodeModules, dstNodeModules) {
+  if (!fs.existsSync(srcNodeModules) || fs.existsSync(dstNodeModules)) return;
+  fs.mkdirSync(path.dirname(dstNodeModules), { recursive: true });
   const linkType = process.platform === 'win32' ? 'junction' : 'dir';
-  fs.symlinkSync(repoNodeModules, wtNodeModules, linkType);
+  fs.symlinkSync(srcNodeModules, dstNodeModules, linkType);
+}
+
+function linkNodeModulesIntoWorktree(repoRoot, wtDir) {
+  createJunctionIfPresent(path.join(repoRoot, 'node_modules'), path.join(wtDir, 'node_modules'));
+  for (const container of WORKSPACE_CONTAINERS) {
+    const repoContainer = path.join(repoRoot, container);
+    if (!fs.existsSync(repoContainer) || !fs.statSync(repoContainer).isDirectory()) continue;
+    for (const entry of fs.readdirSync(repoContainer, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      createJunctionIfPresent(path.join(repoContainer, entry.name, 'node_modules'), path.join(wtDir, container, entry.name, 'node_modules'));
+    }
+  }
 }
 
 function resetExistingWorktree(wtDir, headSha) {
@@ -416,7 +531,7 @@ function resetExistingWorktree(wtDir, headSha) {
 }
 
 function ensureDetachedWorktree(repoRoot, wtDir, headSha) {
-  unlinkNodeModulesLink(wtDir);
+  unlinkNodeModulesLinks(wtDir);
   if (resetExistingWorktree(wtDir, headSha)) return;
   if (fs.existsSync(wtDir)) fs.rmSync(wtDir, { recursive: true, force: true });
   try {
@@ -431,38 +546,12 @@ function ensureDetachedWorktree(repoRoot, wtDir, headSha) {
   });
 }
 
-function collectDirtyStatusEntries(repoRoot) {
-  try {
-    const out = execFileSync('git', ['status', '--porcelain', '-z', '-uall'], {
-      cwd: repoRoot,
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'ignore'],
-      shell: false,
-    });
-    const parts = out.split('\0');
-    const entries = [];
-    for (let idx = 0; idx < parts.length; idx += 1) {
-      const token = parts[idx];
-      if (!token || token.length < PORCELAIN_MIN_LEN) continue;
-      const status = token.slice(0, PORCELAIN_STATUS_LEN);
-      const relPath = token.slice(PORCELAIN_PATH_OFFSET).replace(/\\/g, '/');
-      const hasOldPath = status[0] === 'R' || status[0] === 'C';
-      const oldPath = hasOldPath ? (parts[idx + 1] ?? '').replace(/\\/g, '/') : '';
-      if (hasOldPath) idx += 1;
-      entries.push({ status, relPath, oldPath });
-    }
-    return entries;
-  } catch {
-    return [];
-  }
-}
-
 function syncDirtyEntryToWorktree(repoRoot, wtDir, entry) {
-  if (entry.oldPath) fs.rmSync(path.join(wtDir, entry.oldPath), { force: true });
-  if (IGNORED_SYNC_PREFIX_RE.test(entry.relPath)) return;
-  const srcAbs = path.join(repoRoot, entry.relPath);
-  const dstAbs = path.join(wtDir, entry.relPath);
-  const isDeleted = entry.status[0] === 'D' || entry.status[1] === 'D' || !fs.existsSync(srcAbs);
+  if (entry.origPath) fs.rmSync(path.join(wtDir, entry.origPath), { force: true });
+  if (IGNORED_SYNC_PATH_RE.test(entry.path)) return;
+  const srcAbs = path.join(repoRoot, entry.path);
+  const dstAbs = path.join(wtDir, entry.path);
+  const isDeleted = entry.statusXY.includes('D') || !fs.existsSync(srcAbs);
   if (isDeleted) {
     fs.rmSync(dstAbs, { force: true });
     return;
@@ -475,7 +564,7 @@ function syncDirtyEntryToWorktree(repoRoot, wtDir, entry) {
 
 function prepareIsolatedWorktree(repoRoot, wtDir, headSha) {
   ensureDetachedWorktree(repoRoot, wtDir, headSha);
-  for (const entry of collectDirtyStatusEntries(repoRoot)) {
+  for (const entry of listPorcelainEntries(repoRoot)) {
     syncDirtyEntryToWorktree(repoRoot, wtDir, entry);
   }
   linkNodeModulesIntoWorktree(repoRoot, wtDir);
@@ -529,10 +618,10 @@ function collectEligibleTargets({ repoRoot, addedMap, criticalEntries, configure
     if (!targetClass.eligible || !fs.existsSync(path.join(repoRoot, relFile))) continue;
     const chosenTest = findMatchingTestRelPath(repoRoot, relFile);
     if (!chosenTest) continue;
-    const runner = configuredRunner
+    const baseRunner = configuredRunner
       ? buildConfiguredRunnerSpec(repoRoot, chosenTest, configuredRunner)
-      : buildAutoRunnerSpec(repoRoot, chosenTest);
-    targets.push({ relFile, addedLines, isSecurityCritical: targetClass.isSecurityCritical, runner });
+      : resolveAutoMutationRunner(repoRoot, chosenTest);
+    targets.push({ relFile, addedLines, isSecurityCritical: targetClass.isSecurityCritical, runner: { ...baseRunner, repoRoot } });
   }
   return targets;
 }
@@ -593,7 +682,7 @@ function buildUnsafeRunnerSummary(reason) {
       file: 'harness.config.json',
       line: 1,
       message: `Configuração insegura em mutationRunner: ${reason}`,
-      remediation: 'Use apenas binários permitidos (node, npm, npx, vitest, jest, pytest, go) sem metacaracteres de shell ou flags -e/--eval/-c/-r.',
+      remediation: 'Use apenas binários permitidos das 10 stacks sem metacaracteres de shell ou flags -e/--eval/-c/-r.',
     }],
     warnings: [],
     killed: 0,
@@ -639,7 +728,7 @@ function executeTargetsInIsolatedWorktree({ repoRoot, headSha, targets, maxMutan
       allSurvivors.push(...res.survivors);
     }
   } finally {
-    unlinkNodeModulesLink(wtDir);
+    unlinkNodeModulesLinks(wtDir);
   }
   return { totalKilled, totalTested, allSurvivors };
 }
@@ -658,7 +747,7 @@ export function runDifferentialMutationCheck(options) {
   if (configuredRunner && !configuredRunner.ok) return buildUnsafeRunnerSummary(configuredRunner.reason);
 
   const headSha = readHeadShaSafe(repoRoot);
-  const gitDir = resolveGitDir(repoRoot);
+  const gitDir = resolveGitDirOrNull(repoRoot);
   const addedMap = collectAddedLineNumbersByFile(repoRoot, options.diffText);
   const criticalEntries = loadCriticalThreatPaths(repoRoot);
   const targets = collectEligibleTargets({ repoRoot, addedMap, criticalEntries, configuredRunner });

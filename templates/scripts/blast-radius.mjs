@@ -2,35 +2,54 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import {
+  readHeadShaOrUnborn,
+  readJsonSafe,
+  resolveGitDir,
+  resolveRepoRoot,
+  resolveScriptRepoRoot,
+  writeJsonAtomic,
+} from './aegis-runtime-core.mjs';
+import {
+  POLYGLOT_IGNORED_DIRS,
+  POLYGLOT_SCAN_EXTENSIONS,
+  extractPolyglotSymbols,
+  formatPolyglotTestCommand,
+  indexPolyglotDependencies,
+  isPolyglotTestFile,
+} from './blast-radius-polyglot.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const NESTED_SCRIPT_PARENTS = new Set(['templates', '.agents', '.agent']);
+const BYTES_PER_KB = 1024;
+const MAX_SOURCE_FILE_BYTES = BYTES_PER_KB * BYTES_PER_KB;
+const GIT_LIST_MAX_BUFFER = 64 * BYTES_PER_KB * BYTES_PER_KB;
+const HIGH_RISK_CONSUMER_THRESHOLD = 5;
+const MAX_XS_EXPRESS_PROD_FILES = 3;
+const MIN_SEARCH_TOKEN_LENGTH = 6;
+const MAX_SAMPLE_FILES = 10;
+
+const GRAPH_ROOT_MAP = new WeakMap();
+const BLAST_CONFIG_CACHE = new Map();
 
 /**
  * Resolve deterministicamente a raiz do projeto mesmo quando o script reside em `templates/scripts/`, `.agents/scripts/` ou `.agent/scripts/` (GF-02).
- * Exemplo: resolveDefaultRootDir()
+ * Exemplo: const root = resolveDefaultRootDir();
  *
  * @param {string} [scriptDir]
  * @returns {string}
  */
 export function resolveDefaultRootDir(scriptDir = __dirname) {
-  const parentDir = path.resolve(scriptDir, '..');
-  if (NESTED_SCRIPT_PARENTS.has(path.basename(parentDir))) {
-    return path.resolve(parentDir, '..');
-  }
-  return parentDir;
+  return resolveScriptRepoRoot(scriptDir);
 }
 
-const ROOT = resolveDefaultRootDir();
-
-const HIGH_RISK_CONSUMER_THRESHOLD = 5;
-const MAX_XS_EXPRESS_PROD_FILES = 3;
-const MIN_SEARCH_TOKEN_LENGTH = 6;
-const MAX_SAMPLE_FILES = 10;
-const AGGREGATOR_BARREL_PATH = 'src/index.ts';
-const GRAPH_ROOT_MAP = new WeakMap();
+function resolveActiveRoot(explicitRootDir = undefined) {
+  if (explicitRootDir) return path.resolve(explicitRootDir);
+  const cwd = process.cwd();
+  if (fs.existsSync(path.join(cwd, '.git'))) return resolveRepoRoot(cwd);
+  return resolveDefaultRootDir();
+}
 
 const PERSISTENCE_LAYER_TOKENS = ['db/', 'database/', 'migrations/', 'storage/', 'repositories/', 'prisma/', 'firestore', 'firebase/'];
 
@@ -56,7 +75,7 @@ const GOVERNANCE_AXIS_RULES = [
   {
     id: 'C_AI_AND_DOMAIN',
     label: 'Eixo C — Lógica de Domínio & Motores de IA',
-    regex: /(?:^|\/)(?:ai|prompts|llm|agents?|domain|services)\//i,
+    regex: /(?:^|\/)(?:ai|prompts|llm|agents?|domain|services|pkg|internal|crates)\//i,
   },
   {
     id: 'E_PERSISTENCE_STATE',
@@ -73,6 +92,7 @@ const DEFAULT_SECURITY_SURFACE_REGEX =
 const DOC_OR_CHORE_FILE_REGEX = /^(?:docs\/.+|\.agents?\/rules\/.+|README[^/]*\.md|CHANGELOG\.md|LICENSE(?:\.[^/]+)?|\.gitignore|\.editorconfig|\.prettierrc(?:\.[^/]+)?|\.prettierignore|.*\.md)$/i;
 
 const WEB_FILE_REGEX = /\.(?:tsx|jsx|css|scss|html|vue|svelte)$/i;
+const JS_TS_EXTENSIONS = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs']);
 
 export const WEB_FRONTEND_SKILLS = [
   'hallmark',
@@ -87,29 +107,34 @@ export const WEB_FRONTEND_SKILLS = [
   'ux-engineering',
 ];
 
-const BLAST_CONFIG_CACHE = new Map();
-
-/**
- * Carrega padrões customizados de `harness.config.json` (se existir) para manter o script 100% agnóstico de projeto.
- * @param {string} [repoRoot]
- */
-function loadHarnessBlastConfig(repoRoot = process.cwd()) {
+function compileSafeRegex(pattern) {
   try {
-    const cfgPath = path.join(repoRoot, 'harness.config.json');
+    return new RegExp(pattern, 'i');
+  } catch (err) {
+    if (process.env.AEGIS_DEBUG === '1') {
+      process.stderr.write(`${JSON.stringify({ event: 'invalid_security_regex', pattern, error: String(err) })}\n`);
+    }
+    return null;
+  }
+}
+
+function loadHarnessBlastConfig(repoRoot = resolveActiveRoot()) {
+  const cfgPath = path.join(repoRoot, 'harness.config.json');
+  if (!fs.existsSync(cfgPath)) return { securityRegexes: [] };
+  try {
     const { mtimeMs } = fs.statSync(cfgPath);
     const cached = BLAST_CONFIG_CACHE.get(cfgPath);
     if (cached && cached.mtimeMs === mtimeMs) return cached.value;
-    const parsed = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+    const parsed = readJsonSafe(cfgPath, {});
     const rawPatterns = Array.isArray(parsed?.blastRadius?.securityPatterns) ? parsed.blastRadius.securityPatterns : [];
-    const securityRegexes = rawPatterns
-      .map((/** @type {string} */ p) => {
-        try { return new RegExp(p, 'i'); } catch { return null; }
-      })
-      .filter(Boolean);
+    const securityRegexes = rawPatterns.map(compileSafeRegex).filter(Boolean);
     const value = { securityRegexes };
     BLAST_CONFIG_CACHE.set(cfgPath, { mtimeMs, value });
     return value;
-  } catch {
+  } catch (err) {
+    if (process.env.AEGIS_DEBUG === '1') {
+      process.stderr.write(`${JSON.stringify({ event: 'blast_config_skip', cfgPath, error: String(err) })}\n`);
+    }
     return { securityRegexes: [] };
   }
 }
@@ -120,13 +145,14 @@ function normalizeRepoRelativePath(filePath) {
 
 /**
  * Verifica se um caminho pertence à superfície de segurança sem falso positivo para `author` (GF-02).
+ * Exemplo: const sec = isSecuritySurfaceFile('src/auth/guard.ts');
  * @param {string} filePath
  * @param {string} [repoRoot]
  * @returns {boolean}
  */
-export function isSecuritySurfaceFile(filePath, repoRoot = process.cwd()) {
+export function isSecuritySurfaceFile(filePath, repoRoot = resolveActiveRoot()) {
   const norm = normalizeRepoRelativePath(filePath);
-  if (!norm || /\.(test|spec|mcp)\.[^/]+$/i.test(norm) || norm.startsWith('tests/')) return false;
+  if (!norm || isPolyglotTestFile(norm).isTest || norm.startsWith('tests/')) return false;
   if (GOVERNANCE_SURFACE_REGEX.test(norm)) return true;
   if (DEFAULT_SECURITY_SURFACE_REGEX.test(norm)) return true;
   const { securityRegexes } = loadHarnessBlastConfig(repoRoot);
@@ -135,11 +161,12 @@ export function isSecuritySurfaceFile(filePath, repoRoot = process.cwd()) {
 
 /**
  * Verifica se um caminho pertence exclusivamente à superfície documental/chore não-segurança (BDD-05).
+ * Exemplo: const isDoc = isDocOrChoreFile('docs/PRD.md');
  * @param {string} filePath
  * @param {string} [repoRoot]
  * @returns {boolean}
  */
-export function isDocOrChoreFile(filePath, repoRoot = process.cwd()) {
+export function isDocOrChoreFile(filePath, repoRoot = resolveActiveRoot()) {
   const norm = normalizeRepoRelativePath(filePath);
   if (!norm || isSecuritySurfaceFile(norm, repoRoot)) return false;
   return DOC_OR_CHORE_FILE_REGEX.test(norm);
@@ -147,12 +174,13 @@ export function isDocOrChoreFile(filePath, repoRoot = process.cwd()) {
 
 /**
  * Calcula o piso mínimo garantido de skills recomendadas com base nos arquivos avaliados (BDD-06, BDD-06b).
+ * Exemplo: const skills = computeRecommendedSkills(reports);
  * @param {Array<Record<string, any>>} validReports
  * @returns {string[]}
  */
 export function computeRecommendedSkills(validReports) {
   const skills = new Set();
-  const hasCode = validReports.some((r) => !isDocOrChoreFile(String(r.target ?? '')));
+  const hasCode = validReports.some((r) => Boolean(r.securitySurfaceTouched) || !DOC_OR_CHORE_FILE_REGEX.test(normalizeRepoRelativePath(r.target)));
   if (hasCode) {
     skills.add('test-driven-development');
     skills.add('code-review-and-quality');
@@ -171,55 +199,35 @@ export function computeRecommendedSkills(validReports) {
 }
 
 /**
- * Grava a avaliação determinística do blast-radius em `.git/aegis-gate-stamp.json` para validação anti-burla no hook.
- * @param {string} repoRoot
- * @param {{ planGoldfishRequired: boolean; codeGoldfishRequired: boolean; ceremonyTier: string; evaluatedFiles: string[] }} evaluation
- */
-function resolveGitDir(repoRoot) {
-  const dotGit = path.join(repoRoot, '.git');
-  if (!fs.existsSync(dotGit)) return null;
-  try {
-    if (fs.statSync(dotGit).isDirectory()) return dotGit;
-    const match = fs.readFileSync(dotGit, 'utf8').match(/^gitdir:\s*(.+)$/im);
-    if (!match) return null;
-    const resolved = path.resolve(repoRoot, match[1].trim());
-    return fs.existsSync(resolved) ? resolved : null;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Registra o resultado determinístico do Blast Radius em `<gitDir>/aegis-gate-stamp.json`.
- * Exemplo: recordBlastRadiusStamp(process.cwd(), { ceremonyTier: 'XS_EXPRESS', planGoldfishRequired: true });
+ * Registra atomicamente o resultado determinístico do Blast Radius em `<gitDir>/aegis-gate-stamp.json` preservando `headSha` (GF-01, GF-06).
+ * Exemplo: recordBlastRadiusStamp(process.cwd(), { ceremonyTier: 'XS_EXPRESS', planGoldfishRequired: false });
  * @param {string} repoRoot
  * @param {Record<string, any>} evaluation
  */
 export function recordBlastRadiusStamp(repoRoot, evaluation) {
-  const gitDir = resolveGitDir(repoRoot);
-  if (!gitDir) return;
-  const stampPath = path.join(gitDir, 'aegis-gate-stamp.json');
-  let current = {};
-  if (fs.existsSync(stampPath)) {
-    try { current = JSON.parse(fs.readFileSync(stampPath, 'utf8')); } catch { current = {}; }
+  if (!fs.existsSync(path.join(repoRoot, '.git'))) return;
+  let gitDir = '';
+  try {
+    gitDir = resolveGitDir(repoRoot);
+  } catch (err) {
+    if (process.env.AEGIS_DEBUG === '1') {
+      process.stderr.write(`${JSON.stringify({ event: 'blast_stamp_gitdir_skip', repoRoot, error: String(err) })}\n`);
+    }
+    return;
   }
+  const stampPath = path.join(gitDir, 'aegis-gate-stamp.json');
+  const headSha = readHeadShaOrUnborn(repoRoot);
+  const current = readJsonSafe(stampPath, {});
+  const keepCurrent = current && typeof current === 'object' && (!current.headSha || current.headSha === headSha);
   const updated = {
-    ...current,
-    blastRadiusEvaluation: {
-      ...evaluation,
-      evaluatedAt: Date.now(),
-    },
+    ...(keepCurrent ? current : {}),
+    headSha,
+    blastRadiusEvaluation: { ...evaluation, evaluatedAt: Date.now() },
   };
-  fs.writeFileSync(stampPath, JSON.stringify(updated, null, 2), 'utf8');
+  writeJsonAtomic(stampPath, updated);
 }
 
-/**
- * Resolve a flag de superfície de segurança e documentos vinculados (Regra 1.8).
- * @param {string} foundNorm
- * @param {boolean} isTest
- * @param {string} [repoRoot]
- */
-function resolveRelatedDocsForTarget(foundNorm, isTest, repoRoot = ROOT) {
+function resolveRelatedDocsForTarget(foundNorm, isTest, repoRoot) {
   const securitySurfaceTouched = !isTest && isSecuritySurfaceFile(foundNorm, repoRoot);
   return {
     securitySurfaceTouched,
@@ -227,47 +235,29 @@ function resolveRelatedDocsForTarget(foundNorm, isTest, repoRoot = ROOT) {
   };
 }
 
-const SCAN_EXTENSIONS = ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.md', '.php'];
-const RESOLVE_EXTENSIONS = ['', '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.md', '.php', '/index.ts', '/index.tsx', '/index.js', '/index.mjs', '/index.cjs', '/index.php'];
-const TARGET_SEARCH_PREFIXES = [
-  '',
-  'src/',
-  'lib/',
-  'bin/',
-  'templates/',
-  'frontend/',
-  'frontend/src/',
-  'backend/',
-  'backend/src/',
-  'scripts/',
+const SCAN_EXTENSIONS = POLYGLOT_SCAN_EXTENSIONS;
+const RESOLVE_EXTENSIONS = [
+  '', '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.md', '.php',
+  '/index.ts', '/index.tsx', '/index.js', '/index.mjs', '/index.cjs', '/index.php',
 ];
-const IGNORED_DIRS = new Set([
-  'node_modules',
-  '.git',
-  'dist',
-  'build',
-  'coverage',
-  '.next',
-  'scratch',
-  '.agents',
-  '.claude',
-  '.turbo',
-  '.gemini',
-]);
-const IMPORT_EXPORT_REGEX = /(?:import\s+(?:[\s\S]*?from\s+)?|export\s+(?:[\s\S]*?from\s+)|import\s*\(\s*|require\s*\(\s*|(?:include|require)(?:_once)?\s*\(?\s*|use\s+)['"]([^'"]+)['"]/g;
+const TARGET_SEARCH_PREFIXES = [
+  '', 'src/', 'lib/', 'bin/', 'app/', 'pkg/', 'cmd/', 'internal/',
+  'templates/', 'frontend/', 'frontend/src/', 'backend/', 'backend/src/', 'scripts/',
+];
+const IGNORED_DIRS = POLYGLOT_IGNORED_DIRS;
+
+const IMPORT_EXPORT_REGEX = /(?:import\s+(?:[\s\S]*?from\s+)?|export\s+(?:[\s\S]*?from\s+)|import\s*\(\s*|require\s*\(\s*)['"]([^'"]+)['"]/g;
 const NAMED_IMPORT_REGEX = /import\s+(?:type\s+)?\{([\s\S]*?)\}\s*from\s*['"]([^'"]+)['"]/g;
 const REEXPORT_FROM_REGEX = /export\s+(?:type\s+)?(\*|\{[\s\S]*?\})\s*from\s*['"]([^'"]+)['"]/g;
 const LATE_EXPORT_BLOCK_REGEX = /export\s+(?:type\s+)?\{([^}]+)\}(?!\s*from)/g;
 const DIRECT_EXPORT_LINE_REGEX = /^\s*export\s+(?:default\s+)?(?:async\s+)?(function|const|let|interface|type|class|enum)\s+([A-Za-z0-9_$]+)/;
 
-/** @param {string} filePath */
 function detectLayer(filePath) {
   const norm = filePath.replace(/\\/g, '/');
   const matched = LAYER_RULES.find((rule) => rule.test(norm));
   return matched ? { id: matched.id, label: matched.label } : { id: 'UTILS', label: 'Utilitários & Tipagens' };
 }
 
-/** @param {string} filePath */
 function detectGovernanceAxis(filePath) {
   const norm = filePath.replace(/\\/g, '/');
   const matched = GOVERNANCE_AXIS_RULES.find((rule) => rule.regex.test(norm));
@@ -278,14 +268,26 @@ function detectGovernanceAxis(filePath) {
   return { id: 'D_UI_AND_EDITOR', label: 'Eixo D — Interface & Experiência do Usuário' };
 }
 
-const GIT_LIST_MAX_BUFFER = 64 * 1024 * 1024;
+function isEligibleSourceFile(fullPath) {
+  try {
+    const stat = fs.lstatSync(fullPath);
+    return !stat.isSymbolicLink() && stat.isFile() && stat.size <= MAX_SOURCE_FILE_BYTES;
+  } catch (err) {
+    if (process.env.AEGIS_DEBUG === '1') {
+      process.stderr.write(`${JSON.stringify({ event: 'stat_skip', fullPath, error: String(err) })}\n`);
+    }
+    return false;
+  }
+}
 
 function listSourceFilesViaGit(dir) {
+  if (!fs.existsSync(path.join(dir, '.git'))) return null;
   try {
     const out = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
       cwd: dir,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'ignore'],
+      shell: false,
       maxBuffer: GIT_LIST_MAX_BUFFER,
     });
     if (!out) return [];
@@ -294,57 +296,48 @@ function listSourceFilesViaGit(dir) {
       if (!rel) continue;
       const norm = rel.replace(/\\/g, '/');
       if (norm.split('/').some((seg) => IGNORED_DIRS.has(seg))) continue;
-      if (!SCAN_EXTENSIONS.includes(path.extname(norm))) continue;
+      if (!SCAN_EXTENSIONS.includes(path.extname(norm).toLowerCase())) continue;
       const fullPath = path.join(dir, norm);
-      if (fs.existsSync(fullPath)) results.push(fullPath);
+      if (isEligibleSourceFile(fullPath)) results.push(fullPath);
     }
     return results;
-  } catch {
+  } catch (err) {
+    if (process.env.AEGIS_DEBUG === '1') {
+      process.stderr.write(`${JSON.stringify({ event: 'git_ls_fallback', dir, error: String(err) })}\n`);
+    }
     return null;
   }
 }
 
-/** @param {string} dir @returns {string[]} */
-function getAllSourceFiles(dir, isRoot = true) {
-  if (isRoot) {
-    const gitFiles = listSourceFilesViaGit(dir);
-    if (gitFiles !== null) return gitFiles;
-  }
+function walkDirectorySourceFiles(dir) {
   /** @type {string[]} */
   const results = [];
   if (!fs.existsSync(dir)) return results;
-
-  const entries = fs.readdirSync(dir, { withFileTypes: true });
-  for (const entry of entries) {
-    if (IGNORED_DIRS.has(entry.name)) continue;
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (IGNORED_DIRS.has(entry.name) || entry.isSymbolicLink()) continue;
     const fullPath = path.join(dir, entry.name);
     if (entry.isDirectory()) {
-      results.push(...getAllSourceFiles(fullPath, false));
-    } else if (entry.isFile() && SCAN_EXTENSIONS.includes(path.extname(entry.name))) {
+      results.push(...walkDirectorySourceFiles(fullPath));
+    } else if (entry.isFile() && SCAN_EXTENSIONS.includes(path.extname(entry.name).toLowerCase()) && isEligibleSourceFile(fullPath)) {
       results.push(fullPath);
     }
   }
   return results;
 }
 
-/** @param {string} candidate */
+function getAllSourceFiles(dir) {
+  return listSourceFilesViaGit(dir) ?? walkDirectorySourceFiles(dir);
+}
+
 function resolveWithExtensions(candidate) {
   for (const ext of RESOLVE_EXTENSIONS) {
     const full = candidate + ext;
-    if (fs.existsSync(full) && fs.statSync(full).isFile()) {
-      return full;
-    }
+    if (fs.existsSync(full) && fs.statSync(full).isFile()) return full;
   }
   return null;
 }
 
-/**
- * Resolve aliases de workspace (`@scope/pkg/...` ou `@/...`) de forma agnóstica ao projeto.
- * @param {string} importStr
- * @param {string} sourceFilePath
- * @param {string} activeRootDir
- */
-function resolveWorkspaceAlias(importStr, sourceFilePath, activeRootDir) {
+function resolveWorkspaceAlias(importStr, activeRootDir) {
   const scopedMatch = importStr.match(/^@[^/]+\/([^/]+)(?:\/(.+))?$/);
   if (scopedMatch) {
     const pkgDir = scopedMatch[1];
@@ -356,11 +349,7 @@ function resolveWorkspaceAlias(importStr, sourceFilePath, activeRootDir) {
   }
   if (importStr.startsWith('@/')) {
     const sub = importStr.slice(2);
-    const isLanding = sourceFilePath.replace(/\\/g, '/').includes('/landing/');
-    const candidates = isLanding
-      ? [path.join(activeRootDir, 'landing', 'src', sub), path.join(activeRootDir, 'src', sub)]
-      : [path.join(activeRootDir, 'src', sub), path.join(activeRootDir, 'frontend', 'src', sub)];
-    for (const candidate of candidates) {
+    for (const candidate of [path.join(activeRootDir, 'src', sub), path.join(activeRootDir, 'frontend', 'src', sub)]) {
       const found = resolveWithExtensions(candidate);
       if (found) return found;
     }
@@ -368,36 +357,23 @@ function resolveWorkspaceAlias(importStr, sourceFilePath, activeRootDir) {
   return null;
 }
 
-/**
- * @param {string} importStr
- * @param {string} sourceFilePath
- * @param {string} [activeRootDir]
- */
-function resolveImportPath(importStr, sourceFilePath, activeRootDir = ROOT) {
+function resolveImportPath(importStr, sourceFilePath, activeRootDir) {
   if (!importStr || importStr.startsWith('node:')) return null;
-  if (importStr.startsWith('@')) {
-    return resolveWorkspaceAlias(importStr, sourceFilePath, activeRootDir);
-  }
-  if (importStr.startsWith('.')) {
-    return resolveWithExtensions(path.resolve(path.dirname(sourceFilePath), importStr));
-  }
+  if (importStr.startsWith('@')) return resolveWorkspaceAlias(importStr, activeRootDir);
+  if (importStr.startsWith('.')) return resolveWithExtensions(path.resolve(path.dirname(sourceFilePath), importStr));
   return null;
 }
 
-/** @param {string} content @param {number} charIndex */
 function computeLineNumberAtOffset(content, charIndex) {
   return content.slice(0, charIndex).split(/\r?\n/).length;
 }
 
-/** @param {string} rawSpecifier */
 function parseCanonicalSymbolName(rawSpecifier) {
   const cleaned = rawSpecifier.trim().replace(/^type\s+/, '').trim();
   if (!cleaned) return '';
-  const parts = cleaned.split(/\s+as\s+/);
-  return (parts[0] ?? '').trim();
+  return (cleaned.split(/\s+as\s+/)[0] ?? '').trim();
 }
 
-/** @param {string} rawSpecifier */
 function parseExportedAliasName(rawSpecifier) {
   const cleaned = rawSpecifier.trim().replace(/^type\s+/, '').trim();
   if (!cleaned) return '';
@@ -405,12 +381,6 @@ function parseExportedAliasName(rawSpecifier) {
   return (parts[1] ?? parts[0] ?? '').trim();
 }
 
-/**
- * Registra os símbolos de um bloco `export { ... }` no mapa de símbolos do módulo.
- * @param {Map<string, any>} symbolMap
- * @param {string} rawSpecifiers
- * @param {number} blockLine
- */
 function addLateExportSpecifiers(symbolMap, rawSpecifiers, blockLine) {
   for (const token of rawSpecifiers.split(',')) {
     const exportedName = parseExportedAliasName(token);
@@ -420,11 +390,10 @@ function addLateExportSpecifiers(symbolMap, rawSpecifiers, blockLine) {
   }
 }
 
-/** @param {string} content */
-function extractExportedSymbols(content) {
+function extractJsExportedSymbols(content) {
   const symbolMap = new Map();
   const lines = content.split(/\r?\n/);
-  for (let idx = 0; idx < lines.length; idx++) {
+  for (let idx = 0; idx < lines.length; idx += 1) {
     const match = lines[idx].match(DIRECT_EXPORT_LINE_REGEX);
     if (match && !symbolMap.has(match[2])) {
       symbolMap.set(match[2], { name: match[2], kind: match[1], line: idx + 1 });
@@ -433,22 +402,21 @@ function extractExportedSymbols(content) {
   LATE_EXPORT_BLOCK_REGEX.lastIndex = 0;
   let blockMatch;
   while ((blockMatch = LATE_EXPORT_BLOCK_REGEX.exec(content)) !== null) {
-    const blockLine = computeLineNumberAtOffset(content, blockMatch.index);
-    addLateExportSpecifiers(symbolMap, blockMatch[1], blockLine);
+    addLateExportSpecifiers(symbolMap, blockMatch[1], computeLineNumberAtOffset(content, blockMatch.index));
   }
   return Array.from(symbolMap.values());
 }
 
-/**
- * Registra os símbolos nomeados importados por um consumidor a partir de um alvo resolvido.
- * @param {{ node: Record<string, any>; resolvedNorm: string; rawSpecifiers: string; importLine: number }} recordSpec
- */
+function extractNodeSymbolsByExtension(normPath, content) {
+  const ext = path.extname(normPath).toLowerCase();
+  if (ext === '.md') return [];
+  if (JS_TS_EXTENSIONS.has(ext)) return extractJsExportedSymbols(content);
+  return extractPolyglotSymbols(normPath, content);
+}
+
 function recordNamedImportSpecifiers(recordSpec) {
   const { node, resolvedNorm, rawSpecifiers, importLine } = recordSpec;
-  const existing = node.importedSymbolsBySource.get(resolvedNorm) ?? {
-    symbols: new Set(),
-    line: importLine,
-  };
+  const existing = node.importedSymbolsBySource.get(resolvedNorm) ?? { symbols: new Set(), line: importLine };
   existing.line = Math.min(existing.line, importLine);
   for (const token of rawSpecifiers.split(',')) {
     const symName = parseCanonicalSymbolName(token);
@@ -457,13 +425,7 @@ function recordNamedImportSpecifiers(recordSpec) {
   node.importedSymbolsBySource.set(resolvedNorm, existing);
 }
 
-/**
- * Indexa imports nomeados e re-exports de um nó no grafo.
- * @param {Record<string, any>} node
- * @param {Map<string, any>} fileMap
- * @param {string} [activeRootDir]
- */
-function indexNodeNamedSymbolsAndReExports(node, fileMap, activeRootDir = ROOT) {
+function indexNodeNamedSymbolsAndReExports(node, fileMap, activeRootDir) {
   NAMED_IMPORT_REGEX.lastIndex = 0;
   let namedMatch;
   while ((namedMatch = NAMED_IMPORT_REGEX.exec(node.content)) !== null) {
@@ -474,34 +436,25 @@ function indexNodeNamedSymbolsAndReExports(node, fileMap, activeRootDir = ROOT) 
     const importLine = computeLineNumberAtOffset(node.content, namedMatch.index);
     recordNamedImportSpecifiers({ node, resolvedNorm, rawSpecifiers: namedMatch[1], importLine });
   }
-
   REEXPORT_FROM_REGEX.lastIndex = 0;
   let reExportMatch;
   while ((reExportMatch = REEXPORT_FROM_REGEX.exec(node.content)) !== null) {
     const resolved = resolveImportPath(reExportMatch[2], node.absolute, activeRootDir);
     if (!resolved) continue;
     const resolvedNorm = path.relative(activeRootDir, resolved).replace(/\\/g, '/');
-    if (fileMap.has(resolvedNorm)) {
-      node.reExportTargets.add(resolvedNorm);
-    }
+    if (fileMap.has(resolvedNorm)) node.reExportTargets.add(resolvedNorm);
   }
 }
 
-/**
- * Indexa imports de um único nó no mapa de arquivos do repositório.
- * @param {Record<string, any>} node
- * @param {Map<string, any>} fileMap
- * @param {string} [activeRootDir]
- */
-function indexNodeImports(node, fileMap, activeRootDir = ROOT) {
-  if (node.path.endsWith('.md')) return;
+function indexJsTsNodeImports(node, fileMap, activeRootDir) {
+  if (!JS_TS_EXTENSIONS.has(path.extname(node.path).toLowerCase())) return;
   IMPORT_EXPORT_REGEX.lastIndex = 0;
   let match;
   while ((match = IMPORT_EXPORT_REGEX.exec(node.content)) !== null) {
     const resolved = resolveImportPath(match[1], node.absolute, activeRootDir);
     if (!resolved) continue;
     const resolvedNorm = path.relative(activeRootDir, resolved).replace(/\\/g, '/');
-    if (fileMap.has(resolvedNorm)) {
+    if (fileMap.has(resolvedNorm) && resolvedNorm !== node.path) {
       node.imports.add(resolvedNorm);
       fileMap.get(resolvedNorm).importedBy.add(node.path);
     }
@@ -509,101 +462,66 @@ function indexNodeImports(node, fileMap, activeRootDir = ROOT) {
   indexNodeNamedSymbolsAndReExports(node, fileMap, activeRootDir);
 }
 
-/**
- * Propaga os consumidores de um barrel pass-through para um alvo re-exportado específico.
- * @param {{ barrelNode: Record<string, any>; targetNorm: string; targetNode: Record<string, any>; fileMap: Map<string, any> }} propCtx
- */
-function propagateBarrelConsumersToTarget(propCtx) {
-  const { barrelNode, targetNorm, targetNode, fileMap } = propCtx;
-  for (const consumerNorm of barrelNode.importedBy) {
-    if (consumerNorm === targetNorm) continue;
+function collectReachableReExportTargets(barrelPath, fileMap) {
+  const visited = new Set([barrelPath]);
+  const queue = Array.from(fileMap.get(barrelPath)?.reExportTargets ?? []);
+  const targets = [];
+  while (queue.length > 0) {
+    const nextPath = queue.shift();
+    if (!nextPath || visited.has(nextPath) || !fileMap.has(nextPath)) continue;
+    visited.add(nextPath);
+    targets.push(nextPath);
+    for (const nested of fileMap.get(nextPath).reExportTargets) {
+      if (!visited.has(nested)) queue.push(nested);
+    }
+  }
+  return targets;
+}
+
+function attachConsumerAcrossBarrel(linkSpec) {
+  const { consumerNorm, barrelNode, targetNorm, targetNode, fileMap } = linkSpec;
+  const consumerNode = fileMap.get(consumerNorm);
+  if (!consumerNode || consumerNorm === targetNorm) return;
+  const viaBarrel = consumerNode.importedSymbolsBySource.get(barrelNode.path);
+  if (viaBarrel && barrelNode.reExportTargets.size > 1 && targetNode.exportedSymbols.length > 0) {
+    const matched = targetNode.exportedSymbols.map((/** @type {{ name: string }} */ s) => s.name).filter((n) => viaBarrel.symbols.has(n));
+    if (matched.length === 0) return;
     targetNode.importedBy.add(consumerNorm);
-    const consumerNode = fileMap.get(consumerNorm);
-    const viaBarrel = consumerNode?.importedSymbolsBySource.get(barrelNode.path);
-    if (viaBarrel && !consumerNode.importedSymbolsBySource.has(targetNorm)) {
-      consumerNode.importedSymbolsBySource.set(targetNorm, viaBarrel);
-    }
+    consumerNode.imports.add(targetNorm);
+    consumerNode.importedSymbolsBySource.set(targetNorm, { symbols: new Set(matched), line: viaBarrel.line });
+    return;
+  }
+  targetNode.importedBy.add(consumerNorm);
+  if (viaBarrel && !consumerNode.importedSymbolsBySource.has(targetNorm)) {
+    consumerNode.importedSymbolsBySource.set(targetNorm, viaBarrel);
   }
 }
 
-/**
- * Propaga consumidores de barrels pass-through (ex.: `frontend/src/types/project.ts` -> `backend/src/types/project.ts`).
- * @param {Record<string, any>} barrelNode
- * @param {Map<string, any>} fileMap
- */
-function propagatePassThroughBarrel(barrelNode, fileMap) {
-  for (const targetNorm of barrelNode.reExportTargets) {
-    const targetNode = fileMap.get(targetNorm);
-    if (targetNode) {
-      propagateBarrelConsumersToTarget({ barrelNode, targetNorm, targetNode, fileMap });
-    }
-  }
-}
-
-/**
- * Propaga seletivamente consumidores do barrel agregador `backend/src/index.ts` apenas aos módulos cujos símbolos foram importados.
- * @param {Record<string, any>} indexBarrelNode
- * @param {Map<string, any>} fileMap
- */
-function propagateAggregatorBarrelBySymbol(indexBarrelNode, fileMap) {
-  for (const consumerNorm of indexBarrelNode.importedBy) {
-    const consumerNode = fileMap.get(consumerNorm);
-    const importedRecord = consumerNode?.importedSymbolsBySource.get(indexBarrelNode.path);
-    if (!importedRecord) continue;
-    linkConsumerToMatchingReExportTargets({ consumerNorm, consumerNode, importedRecord, indexBarrelNode, fileMap });
-  }
-}
-
-/**
- * Conecta um consumidor de `backend/src/index.ts` aos submódulos específicos que exportam os símbolos consumidos.
- * @param {{ consumerNorm: string; consumerNode: Record<string, any>; importedRecord: { symbols: Set<string>; line: number }; indexBarrelNode: Record<string, any>; fileMap: Map<string, any> }} linkCtx
- */
-function linkConsumerToMatchingReExportTargets(linkCtx) {
-  const { consumerNorm, consumerNode, importedRecord, indexBarrelNode, fileMap } = linkCtx;
-  for (const targetNorm of indexBarrelNode.reExportTargets) {
+function propagateSingleBarrelNode(barrelNode, fileMap) {
+  const reachableTargets = collectReachableReExportTargets(barrelNode.path, fileMap);
+  const consumers = Array.from(barrelNode.importedBy);
+  for (const targetNorm of reachableTargets) {
     const targetNode = fileMap.get(targetNorm);
     if (!targetNode) continue;
-    const matchedSyms = targetNode.exportedSymbols
-      .map((/** @type {{ name: string }} */ s) => s.name)
-      .filter((/** @type {string} */ name) => importedRecord.symbols.has(name));
-    if (matchedSyms.length > 0) {
-      targetNode.importedBy.add(consumerNorm);
-      consumerNode.imports.add(targetNorm);
-      consumerNode.importedSymbolsBySource.set(targetNorm, {
-        symbols: new Set(matchedSyms),
-        line: importedRecord.line,
-      });
+    for (const consumerNorm of consumers) {
+      attachConsumerAcrossBarrel({ consumerNorm, barrelNode, targetNorm, targetNode, fileMap });
     }
   }
 }
 
-/**
- * Propaga arestas de re-exportação em duas passagens para cobrir cadeias multi-hop sem ciclos.
- * @param {Map<string, any>} fileMap
- */
 function propagateBarrelReExports(fileMap) {
-  const indexBarrel = fileMap.get(AGGREGATOR_BARREL_PATH);
-  if (indexBarrel) {
-    propagateAggregatorBarrelBySymbol(indexBarrel, fileMap);
-  }
-  const passThroughBarrels = Array.from(fileMap.values()).filter(
-    (node) => node.path !== AGGREGATOR_BARREL_PATH && node.reExportTargets.size > 0
-  );
-  for (let pass = 0; pass < 2; pass++) {
-    passThroughBarrels.forEach((node) => propagatePassThroughBarrel(node, fileMap));
+  for (const barrelNode of fileMap.values()) {
+    if (barrelNode.reExportTargets.size > 0) {
+      propagateSingleBarrelNode(barrelNode, fileMap);
+    }
   }
 }
 
-/** @param {string} normPath @returns {string[]} */
 function buildInspectionSearchTokens(normPath) {
   const segments = normPath.split('/');
   const tokens = new Set([normPath]);
-  if (segments.length >= 2) {
-    tokens.add(segments.slice(1).join('/'));
-  }
-  if (segments.length >= 3) {
-    tokens.add(segments.slice(-3).join('/'));
-  }
+  if (segments.length >= 2) tokens.add(segments.slice(1).join('/'));
+  if (segments.length >= 3) tokens.add(segments.slice(-3).join('/'));
   const baseName = segments[segments.length - 1] ?? '';
   if (segments.length >= 2 && !['page.tsx', 'route.ts', 'layout.tsx', 'index.ts'].includes(baseName)) {
     tokens.add(segments.slice(-2).join('/'));
@@ -611,12 +529,6 @@ function buildInspectionSearchTokens(normPath) {
   return Array.from(tokens).filter((t) => t.length >= MIN_SEARCH_TOKEN_LENGTH);
 }
 
-/**
- * Registra as suítes de teste que inspecionam um determinado nó de código.
- * @param {{ isTest: boolean; importedBy: Set<string> }} targetNode
- * @param {string[]} tokens
- * @param {Array<{ path: string; content: string }>} testNodes
- */
 function attachInspectingTestsToNode(targetNode, tokens, testNodes) {
   for (const testNode of testNodes) {
     if (tokens.some((tok) => testNode.content.includes(tok))) {
@@ -625,34 +537,34 @@ function attachInspectingTestsToNode(targetNode, tokens, testNodes) {
   }
 }
 
-/**
- * Conecta suítes de teste que inspecionam arquivos via fs.readFileSync / readRepoFile.
- * @param {Map<string, any>} fileMap
- */
 function indexSourceInspectingTests(fileMap) {
   const testNodes = Array.from(fileMap.values()).filter(
-    (n) => n.isTest && (n.content.includes('readFileSync') || n.content.includes('readRepoFile'))
+    (n) => n.isTest && (n.content.includes('readFileSync') || n.content.includes('readRepoFile')),
   );
+  if (testNodes.length === 0) return;
   for (const [targetNorm, targetNode] of fileMap.entries()) {
-    if (targetNode.isTest) continue;
-    attachInspectingTestsToNode(targetNode, buildInspectionSearchTokens(targetNorm), testNodes);
+    if (!targetNode.isTest) {
+      attachInspectingTestsToNode(targetNode, buildInspectionSearchTokens(targetNorm), testNodes);
+    }
   }
 }
 
-/**
- * @param {string} file
- * @param {string} [activeRootDir]
- */
-function createGraphNode(file, activeRootDir = ROOT) {
-  const norm = path.relative(activeRootDir, file).replace(/\\/g, '/');
-  let content = '';
+function readBoundedUtf8(filePath) {
+  if (!isEligibleSourceFile(filePath)) return '';
   try {
-    content = fs.readFileSync(file, 'utf8');
+    return fs.readFileSync(filePath, 'utf8');
   } catch (err) {
-    if (err instanceof Error && err.message.length < 0) content = '';
+    if (process.env.AEGIS_DEBUG === '1') {
+      process.stderr.write(`${JSON.stringify({ event: 'read_node_skip', filePath, error: String(err) })}\n`);
+    }
+    return '';
   }
-  const isVitest = norm.includes('.test.') || norm.includes('__tests__');
-  const isE2E = norm.startsWith('frontend/e2e/') && (norm.endsWith('.spec.ts') || norm.endsWith('.mcp.ts'));
+}
+
+function createGraphNode(file, activeRootDir) {
+  const norm = path.relative(activeRootDir, file).replace(/\\/g, '/');
+  const content = readBoundedUtf8(file);
+  const testFlags = isPolyglotTestFile(norm);
   return {
     path: norm,
     absolute: file,
@@ -660,63 +572,52 @@ function createGraphNode(file, activeRootDir = ROOT) {
     imports: new Set(),
     importedBy: new Set(),
     reExportTargets: new Set(),
-    exportedSymbols: norm.endsWith('.md') ? [] : extractExportedSymbols(content),
+    exportedSymbols: extractNodeSymbolsByExtension(norm, content),
     importedSymbolsBySource: new Map(),
-    isVitest,
-    isE2E,
-    isTest: isVitest || isE2E,
+    isVitest: testFlags.isUnitTest,
+    isE2E: testFlags.isE2E,
+    isTest: testFlags.isTest,
   };
 }
 
 /**
- * Constrói e retorna o mapa completo do grafo de dependências cross-workspace do repositório.
- * Exemplo: const fileMap = buildGraph();
- * @param {string} [activeRootDir]
+ * Constrói e retorna o mapa completo do grafo de dependências políglota nas 10 stacks do repositório.
+ * Exemplo: const fileMap = buildGraph(process.cwd());
+ * @param {string} [explicitRootDir]
  */
-export function buildGraph(activeRootDir = ROOT) {
+export function buildGraph(explicitRootDir = undefined) {
+  const activeRootDir = resolveActiveRoot(explicitRootDir);
   const sourceFiles = getAllSourceFiles(activeRootDir);
-
   const fileMap = new Map();
   GRAPH_ROOT_MAP.set(fileMap, activeRootDir);
   for (const file of sourceFiles) {
     const node = createGraphNode(file, activeRootDir);
     fileMap.set(node.path, node);
   }
-
   for (const node of fileMap.values()) {
-    indexNodeImports(node, fileMap, activeRootDir);
+    indexJsTsNodeImports(node, fileMap, activeRootDir);
   }
+  indexPolyglotDependencies(fileMap, activeRootDir);
   propagateBarrelReExports(fileMap);
   indexSourceInspectingTests(fileMap);
   return fileMap;
 }
 
-/**
- * Resolve o caminho normalizado do arquivo-alvo dentro do `fileMap`.
- * @param {string} rawTargetPath
- * @param {Map<string, any>} fileMap
- * @returns {string | null}
- */
 function resolveTargetNormPath(rawTargetPath, fileMap) {
   const cleanTarget = normalizeRepoRelativePath(rawTargetPath);
   if (fileMap.has(cleanTarget)) return cleanTarget;
-
   const candidates = TARGET_SEARCH_PREFIXES.flatMap((prefix) =>
-    SCAN_EXTENSIONS.concat(['']).map((ext) => `${prefix}${cleanTarget}${ext}`)
+    SCAN_EXTENSIONS.concat(['']).map((ext) => `${prefix}${cleanTarget}${ext}`),
   );
   return candidates.find((candidate) => fileMap.has(candidate)) ?? null;
 }
 
-/**
- * Separa os dependentes diretos de um nó em consumidores de código, testes Vitest e suítes E2E.
- * @param {Record<string, any>} targetNode
- * @param {Map<string, any>} fileMap
- */
 function splitDirectDependents(targetNode, fileMap) {
   const directConsumers = [];
   const directVitest = [];
   const directE2E = [];
   for (const dep of targetNode.importedBy) {
+    if (dep === targetNode.path) continue;
     const depNode = fileMap.get(dep);
     if (!depNode) continue;
     if (depNode.isVitest) directVitest.push(dep);
@@ -726,42 +627,35 @@ function splitDirectDependents(targetNode, fileMap) {
   return { directConsumers, directVitest, directE2E };
 }
 
-/**
- * Coleta consumidores e suítes de teste transitivos (2º grau) a partir dos consumidores diretos.
- * @param {string} foundNorm
- * @param {string[]} directConsumers
- * @param {Map<string, any>} fileMap
- */
 function collectTransitiveImpact(foundNorm, directConsumers, fileMap) {
   const transitiveConsumers = new Set();
   const transitiveVitest = new Set();
   const transitiveE2E = new Set();
-  const directSet = new Set(directConsumers);
-  const upstreams = directConsumers.flatMap((c) => Array.from(fileMap.get(c)?.importedBy ?? []));
-
-  for (const upstream of upstreams) {
-    if (upstream === foundNorm || directSet.has(upstream)) continue;
-    const upNode = fileMap.get(upstream);
-    if (!upNode) continue;
-    if (upNode.isVitest) transitiveVitest.add(upstream);
-    else if (upNode.isE2E) transitiveE2E.add(upstream);
-    else transitiveConsumers.add(upstream);
+  const visited = new Set([foundNorm, ...directConsumers]);
+  const queue = [...directConsumers];
+  while (queue.length > 0) {
+    const current = queue.shift();
+    for (const upstream of fileMap.get(current)?.importedBy ?? []) {
+      if (visited.has(upstream)) continue;
+      visited.add(upstream);
+      const upNode = fileMap.get(upstream);
+      if (!upNode) continue;
+      if (upNode.isVitest) transitiveVitest.add(upstream);
+      else if (upNode.isE2E) transitiveE2E.add(upstream);
+      else {
+        transitiveConsumers.add(upstream);
+        queue.push(upstream);
+      }
+    }
   }
   return { transitiveConsumers, transitiveVitest, transitiveE2E };
 }
 
-/**
- * Constrói o mapa `{ [consumerPath]: { symbols: string[], line: number } }` para os consumidores diretos do alvo.
- * @param {string} foundNorm
- * @param {string[]} directConsumers
- * @param {Map<string, any>} fileMap
- */
 function buildConsumerSymbolMap(foundNorm, directConsumers, fileMap) {
   /** @type {Record<string, { symbols: string[]; line: number }>} */
   const consumerSymbolMap = {};
   for (const consumerNorm of directConsumers) {
-    const consumerNode = fileMap.get(consumerNorm);
-    const importEntry = consumerNode?.importedSymbolsBySource.get(foundNorm);
+    const importEntry = fileMap.get(consumerNorm)?.importedSymbolsBySource.get(foundNorm);
     if (importEntry) {
       consumerSymbolMap[consumerNorm] = {
         symbols: Array.from(importEntry.symbols),
@@ -772,67 +666,30 @@ function buildConsumerSymbolMap(foundNorm, directConsumers, fileMap) {
   return consumerSymbolMap;
 }
 
-/**
- * Classifica o nível de risco pré-voo (`HIGH`, `MEDIUM` ou `LOW`).
- * @param {number} totalConsumers
- * @param {string[]} directConsumers
- */
 function computeRiskLevel(totalConsumers, directConsumers) {
   const hasCriticalDirect = directConsumers.some((c) => c.includes('route.ts') || c.includes('api/') || c.includes('config'));
-  if (totalConsumers > HIGH_RISK_CONSUMER_THRESHOLD || hasCriticalDirect) return 'HIGH';
+  if (totalConsumers >= HIGH_RISK_CONSUMER_THRESHOLD || hasCriticalDirect) return 'HIGH';
   if (directConsumers.length > 0) return 'MEDIUM';
   return 'LOW';
 }
 
-/**
- * Formata o comando recomendado de execução Vitest para as suítes unitárias impactadas.
- * @param {string[]} impactedTestSuites
- */
-function formatRecommendedVitestCommand(impactedTestSuites) {
-  if (impactedTestSuites.length === 0) return '';
-  const rootDir = process.cwd();
-  const hasFrontendPkg = fs.existsSync(path.join(rootDir, 'frontend', 'package.json'));
-  const isMjs = impactedTestSuites.every((s) => s.endsWith('.mjs'));
-  if (isMjs) {
-    return `node --test ${impactedTestSuites.join(' ')}`;
-  }
-  const relSuites = impactedTestSuites.map((s) => (s.startsWith('frontend/') ? s.slice('frontend/'.length) : s));
-  if (hasFrontendPkg) {
-    return `npm test --prefix frontend -- ${relSuites.join(' ')}`;
-  }
-  return `npm test -- ${impactedTestSuites.join(' ')}`;
-}
-
-/**
- * Formata o comando recomendado de execução Playwright para os pares `.spec.ts` impactados.
- * @param {string[]} impactedE2ESuites
- */
 function formatRecommendedPlaywrightCommand(impactedE2ESuites) {
   const specSuites = impactedE2ESuites
     .filter((s) => s.endsWith('.spec.ts'))
     .map((s) => (s.startsWith('frontend/') ? s.slice('frontend/'.length) : s));
-  if (specSuites.length === 0) return '';
-  return `npx --prefix frontend playwright test ${specSuites.join(' ')}`;
+  return specSuites.length === 0 ? '' : `npx --prefix frontend playwright test ${specSuites.join(' ')}`;
 }
 
-/**
- * Verifica se um relatório individual satisfaz os critérios de isolamento da Express Lane (`XS_EXPRESS`).
- * @param {Record<string, any>} r
- */
 function isReportEligibleForExpress(r) {
   if (r.securitySurfaceTouched) return false;
   const totalConsumers =
     (r.metrics?.directConsumersCount ?? r.directConsumers?.length ?? 0) +
     (r.metrics?.transitiveConsumersCount ?? r.transitiveConsumers?.length ?? 0);
-  return (
-    totalConsumers === 0 &&
-    r.riskLevel === 'LOW' &&
-    r.governanceAxis !== 'B_SECURITY_HARDENING'
-  );
+  return totalConsumers === 0 && r.riskLevel === 'LOW' && r.governanceAxis !== 'B_SECURITY_HARDENING';
 }
 
 function isDocOrChoreReport(r) {
-  return !r.securitySurfaceTouched && isDocOrChoreFile(String(r.target ?? ''));
+  return !r.securitySurfaceTouched && DOC_OR_CHORE_FILE_REGEX.test(normalizeRepoRelativePath(r.target));
 }
 
 function resolveTierGateFlags(ceremonyTier) {
@@ -847,6 +704,7 @@ function resolveTierGateFlags(ceremonyTier) {
 
 /**
  * Calcula deterministicamente o tier de cerimônia (`DOC_OR_CHORE` | `XS_EXPRESS` | `FULL_EGM_DAG`) (BDD-05).
+ * Exemplo: const tier = computeCeremonyTier(validReports);
  * @param {Array<Record<string, any>>} validReports
  * @param {{ stopAndWarnTriggered?: boolean; axesTouched?: string[] }} [scopeHeterogeneity]
  * @returns {'DOC_OR_CHORE' | 'XS_EXPRESS' | 'FULL_EGM_DAG'}
@@ -866,10 +724,6 @@ export function computeCeremonyTier(validReports, scopeHeterogeneity) {
   return validReports.every(isReportEligibleForExpress) ? 'XS_EXPRESS' : 'FULL_EGM_DAG';
 }
 
-/**
- * Constrói o objeto de métricas numéricas de dependentes e suítes impactadas (GF-01).
- * @param {{ directConsumers: string[]; transitiveConsumers: Set<string>; impactedTestSuites: string[]; impactedE2ESuites: string[] }} countsInput
- */
 function buildTargetMetrics(countsInput) {
   return {
     directConsumersCount: countsInput.directConsumers.length,
@@ -879,16 +733,12 @@ function buildTargetMetrics(countsInput) {
   };
 }
 
-/**
- * Monta o objeto base de relatório de Blast Radius para um alvo resolvido.
- * @param {{ foundNorm: string; targetNode: Record<string, any>; directConsumers: string[]; transitiveConsumers: Set<string>; impactedTestSuites: string[]; impactedE2ESuites: string[]; fileMap: Map<string, any> }} ctx
- */
 function createTargetReportObject(ctx) {
   const { foundNorm, targetNode, directConsumers, transitiveConsumers, impactedTestSuites, impactedE2ESuites, fileMap } = ctx;
   const layer = detectLayer(foundNorm);
   const axis = detectGovernanceAxis(foundNorm);
   const isTest = Boolean(targetNode.isTest);
-  const graphRoot = GRAPH_ROOT_MAP.get(fileMap) ?? ROOT;
+  const graphRoot = GRAPH_ROOT_MAP.get(fileMap) ?? resolveActiveRoot();
   const { securitySurfaceTouched, relatedDocs } = resolveRelatedDocsForTarget(foundNorm, isTest, graphRoot);
   return {
     /** @type {string | undefined} */ error: undefined,
@@ -909,18 +759,13 @@ function createTargetReportObject(ctx) {
     transitiveConsumers: Array.from(transitiveConsumers),
     impactedTestSuites,
     impactedE2ESuites,
-    recommendedTestCommand: formatRecommendedVitestCommand(impactedTestSuites),
+    recommendedTestCommand: formatPolyglotTestCommand(impactedTestSuites, graphRoot),
     recommendedE2ECommand: formatRecommendedPlaywrightCommand(impactedE2ESuites),
     metrics: buildTargetMetrics({ directConsumers, transitiveConsumers, impactedTestSuites, impactedE2ESuites }),
     /** @type {'DOC_OR_CHORE' | 'XS_EXPRESS' | 'FULL_EGM_DAG'} */ ceremonyTier: 'FULL_EGM_DAG',
   };
 }
 
-/**
- * Monta o objeto final de relatório de Blast Radius para um único arquivo-alvo já resolvido.
- * @param {string} foundNorm
- * @param {Map<string, any>} fileMap
- */
 function buildTargetBlastReport(foundNorm, fileMap) {
   const targetNode = fileMap.get(foundNorm);
   const { directConsumers, directVitest, directE2E } = splitDirectDependents(targetNode, fileMap);
@@ -936,28 +781,26 @@ function buildTargetBlastReport(foundNorm, fileMap) {
   return report;
 }
 
-/**
- * Resolve um arquivo explícito do repositório (ex.: .json, .py, .html, .txt ou arquivo rastreado removido no diff)
- * que não integra o grafo de imports JS/TS/MD/PHP.
- * @param {string} rawTargetPath
- * @param {string} [activeRootDir]
- */
-function resolveExplicitRepoFile(rawTargetPath, activeRootDir = ROOT) {
+function resolveExplicitRepoFile(rawTargetPath, activeRootDir) {
   const cleanNorm = String(rawTargetPath ?? '').replace(/\\/g, '/').replace(/^\.\//, '');
   if (!cleanNorm || cleanNorm.startsWith('/') || cleanNorm.split('/').includes('..')) return null;
   const resolvedRoot = path.resolve(activeRootDir);
   const absPath = path.resolve(resolvedRoot, cleanNorm);
   if (absPath !== resolvedRoot && !absPath.startsWith(`${resolvedRoot}${path.sep}`)) return null;
-  if (fs.existsSync(absPath) && fs.statSync(absPath).isFile()) return cleanNorm;
+  if (fs.existsSync(absPath) && isEligibleSourceFile(absPath)) return cleanNorm;
   try {
     execFileSync('git', ['cat-file', '-e', `HEAD:${cleanNorm}`], { cwd: resolvedRoot, stdio: 'ignore', shell: false });
     return cleanNorm;
-  } catch {
+  } catch (err) {
+    if (process.env.AEGIS_DEBUG === '1') {
+      process.stderr.write(`${JSON.stringify({ event: 'explicit_git_miss', cleanNorm, error: String(err) })}\n`);
+    }
     return null;
   }
 }
 
 function createExplicitGraphNode(explicitNorm, activeRootDir) {
+  const testFlags = isPolyglotTestFile(explicitNorm);
   return {
     path: explicitNorm,
     absolute: path.resolve(activeRootDir, explicitNorm),
@@ -967,15 +810,15 @@ function createExplicitGraphNode(explicitNorm, activeRootDir) {
     reExportTargets: new Set(),
     exportedSymbols: [],
     importedSymbolsBySource: new Map(),
-    isVitest: false,
-    isE2E: false,
-    isTest: false,
+    isVitest: testFlags.isUnitTest,
+    isE2E: testFlags.isE2E,
+    isTest: testFlags.isTest,
   };
 }
 
 /**
  * Calcula dependentes diretos, transitivos, símbolos exportados, eixo da Regra 1.11 e suítes de teste impactadas por um arquivo-alvo.
- * Exemplo: const report = calculateBlastRadius('frontend/src/lib/export/docx-helpers.ts');
+ * Exemplo: const report = calculateBlastRadius('src/utils/math.ts');
  *
  * @param {string} rawTargetPath
  * @param {Map<string, any>} [existingFileMap]
@@ -985,7 +828,7 @@ export function calculateBlastRadius(rawTargetPath, existingFileMap) {
   const fileMap = existingFileMap ?? buildGraph();
   const foundNorm = resolveTargetNormPath(rawTargetPath, fileMap);
   if (foundNorm && fileMap.has(foundNorm)) return buildTargetBlastReport(foundNorm, fileMap);
-  const activeRootDir = GRAPH_ROOT_MAP.get(fileMap) ?? ROOT;
+  const activeRootDir = GRAPH_ROOT_MAP.get(fileMap) ?? resolveActiveRoot();
   const explicitNorm = resolveExplicitRepoFile(rawTargetPath, activeRootDir);
   if (explicitNorm) {
     const extendedMap = new Map(fileMap);
@@ -1002,10 +845,6 @@ export function calculateBlastRadius(rawTargetPath, existingFileMap) {
   };
 }
 
-/**
- * Avalia o gatilho de heterogeneidade de escopo da Regra 1.11 (Stop-and-Warn) para um conjunto de relatórios.
- * @param {Array<Record<string, any>>} validReports
- */
 function evaluateScopeHeterogeneity(validReports) {
   const axesTouched = Array.from(new Set(validReports.map((r) => r.governanceAxis).filter(Boolean)));
   const touchesInfraWithOther = axesTouched.includes('A_INFRA_SERVERLESS') && axesTouched.length > 1;
@@ -1018,7 +857,7 @@ function evaluateScopeHeterogeneity(validReports) {
 }
 
 function createConsolidatedBlastPayload(bundle) {
-  const { targets, validReports, ceremonyTier, scopeHeterogeneity } = bundle;
+  const { targets, validReports, ceremonyTier, scopeHeterogeneity, graphRoot } = bundle;
   const allVitestSuites = Array.from(new Set(validReports.flatMap((r) => r.impactedTestSuites ?? [])));
   const allE2ESuites = Array.from(new Set(validReports.flatMap((r) => r.impactedE2ESuites ?? [])));
   return {
@@ -1031,32 +870,28 @@ function createConsolidatedBlastPayload(bundle) {
     scopeHeterogeneity,
     consolidatedTestSuites: allVitestSuites,
     consolidatedE2ESuites: allE2ESuites,
-    recommendedTestCommand: formatRecommendedVitestCommand(allVitestSuites),
+    recommendedTestCommand: formatPolyglotTestCommand(allVitestSuites, graphRoot),
     recommendedE2ECommand: formatRecommendedPlaywrightCommand(allE2ESuites),
   };
 }
 
 /**
- * Consolida a análise de Blast Radius para múltiplos arquivos-alvo reutilizando uma única construção do grafo,
- * avaliando heterogeneidade de escopo nos 5 Eixos (Regra 1.11) e deduplicando comandos Vitest e E2E.
- * Exemplo: const dossier = calculateMultiTargetBlastRadius(['src/lib/export/doc-builder.ts', 'src/lib/export/docx-helpers.ts']);
+ * Consolida a análise de Blast Radius para múltiplos arquivos-alvo reutilizando uma única construção do grafo.
+ * Exemplo: const dossier = calculateMultiTargetBlastRadius(['src/a.ts', 'src/b.ts']);
  *
  * @param {string[]} targetPaths
  * @param {Map<string, any>} [existingFileMap]
  */
 export function calculateMultiTargetBlastRadius(targetPaths, existingFileMap) {
   const fileMap = existingFileMap ?? buildGraph();
+  const graphRoot = GRAPH_ROOT_MAP.get(fileMap) ?? resolveActiveRoot();
   const targets = targetPaths.map((targetPath) => calculateBlastRadius(targetPath, fileMap));
   const validReports = targets.filter((t) => !t.error);
   const scopeHeterogeneity = evaluateScopeHeterogeneity(validReports);
   const ceremonyTier = targets.some((t) => Boolean(t.error)) ? 'FULL_EGM_DAG' : computeCeremonyTier(validReports, scopeHeterogeneity);
-  return createConsolidatedBlastPayload({ targets, validReports, ceremonyTier, scopeHeterogeneity });
+  return createConsolidatedBlastPayload({ targets, validReports, ceremonyTier, scopeHeterogeneity, graphRoot });
 }
 
-/**
- * Formata a seção Markdown de um único arquivo-alvo dentro do Dossiê Pré-Compilado do Goldfish.
- * @param {Record<string, any>} report
- */
 function renderTargetDossierSectionMarkdown(report) {
   if (report.error) {
     return `### ❌ Alvo Não Encontrado\n- ${report.error}`;
@@ -1082,10 +917,6 @@ function renderTargetDossierSectionMarkdown(report) {
   ].join('\n');
 }
 
-/**
- * Formata a linha de superfície de segurança / Threat Model no dossiê Goldfish (GF-01).
- * @param {ReturnType<typeof calculateMultiTargetBlastRadius>} multiReport
- */
 function formatThreatModelDossierLine(multiReport) {
   return multiReport.securitySurfaceTouched
     ? '- **Superfície de Segurança / Threat Model (Regra 1.8):** `workspace/kb/THREAT_MODEL.md` (Leitura Obrigatória)'
@@ -1103,7 +934,7 @@ export function formatGoldfishDossierMarkdown(multiReport) {
   const stopAndWarnBadge = scopeHeterogeneity.stopAndWarnTriggered ? '🚨 **SIM (STOP-AND-WARN ATIVADO)**' : '✅ **NÃO (Escopo Coeso)**';
   const targetSections = targets.map((t) => renderTargetDossierSectionMarkdown(t)).join('\n\n');
   const axesDisplay = scopeHeterogeneity.axesTouched.length > 0 ? scopeHeterogeneity.axesTouched.map((a) => `\`${a}\``).join(', ') : '_Nenhum_';
-  const vitestCmdDisplay = recommendedTestCommand !== '' ? recommendedTestCommand : 'Nenhuma suíte Vitest impactada';
+  const unitCmdDisplay = recommendedTestCommand !== '' ? recommendedTestCommand : 'Nenhuma suíte unitária impactada';
   const e2eCmdDisplay = recommendedE2ECommand !== '' ? recommendedE2ECommand : 'Nenhuma suíte E2E impactada';
 
   return [
@@ -1116,24 +947,21 @@ export function formatGoldfishDossierMarkdown(multiReport) {
     `- **Parecer:** ${scopeHeterogeneity.reason}`,
     `## 📦 Contratos, Símbolos e Dependentes por Arquivo-Alvo\n\n${targetSections}`,
     `## 🧪 Comandos de Verificação Consolidados`,
-    `- **Vitest (TDD Unitário/Integração):** \`${vitestCmdDisplay}\``,
-    `- **Playwright / Dual E2E (`.concat('`.spec.ts` + `.mcp.ts`):** `') + `${e2eCmdDisplay}\``,
+    `- **TDD Unitário/Integração:** \`${unitCmdDisplay}\``,
+    `- **Playwright / Dual E2E (\`.spec.ts\` + \`.mcp.ts\`):** \`${e2eCmdDisplay}\``,
   ].join('\n');
 }
 
-/** @param {string} text */
 function printLine(text = '') {
   process.stdout.write(`${text}\n`);
 }
 
-/** @param {string} riskLevel */
 function resolveRiskAnsiColor(riskLevel) {
   if (riskLevel === 'HIGH') return '\x1b[31m';
   if (riskLevel === 'MEDIUM') return '\x1b[33m';
   return '\x1b[32m';
 }
 
-/** @param {{ heading: string; items: string[]; emptyMessage: string; itemPrefix: string }} sectionSpec */
 function printSectionItems(sectionSpec) {
   const { heading, items, emptyMessage, itemPrefix } = sectionSpec;
   printLine(heading);
@@ -1144,7 +972,6 @@ function printSectionItems(sectionSpec) {
   items.forEach((/** @type {string} */ item) => printLine(`${itemPrefix}${item}\x1b[0m`));
 }
 
-/** @param {Record<string, any>} result */
 function printHumanReadableBlastRadius(result) {
   const riskColor = resolveRiskAnsiColor(result.riskLevel);
   printLine('\n\x1b[1m\x1b[36m════════════════════════════════════════════════════════════════════\x1b[0m');
@@ -1158,20 +985,21 @@ function printHumanReadableBlastRadius(result) {
   printSectionItems({ heading: `\x1b[1m📥 O que este arquivo consome (${result.directDependencies.length}):\x1b[0m`, items: result.directDependencies, emptyMessage: '   (Nenhuma dependência interna local)', itemPrefix: '   └─ \x1b[90m' });
   printSectionItems({ heading: `\n\x1b[1m💥 Quem depende diretamente deste arquivo (${result.directConsumers.length}):\x1b[0m`, items: result.directConsumers, emptyMessage: '   \x1b[32m✔ Nenhum consumidor direto de aplicação (módulo folha/isolado)\x1b[0m', itemPrefix: '   ├─ \x1b[33m' });
   if (result.transitiveConsumers.length > 0) {
-    printSectionItems({ heading: `\n\x1b[1m🌊 Impacto Transitivo de 2º Grau (${result.transitiveConsumers.length}):\x1b[0m`, items: result.transitiveConsumers, emptyMessage: '', itemPrefix: '   └─ \x1b[90m' });
+    printSectionItems({ heading: `\n\x1b[1m🌊 Impacto Transitivo (${result.transitiveConsumers.length}):\x1b[0m`, items: result.transitiveConsumers, emptyMessage: '', itemPrefix: '   └─ \x1b[90m' });
   }
-  printSectionItems({ heading: `\n\x1b[1m🧪 Suítes de Teste Vitest Impactadas (${result.impactedTestSuites.length}):\x1b[0m`, items: result.impactedTestSuites, emptyMessage: '   \x1b[33m⚠️  Nenhum teste unitário consome este arquivo diretamente!\x1b[0m', itemPrefix: '   ✔ \x1b[32m' });
+  printSectionItems({ heading: `\n\x1b[1m🧪 Suítes de Teste Impactadas (${result.impactedTestSuites.length}):\x1b[0m`, items: result.impactedTestSuites, emptyMessage: '   \x1b[33m⚠️  Nenhum teste unitário consome este arquivo diretamente!\x1b[0m', itemPrefix: '   ✔ \x1b[32m' });
   if (result.impactedE2ESuites.length > 0) {
     printSectionItems({ heading: `\n\x1b[1m🎭 Suítes Dual E2E Impactadas (${result.impactedE2ESuites.length}):\x1b[0m`, items: result.impactedE2ESuites, emptyMessage: '', itemPrefix: '   🎭 \x1b[36m' });
   }
 
   printLine('\n\x1b[36m────────────────────────────────────────────────────────────────────\x1b[0m');
-  printLine(`\x1b[1mResumo Pré-Voo:\x1b[0m ${result.metrics.directConsumersCount} dependentes diretos | ${result.metrics.impactedTestsCount} suítes Vitest | ${result.metrics.impactedE2ECount} suítes E2E.`);
+  printLine(`\x1b[1mResumo Pré-Voo:\x1b[0m ${result.metrics.directConsumersCount} dependentes diretos | ${result.metrics.impactedTestsCount} suítes de teste | ${result.metrics.impactedE2ECount} suítes E2E.`);
   printLine('\x1b[36m────────────────────────────────────────────────────────────────────\x1b[0m\n');
 }
 
-function handleSingleTargetCli(targetArg, isJson) {
-  const singleResult = calculateBlastRadius(targetArg);
+function handleSingleTargetCli(targetArg, isJson, activeRoot) {
+  const fileMap = buildGraph(activeRoot);
+  const singleResult = calculateBlastRadius(targetArg, fileMap);
   if (singleResult.error) {
     if (isJson) printLine(JSON.stringify(singleResult, null, 2));
     else {
@@ -1180,7 +1008,7 @@ function handleSingleTargetCli(targetArg, isJson) {
     }
     process.exit(1);
   }
-  recordBlastRadiusStamp(ROOT, {
+  recordBlastRadiusStamp(activeRoot, {
     planGoldfishRequired: singleResult.planGoldfishRequired,
     codeGoldfishRequired: singleResult.codeGoldfishRequired,
     ceremonyTier: singleResult.ceremonyTier,
@@ -1190,7 +1018,6 @@ function handleSingleTargetCli(targetArg, isJson) {
   else printHumanReadableBlastRadius(singleResult);
 }
 
-/** @param {string[]} args */
 function runCli(args) {
   const isJson = args.includes('--json');
   const isGoldfish = args.includes('--goldfish');
@@ -1199,9 +1026,11 @@ function runCli(args) {
     process.stderr.write('Uso: node .agents/scripts/blast-radius.mjs <arquivo1> [arquivo2...] [--json] [--goldfish]\n');
     process.exit(1);
   }
+  const activeRoot = resolveActiveRoot();
   if (isGoldfish || targetArgs.length > 1) {
-    const multiReport = calculateMultiTargetBlastRadius(targetArgs);
-    recordBlastRadiusStamp(ROOT, {
+    const fileMap = buildGraph(activeRoot);
+    const multiReport = calculateMultiTargetBlastRadius(targetArgs, fileMap);
+    recordBlastRadiusStamp(activeRoot, {
       planGoldfishRequired: multiReport.planGoldfishRequired,
       codeGoldfishRequired: multiReport.codeGoldfishRequired,
       ceremonyTier: multiReport.ceremonyTier,
@@ -1210,7 +1039,7 @@ function runCli(args) {
     printLine(isJson ? JSON.stringify(multiReport, null, 2) : formatGoldfishDossierMarkdown(multiReport));
     return;
   }
-  handleSingleTargetCli(targetArgs[0], isJson);
+  handleSingleTargetCli(targetArgs[0], isJson, activeRoot);
 }
 
 const isCli = process.argv[1] && path.resolve(process.argv[1]) === path.resolve(__filename);

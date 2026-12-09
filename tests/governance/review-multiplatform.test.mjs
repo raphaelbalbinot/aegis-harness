@@ -56,10 +56,12 @@ test('GF-02 / Clean Code Telemetry Cache by mtimeMs in review.mjs', () => {
         fs.writeFileSync(sampleFile, 'export function add(a, b) { return a + b; }\n', 'utf8');
         const scannerDir = path.join(rootDir, 'scripts');
         fs.mkdirSync(scannerDir, { recursive: true });
-        fs.copyFileSync(
-            path.resolve(process.cwd(), 'skills/sovereign/clean-code-audit/scripts/scan-clean-code.mjs'),
-            path.join(scannerDir, 'scan-clean-code.mjs')
-        );
+        const srcScannerDir = path.resolve(process.cwd(), 'skills/sovereign/clean-code-audit/scripts');
+        for (const scriptName of fs.readdirSync(srcScannerDir)) {
+            if (scriptName.endsWith('.mjs')) {
+                fs.copyFileSync(path.join(srcScannerDir, scriptName), path.join(scannerDir, scriptName));
+            }
+        }
 
         generateReviewDossier({ files: 'sample.mjs', rootDir });
         const cacheFile = path.join(rootDir, 'scratch', 'clean_code_telemetry.json');
@@ -75,9 +77,10 @@ test('GF-02 / Clean Code Telemetry Cache by mtimeMs in review.mjs', () => {
     }
 });
 
-test('GF-08 / Obsolete legacy scripts removed (audit-repo.mjs & run-mcp-e2e-scenario.mjs)', () => {
+test('GF-08 / GF-06 / Obsolete legacy & absorbed scripts removed (audit-repo, run-mcp-e2e-scenario & review-context-signals)', () => {
     assert.equal(fs.existsSync(path.resolve(process.cwd(), 'templates/scripts/audit-repo.mjs')), false);
     assert.equal(fs.existsSync(path.resolve(process.cwd(), 'templates/scripts/run-mcp-e2e-scenario.mjs')), false);
+    assert.equal(fs.existsSync(path.resolve(process.cwd(), 'templates/scripts/review-context-signals.mjs')), false);
 });
 
 test('GF-02 / findCleanCodeScannerPath prioritizes .agents/scripts and .agent/scripts before scripts/', () => {
@@ -194,6 +197,8 @@ test('Mantis F-01 / F-12 / GF-07 — audit-verify.mjs bloqueia CWE-78, eval inli
         fs.writeFileSync(path.join(tmpRepo, 'harness.config.json'), JSON.stringify({ gates: [{ name: 'inj', command: 'node ok.mjs; whoami' }] }), 'utf8');
         assert.notEqual(spawnSync(process.execPath, [auditMjs], { cwd: tmpRepo }).status, 0);
         fs.writeFileSync(path.join(tmpRepo, 'harness.config.json'), JSON.stringify({ gates: [{ name: 'eval', command: 'node -e process.exit(0)' }] }), 'utf8');
+        assert.notEqual(spawnSync(process.execPath, [auditMjs], { cwd: tmpRepo }).status, 0);
+        fs.writeFileSync(path.join(tmpRepo, 'harness.config.json'), JSON.stringify({ gates: [{ name: 'venvEval', command: '.venv/bin/python -c "import os"' }] }), 'utf8');
         assert.notEqual(spawnSync(process.execPath, [auditMjs], { cwd: tmpRepo }).status, 0);
 
         // 3. Comando seguro -> exit 0 + grava auditVerifyPassedAt e verifiedBlobs
@@ -478,5 +483,170 @@ test('BDD-01..BDD-03 (GF-01..GF-06): paridade cross-IDE dos 4 Eixos do 1º e 2º
         assert.ok(Buffer.byteLength(agentsTpl, 'utf8') <= MAX_COMPACT_CONSTITUTION_BYTES, `AGENTS.template.md deve permanecer <= ${MAX_COMPACT_CONSTITUTION_BYTES} bytes`);
     } finally {
         fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+});
+
+test('BDD-08 / BDD-08b / GF-02: --verify-goldfish Multi-IDE síncrono (--host claude|codex|opencode + auto-discovery), --verdict-file blindado com SHA-256, detectTestOnlyExports 10 stacks e diff > 1MB', async () => {
+    const { execFileSync, spawnSync } = await import('node:child_process');
+    const crypto = await import('node:crypto');
+    const { detectTestOnlyExports, generateReviewDossier, verifyGoldfishVerdict } = await import('../../templates/scripts/review.mjs');
+    const { recordGateStamp } = await import('../../templates/scripts/aegis-runtime-core.mjs');
+    const reviewCli = path.resolve(process.cwd(), 'templates/scripts/review.mjs');
+
+    const repoDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-multiide-gf-'));
+    const ideHomes = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-ide-homes-'));
+    const externalDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-ext-verdict-'));
+    try {
+        execFileSync('git', ['init'], { cwd: repoDir, stdio: 'ignore', shell: false });
+        execFileSync('git', ['config', 'user.email', 'test@aegis.local'], { cwd: repoDir, stdio: 'ignore', shell: false });
+        execFileSync('git', ['config', 'user.name', 'Aegis Test'], { cwd: repoDir, stdio: 'ignore', shell: false });
+        fs.mkdirSync(path.join(repoDir, 'src'), { recursive: true });
+        fs.writeFileSync(path.join(repoDir, '.gitignore'), 'scratch/\n', 'utf8');
+        fs.writeFileSync(path.join(repoDir, 'src', 'seed.ts'), 'export const seed = 1;\n', 'utf8');
+        execFileSync('git', ['add', '.'], { cwd: repoDir, stdio: 'ignore', shell: false });
+        execFileSync('git', ['commit', '-m', 'init'], { cwd: repoDir, stdio: 'ignore', shell: false });
+
+        // 1. detectTestOnlyExports nas 10 stacks (Rust, Go, Java, Kotlin, C#, Swift, PHP, Dart)
+        const polyglotDiff = [
+            '+++ b/src/calc.rs',
+            '+pub fn compute_rust_tax() -> i32 { 42 }',
+            '+++ b/src/tax.go',
+            '+func ComputeGoTax() int { return 42 }',
+            '+++ b/src/TaxEngine.java',
+            '+public class TaxEngine {}',
+            '+++ b/src/TaxRule.kt',
+            '+data class TaxRule(val rate: Int)',
+            '+++ b/src/TaxInvoice.cs',
+            '+public record TaxInvoice(int Total);',
+            '+++ b/src/TaxVault.swift',
+            '+public struct TaxVault {}',
+            '+++ b/src/TaxCalculator.php',
+            '+final class TaxCalculator {}',
+            '+++ b/src/tax_ledger.dart',
+            '+class TaxLedger {}',
+        ].join('\n');
+        const orphansBefore = detectTestOnlyExports(repoDir, polyglotDiff).map((o) => o.symbol);
+        assert.deepEqual(orphansBefore, [
+            'compute_rust_tax', 'ComputeGoTax', 'TaxEngine', 'TaxRule',
+            'TaxInvoice', 'TaxVault', 'TaxCalculator', 'TaxLedger',
+        ]);
+        fs.writeFileSync(
+            path.join(repoDir, 'src', 'consumer.ts'),
+            'export const refs = ["compute_rust_tax", "ComputeGoTax", "TaxEngine", "TaxRule", "TaxInvoice", "TaxVault", "TaxCalculator", "TaxLedger"];\n',
+            'utf8',
+        );
+        assert.equal(detectTestOnlyExports(repoDir, polyglotDiff).length, 0, 'Deve zerar órfãos quando consumidos em produção');
+
+        // 2. BDD-08b: diff > 1.2 MiB não sofre ENOBUFS em runSilentGit (maxBuffer 64 MiB)
+        const largeBody = `export const payload = "${'A'.repeat(1300000)}";\n`;
+        fs.writeFileSync(path.join(repoDir, 'src', 'large.ts'), largeBody, 'utf8');
+        const largeDossier = generateReviewDossier({ context: 'Large diff check', rootDir: repoDir });
+        assert.doesNotMatch(largeDossier, /Nenhum diff encontrado/, 'BDD-08b: diff > 1MB não pode falhar com ENOBUFS');
+        fs.unlinkSync(path.join(repoDir, 'src', 'large.ts'));
+        generateReviewDossier({ context: 'Multi-IDE review check', rootDir: repoDir });
+        recordGateStamp(repoDir, 'auditVerifyPassedAt');
+        recordGateStamp(repoDir, 'reviewDossierGeneratedAt');
+
+        const dossierBytes = fs.readFileSync(path.join(repoDir, 'scratch', 'review_prompt.md'));
+        const dossierSha = crypto.createHash('sha256').update(dossierBytes).digest('hex');
+
+        // 3. BDD-08b: veredito dentro de scratch/ é BLOQUEADO mesmo com SHA-256 e APROVADO
+        const scratchVerdict = path.join(repoDir, 'scratch', 'goldfish_verdict.md');
+        fs.writeFileSync(scratchVerdict, `Dossier: ${dossierSha}\nAPROVADO\n`, 'utf8');
+        const scratchBlocked = verifyGoldfishVerdict({ rootDir: repoDir, verdictFile: 'scratch/goldfish_verdict.md' });
+        assert.equal(scratchBlocked.ok, false);
+        assert.match(scratchBlocked.reason ?? '', /scratch\/ bloqueado/i);
+
+        // 4. BDD-08b: veredito externo FORA de scratch/ SEM SHA-256 do review_prompt.md é BLOQUEADO
+        const extVerdictPath = path.join(externalDir, 'cursor_verdict.md');
+        fs.writeFileSync(extVerdictPath, 'Revisão concluída. APROVADO\n', 'utf8');
+        const missingShaRes = verifyGoldfishVerdict({ rootDir: repoDir, verdictFile: extVerdictPath });
+        assert.equal(missingShaRes.ok, false);
+        assert.match(missingShaRes.reason ?? '', /SHA-256/i);
+
+        // 5. BDD-08: veredito externo FORA de scratch/ COM SHA-256 válido (>= 16 hex) PASSA
+        fs.writeFileSync(extVerdictPath, `Dossier SHA-256: ${dossierSha.slice(0, 24)}\nVeredito: APROVADO\n`, 'utf8');
+        const validExtRes = verifyGoldfishVerdict({ rootDir: repoDir, verdictFile: extVerdictPath });
+        assert.equal(validExtRes.ok, true);
+        assert.equal(validExtRes.verifier, 'verdict-file:cursor_verdict.md');
+
+        // 6. BDD-08: --verify-goldfish <id> --host claude (rejeita Haiku rápido e aprova Sonnet via CLI)
+        const claudeDir = path.join(ideHomes, 'claude');
+        const claudeProj = path.join(claudeDir, 'projects', 'demo-slug');
+        fs.mkdirSync(claudeProj, { recursive: true });
+        fs.writeFileSync(
+            path.join(claudeProj, 'sess-haiku.jsonl'),
+            [
+                JSON.stringify({ role: 'assistant', message: { model: 'claude-haiku-4-5', content: [{ type: 'tool_use', name: 'Read', input: { file_path: 'scratch/review_prompt.md' } }] } }),
+                JSON.stringify({ role: 'assistant', message: { model: 'claude-haiku-4-5', content: [{ type: 'text', text: 'APROVADO' }] } }),
+            ].join('\n'),
+            'utf8',
+        );
+        assert.equal(verifyGoldfishVerdict({ rootDir: repoDir, subagentId: 'sess-haiku', host: 'claude', claudeDir }).ok, false);
+
+        fs.writeFileSync(
+            path.join(claudeProj, 'sess-sonnet.jsonl'),
+            [
+                JSON.stringify({ role: 'assistant', message: { model: 'claude-sonnet-4-6', content: [{ type: 'tool_use', name: 'Read', input: { file_path: 'scratch/review_prompt.md' } }] } }),
+                JSON.stringify({ role: 'assistant', message: { model: 'claude-sonnet-4-6', content: [{ type: 'text', text: 'Auditoria concluída nos 4 eixos. APROVADO' }] } }),
+            ].join('\n'),
+            'utf8',
+        );
+        const cliClaude = spawnSync(
+            process.execPath,
+            [reviewCli, '--root', repoDir, '--verify-goldfish', 'sess-sonnet', '--host', 'claude', '--claude-dir', claudeDir],
+            { encoding: 'utf8', shell: false },
+        );
+        assert.equal(cliClaude.status, 0, `CLI --host claude falhou: ${cliClaude.stderr}`);
+        const claudeStamp = JSON.parse(fs.readFileSync(path.join(repoDir, '.git', 'aegis-gate-stamp.json'), 'utf8'));
+        assert.equal(claudeStamp.goldfishVerifier, 'claude:sess-sonnet');
+        assert.equal(claudeStamp.goldfishModel, 'claude-sonnet-4-6');
+
+        // 7. BDD-08: --host codex + auto-discovery sem --host (quando ausente em brainDir) + --host opencode
+        const codexDir = path.join(ideHomes, 'codex');
+        fs.mkdirSync(path.join(codexDir, 'sessions'), { recursive: true });
+        fs.writeFileSync(
+            path.join(codexDir, 'sessions', 'rollout-codex-1.jsonl'),
+            [
+                JSON.stringify({ payload: { type: 'function_call', model: 'gpt-5.4', arguments: 'scratch/review_prompt.md' } }),
+                JSON.stringify({ payload: { type: 'agent_message', model: 'gpt-5.4', message: 'All 4 axes verified. APPROVED' } }),
+            ].join('\n'),
+            'utf8',
+        );
+        const codexExplicit = verifyGoldfishVerdict({ rootDir: repoDir, subagentId: 'rollout-codex-1', host: 'codex', codexDir });
+        assert.equal(codexExplicit.ok, true);
+        assert.equal(codexExplicit.verifier, 'codex:rollout-codex-1');
+
+        const emptyBrain = path.join(ideHomes, 'empty-brain');
+        fs.mkdirSync(emptyBrain, { recursive: true });
+        const codexAutoDiscovered = verifyGoldfishVerdict({
+            rootDir: repoDir,
+            subagentId: 'rollout-codex-1',
+            brainDir: emptyBrain,
+            claudeDir,
+            codexDir,
+        });
+        assert.equal(codexAutoDiscovered.ok, true, 'Deve auto-descobrir sessão em codex quando ausente em brainDir');
+
+        const opencodeDir = path.join(ideHomes, 'opencode');
+        fs.mkdirSync(path.join(opencodeDir, 'storage'), { recursive: true });
+        fs.writeFileSync(
+            path.join(opencodeDir, 'storage', 'oc-review-1.json'),
+            JSON.stringify({
+                modelID: 'claude-opus-4-6',
+                messages: [
+                    { role: 'assistant', parts: [{ type: 'tool_use', input: 'scratch/review_prompt.md' }], tokens: { input: 100, output: 20 } },
+                    { role: 'assistant', parts: [{ type: 'text', text: 'APROVADO' }], tokens: { input: 120, output: 10 } },
+                ],
+            }),
+            'utf8',
+        );
+        const ocRes = verifyGoldfishVerdict({ rootDir: repoDir, subagentId: 'oc-review-1', host: 'opencode', opencodeDir });
+        assert.equal(ocRes.ok, true);
+        assert.equal(ocRes.verifier, 'opencode:oc-review-1');
+    } finally {
+        fs.rmSync(repoDir, { recursive: true, force: true });
+        fs.rmSync(ideHomes, { recursive: true, force: true });
+        fs.rmSync(externalDir, { recursive: true, force: true });
     }
 });

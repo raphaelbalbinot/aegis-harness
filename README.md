@@ -4,11 +4,11 @@
 
 **Deterministic guardrails, cold adversarial reviews, and polyglot skills that turn AI coding agents into auditable senior engineers.**
 
-[![Version](https://img.shields.io/badge/Version-v2.2.0-informational)](#quick-start-30-seconds)
+[![Version](https://img.shields.io/badge/Version-v2.3.0-informational)](#quick-start-30-seconds)
 [![Node >= 20](https://img.shields.io/badge/Node.js-%3E%3D20-339933?logo=nodedotjs&logoColor=white)](#quick-start-30-seconds)
 [![Multi-Agent](https://img.shields.io/badge/Agents-8%2B%20IDEs%20%26%20CLIs-orange)](#works-with-your-ai-agent--stack)
 [![Skills](https://img.shields.io/badge/Agent%20Skills-82%20in%2015%20Hubs-blue)](#under-the-hood-7-blocks-in-your-repo)
-[![Tests](https://img.shields.io/badge/Governance%20Tests-15%20suites%20%C2%B7%20121%20passing-brightgreen)](#verify-it-yourself-zero-api-cost)
+[![Tests](https://img.shields.io/badge/Governance%20Tests-18%20suites%20%C2%B7%20146%20passing-brightgreen)](#verify-it-yourself-zero-api-cost)
 [![Dogfooding](https://img.shields.io/badge/Dogfooding-Self--governed%20by%20Aegis-success)](#verify-it-yourself-zero-api-cost)
 
 [Quick Start](#-quick-start-30-seconds) · [How It Works](#-how-it-works-the-6-stage-cycle) · [Under the Hood](#-under-the-hood-7-blocks-in-your-repo) · [Verify It Yourself](#-verify-it-yourself-zero-api-cost) · [Interactive Slides](#-interactive-presentation) · [🇧🇷 Português](README.pt-BR.md)
@@ -24,7 +24,7 @@
 
 Passive `.cursorrules` and prompt packs feel fast on **Day 1** and collapse by **Day 7**: agents forget instructions in long sessions, approve their own bugs (*self-review bias*), edit files outside scope, and commit untested code.
 
-**Aegis Harness v2.2.0** is not a prompt pack and not an app-level agent SDK. It is a **repository-native Engineering Harness** with physical `PreToolUse` hooks, cryptographic file sandboxes, proportional 3-tier ceremony, zero-context cold auditors, and daily security self-immunization.
+**Aegis Harness v2.3.0** is not a prompt pack and not an app-level agent SDK. It is a **repository-native Engineering Harness** built on a deep shared runtime (`aegis-runtime-core.mjs`), deep 10-stack polyglot analysis, physical `PreToolUse` & Husky v8/v9 hooks, monorepo (`packages/*`/`apps/*`) support, cryptographic file sandboxes, proportional 3-tier ceremony, synchronous multi-IDE cold auditors, and daily security self-immunization.
 
 | Category | What It Does | Real-World Limit / Role |
 | :--- | :--- | :--- |
@@ -88,11 +88,11 @@ flowchart TD
 ```
 
 - **01. Ideation (`DEFINE`):** Zero premature code while debating requirements. Runs `interview-me` until `≥ 95%` clarity, triggers `idea-refine` conditionally (new product/UX features or explicit exploration — off for bugfixes/refactors), and updates living docs.
-- **02. Implementation Planning (`PLAN`):** Enforces **1 Issue = 1 Cycle** (never batch multiple epic issues into one commit). Runs `blast-radius` across **3 real proportional tiers** — **`DOC_OR_CHORE`** (`audit-verify` only), **`XS_EXPRESS`** (`≤ 3` prod files, `LOW`, `securitySurfaceTouched: false`, 1 axis → universal Gherkin + TDD + `audit-verify` + 2nd Goldfish, dispensing 1st Goldfish & 2-step semaphore), or **`FULL_EGM_DAG`** (1st & 2nd Goldfish + 1:1 BDD + DAG Mermaid waves). Automatically injects `mantis-advise` on security surfaces and all `web-frontend.md` skills + **`ux-engineering`** on frontend/UI changes, locks files (`plan-collision`), requires `Confidence Gate ≥ 95%`, and blocks submission on any `❓ Requer decisão humana`.
-- **03. Isolated Sliced Build (`BUILD`):** Breaks approved plans into disjoint parallel DAG waves guarded by a **SHA-256 whitelist sandbox** (`snapshot-slice` / `verify-slice --revert-unauthorized`). Follows `Red → Green → Refactor` TDD with abstract model profiles (`fast`, `default`, `reasoning`) and automatic **Retry Escalation** after 2 failures.
-- **04. Deterministic Validation (`VERIFY`):** `<agentDir>/scripts/audit-verify.mjs` (shell-free, `CWE-78` safe) runs **12 gates in parallel by default** (use `"parallelGates": false` in `harness.config.json` or `--serial` if gates share a local port/DB) — covering lockfile, AST, architecture boundaries, dead code, typecheck/tests, **22 Clean Code rules** with `CRAP < 10` and self-remediating `→ Como corrigir:` hints — plus **Mantis Auto-Immunization** (`aegis-surface-hash` monitoring `.agents/scripts/` and `.agent/scripts/` + `TM-*` vaccines), **0-token Doc-Gardening & Diagram Staleness Sensor** (`<!-- aegis-diagram-sources: ... -->` in `living-docs-check.mjs`), **Reactive Hallmark UI Sensor** (`hallmark-ui-sensor.mjs`), **anti-*Test Tampering* & `.mcp.json`/Unicode Bidi security (`ASI04`)**, and **isolated worktree differential mutation** (`aegis-diff-mutator.mjs` running in a reusable `os.tmpdir()` Git worktree with `.git/aegis-mutation-cache.json` and `CWE-78`-validated `mutationRunner`). Any failure loops back to Stage 03.
-- **05. Cold Audit (`REVIEW`):** The author never approves their own production diff (`XS_EXPRESS` and `FULL_EGM_DAG`). `review.mjs` builds a clean dossier (Gherkin clauses + `BDD-ID` test matrix, diff + compressed signature index on large PRs, `TM-*` threats & vaccines, `80%–99%` mutation survivors, AST/CRAP telemetry, deterministic **`ORPHAN_PRODUCTION_EXPORT`** test-only detector, and mandatory **UI Smoke** check when UI files change) for the **2nd Cold Goldfish** (`reasoning` profile). `review.mjs --verify-goldfish <subagent-id>` verifies the cold transcript (`transcript_full.jsonl` / `--verdict-file`), blocks fast-tier reviewers, preserves `verifiedBlobs`, and mints **`goldfishApprovedAt`** in `.git/aegis-gate-stamp.json`.
-- **06. Commit Cycle (`SHIP`):** Zero proactive commits on standalone issues. When authorized (or per-issue inside an authorized epic queue via `.agents/rules/issue-workflow.md`), `aegis-hook-guard` verifies cryptographic blobs and `goldfishApprovedAt`, enforces surgical staging (no `git add .` / `git commit -a` / `--no-verify`), and in `--with-finops` repos **`aegis-commit.mjs`** records JSONL + `docs/FINOPS_HISTORY.md` in **1 single commit (zero `--amend`)** with a `post-commit` JSONL-only fallback + `compare-roi.mjs --render-report`. Releases the lock, auto-closes the GitHub/GitLab issue, and advances via **Orchestrator Mode** (**1 fresh `self` subagent per issue**).
+- **02. Implementation Planning (`PLAN`):** Enforces **1 Issue = 1 Cycle** (never batch multiple epic issues into one commit). Runs `blast-radius` + `blast-radius-polyglot.mjs` (zero-deps dependency/symbol/test graph across all **10 stacks**, `>= 5` consumers → `HIGH`, cycle protection) across **3 real proportional tiers** — **`DOC_OR_CHORE`**, **`XS_EXPRESS`**, or **`FULL_EGM_DAG`**. Automatically injects `mantis-advise` on security surfaces and all `web-frontend.md` skills + **`ux-engineering`** on frontend/UI changes, locks files (`plan-collision` in `.git/active-plans.json`), requires `Confidence Gate ≥ 95%`, and blocks submission on any `❓ Requer decisão humana`.
+- **03. Isolated Sliced Build (`BUILD`):** Breaks approved plans into disjoint parallel DAG waves guarded by a **SHA-256 whitelist sandbox** (`snapshot-slice` / `verify-slice --revert-unauthorized`, preserving parallel slices in the same wave via `status: 'verified'` anchored on `headSha`). Follows `Red → Green → Refactor` TDD with abstract model profiles (`fast`, `default`, `reasoning`) and automatic **Retry Escalation** after 2 failures.
+- **04. Deterministic Validation (`VERIFY`):** `<agentDir>/scripts/audit-verify.mjs` (backed by `aegis-runtime-core.mjs` — `SafeSubprocessRunner` shell-free `CWE-78`-safe, `writeJsonAtomic` NTFS-retry, NUL `-z` UTF-8 porcelain parser, monorepo `packages/*`/`apps/*` support) runs **12 gates in parallel by default** (`"parallelGates": false` or `--serial` if gates share a local port/DB) — covering lockfile, AST, architecture boundaries, dead code, typecheck/tests, **22 Clean Code rules across 10 stacks** (`clean-code-polyglot.mjs` with configurable `cleanCodeProfile: "general" | "serverless"` in `harness.config.json`, `CRAP < 10`, and `→ Como corrigir:` hints) — plus **Mantis Auto-Immunization** (`aegis-surface-hash` + `TM-*` vaccines), **0-token Doc-Gardening, Diagram Staleness Sensor & Link 404 Guard** (`living-docs-check.mjs` blocking links to gitignored targets in versioned docs), **Reactive Hallmark UI Sensor** (`hallmark-ui-sensor.mjs`), **anti-*Test Tampering* & `.mcp.json`/Unicode Bidi security (`ASI04`)**, and **10-stack isolated worktree differential mutation** (`aegis-diff-mutator.mjs` including critical/domain `.tsx`/`.jsx` with pure UI `skipped: true`, `packages/*/node_modules` & `apps/*/node_modules` junctions, `.git/aegis-mutation-cache.json`). Any failure loops back to Stage 03.
+- **05. Cold Audit (`REVIEW`):** The author never approves their own production diff (`XS_EXPRESS` and `FULL_EGM_DAG`). `review.mjs` builds a clean dossier (Gherkin clauses + `BDD-ID` test matrix, diff + compressed signature index on large PRs, `TM-*` threats & vaccines, `80%–99%` mutation survivors, AST/CRAP telemetry, deterministic **`ORPHAN_PRODUCTION_EXPORT`** test-only detector, and mandatory **UI Smoke** check when UI files change) for the **2nd Cold Goldfish** (`reasoning` profile). `goldfish-verifier.mjs` (`review.mjs --verify-goldfish --host antigravity|claude|codex|opencode`) performs **synchronous multi-IDE real-session verification** via `finops-ide-adapters.mjs` (promoted to core bundle), validates `--verdict-file` outside `scratch/` with SHA-256, blocks fast-tier reviewers, preserves `verifiedBlobs`, and mints **`goldfishApprovedAt`** in `.git/aegis-gate-stamp.json`.
+- **06. Commit Cycle (`SHIP`):** Zero proactive commits on standalone issues. When authorized (or per-issue inside an authorized epic queue via `.agents/rules/issue-workflow.md`), `aegis-hook-guard` (integrated with `.git/hooks/pre-commit` and Husky v8/v9 `.husky/pre-commit` via `bin/lib/git-hooks.mjs`, with `/templates/` relativized to `repoRoot` and shell-write guard S1/S2/S3) verifies cryptographic blobs and `goldfishApprovedAt`, enforces surgical staging (no `git add .` / `git commit -a` / `--no-verify`), and in `--with-finops` repos **`aegis-commit.mjs`** records JSONL + `docs/FINOPS_HISTORY.md` in **1 single commit (zero `--amend`)** with a `post-commit` JSONL-only fallback + `compare-roi.mjs --render-report`. Releases the lock, auto-closes the GitHub/GitLab issue, and advances via **Orchestrator Mode** (**1 fresh `self` subagent per issue**).
 
 ---
 
@@ -105,7 +105,7 @@ node scripts/simulate-efficacy.mjs
 ```
 
 ```text
-🛡️  AEGIS HARNESS v2.2 — SCORECARD DE EFICÁCIA (SIMULAÇÃO DETERMINÍSTICA)
+🛡️  AEGIS HARNESS v2.3 — SCORECARD DE EFICÁCIA (SIMULAÇÃO DETERMINÍSTICA)
 ✅ 1. Proporcionalidade XS_EXPRESS (Gherkin + 2º Goldfish sem 1º Goldfish)
 ✅ 2. Spec & Blob Drift — Anti-Burla Criptográfico no Commit (GF-01)
 ✅ 3. Superfície de Segurança — FULL_EGM_DAG + mantis-advise + 1º Goldfish (GF-01)
@@ -119,7 +119,7 @@ node scripts/simulate-efficacy.mjs
 ```
 
 Also included:
-- **Governance Test Suite (15 suites, 121 tests):** `npm test`
+- **Governance Test Suite (16 files, 18 suites, 146 tests):** `npm test`
 - **Live LLM A/B Benchmark (Without Aegis vs. With Aegis v2):** `GEMINI_API_KEY="your-key" node scripts/benchmark-ab.mjs`
 
 ---
@@ -134,9 +134,9 @@ flowchart TD
     B1 -->|"triggers"| B3["3. Sovereign Skills (8)<br/>Goldfish, DAG, Clean Code, Skill Studio, DB Hub, Craft, UX Eng, Diagrams"]
     B1 -->|"triggers on demand"| B4["4. Ecosystem Skills (74 in 15 Hubs)<br/>Osmani, Mantis, Hallmark, Vercel/Impeccable, DemoLab, DB/ORM & Anthropic"]
 
-    B2 & B3 & B4 -->|"drive & feed"| B5["5. Deterministic Engines (&lt;agentDir&gt;/scripts/)<br/>blast-radius, audit-verify, hallmark-ui-sensor, review, aegis-commit"]
-    B5 -->|"writes proofs & hashes"| B6["6. State, Stamps & Worktree<br/>.git/active-plans, gate-stamp, os.tmpdir() worktree + mutation-cache"]
-    B6 -->|"verified by"| B7["7. Execution Guards<br/>hooks.json + pre-commit + aegis-hook-guard"]
+    B2 & B3 & B4 -->|"drive & feed"| B5["5. Deterministic Engines (&lt;agentDir&gt;/scripts/)<br/>aegis-runtime-core, blast-radius-polyglot, audit-verify, goldfish-verifier, aegis-commit"]
+    B5 -->|"writes proofs & hashes"| B6["6. State, Stamps & Worktree<br/>.git/active-plans.json, gate-stamp, os.tmpdir() worktree + mutation-cache"]
+    B6 -->|"verified by"| B7["7. Execution Guards<br/>hooks.json + Husky v8/v9 & pre-commit + aegis-hook-guard"]
     B1 -.->|"defines physical locks"| B7
 ```
 
@@ -151,13 +151,13 @@ Measured across isolated worktrees using `scripts/compare-roi.mjs` (recursive `t
 | **6-Module Feature (`v3`, DAG `flash`+Neon vs. Neon)** | **`0%` vs `34.6%` / `26.9%`** | **`+189.7%` / `+154.5%`** | `+478.8%` / `+237.1%` | `+320.1%` / `+115.5%` |
 | **DAG Calibration `v4` (`flash` declarative vs. Neon 1:1)** | **`0%` both** | `8 vs 7` (`V4-A`) / `73 vs 24` (`V4-C`) | `+149.5%` (`V4-A`) / `+276%` (`V4-C`) | **`-36.9%` to `-41.3%`** *(declarative/≤4 files)* / `+135.2%` *(10-mod DAG vs. Single Session)* |
 
-*(Opt-in multi-IDE FinOps via `--with-finops`: adapters for Antigravity, Claude Code, Codex CLI, and OpenCode best-effort in `finops-ide-adapters.mjs`, open multi-provider/self-hosted pricing catalog in `configs/finops-pricing.json`, single-commit pre-commit wrapper `aegis-commit.mjs` with zero `--amend`, and `post-commit` JSONL-only fallback + `compare-roi.mjs --render-report`. Full audit trail in [`docs/FINOPS_HISTORY.md`](./docs/FINOPS_HISTORY.md) and Slides 14–15 of the interactive deck.)*
+*(Opt-in multi-IDE FinOps via `--with-finops`: adapters for Antigravity, Claude Code, Codex CLI, and OpenCode in `finops-ide-adapters.mjs` — also used in the core bundle for synchronous multi-IDE Goldfish verification — open multi-provider/self-hosted pricing catalog in `configs/finops-pricing.json`, single-commit pre-commit wrapper `aegis-commit.mjs` with zero `--amend`, and `post-commit` JSONL-only fallback + `compare-roi.mjs --render-report`. Ledger template in [`templates/docs/FINOPS_HISTORY.template.md`](./templates/docs/FINOPS_HISTORY.template.md) and Slides 14–15 of the interactive deck.)*
 
 ---
 
 ## 🤝 Works With Your AI Agent & Stack
 
-Powered by **Section 0 (Universal Multi-Agent Routing)** in `AGENTS.md` and a unified **Node.js polyglot engine** under `<agentDir>/scripts/` (plus 2 conditional Python AST analyzers for Python projects), Aegis runs natively across **8+ coding agents** and **10 languages** (`TypeScript/JS`, `Python`, `PHP`, `Go`, `Rust`, `Java`, `Kotlin`, `C#/.NET`, `Flutter/Dart`, `Swift`) with **additive stack auto-sync** for evolving monorepos:
+Powered by **Section 0 (Universal Multi-Agent Routing)** in `AGENTS.md`, `aegis-runtime-core.mjs`, and deep **10-stack polyglot analyzers** (`blast-radius-polyglot.mjs`, `clean-code-polyglot.mjs` with `cleanCodeProfile: "general" | "serverless"`, `aegis-diff-mutator.mjs` + 2 conditional Python AST analyzers), Aegis runs natively across **8+ coding agents**, **Husky v8/v9**, **monorepos (`packages/*`/`apps/*`)**, and **10 languages** (`TypeScript/JS`, `Python`, `PHP`, `Go`, `Rust`, `Java`, `Kotlin`, `C#/.NET`, `Flutter/Dart`, `Swift`) with **additive stack auto-sync**:
 
 | AI Agent / IDE | Install Flag | Constitution & Guardrail Integration |
 | :--- | :--- | :--- |
@@ -200,7 +200,7 @@ All **74 external skills** are pinned by SHA-40 commit in `sources.manifest.json
 <details>
 <summary><strong>2. Abstract Model Profiles & Free-Tier Rotation Notes</strong></summary>
 
-Aegis v2.2.0 uses **abstract model profiles (`fast`, `default`, `reasoning`)** across operational skills and hooks instead of hardcoded transient model IDs:
+Aegis v2.3.0 uses **abstract model profiles (`fast`, `default`, `reasoning`)** across operational skills and hooks instead of hardcoded transient model IDs:
 
 | Cycle Phase | Abstract Profile | Role / Examples |
 | :--- | :--- | :--- |
@@ -218,7 +218,7 @@ Aegis v2.2.0 uses **abstract model profiles (`fast`, `default`, `reasoning`)** a
 | Mode | Updates | Preserves Untouched |
 | :--- | :--- | :--- |
 | **Default (no flag)** | Only missing files (installs managed scripts into `<agentDir>/scripts/`). | Everything already in your repo. |
-| **`--upgrade` *(recommended)*** | Engine (`<agentDir>/scripts/`, `.agents/skills/`, hooks, IDE bridges); auto-migrates legacy `scripts/` → `<agentDir>/scripts/`, removes `RETIRED_SKILLS`, preserves customized `AGENTS.md` and `.agents/rules/*.md`, and writes a section diff to `scratch/upgrade-diff-report.md`. | `docs/PRD.md`, `docs/ARCHITECTURE.md`, `docs/DIRETRIZES_DOMINIO.md`, `workspace/kb/THREAT_MODEL.md`, `harness.config.json`, customized `AGENTS.md` / `.agents/rules/*.md`. |
+| **`--upgrade` *(recommended)*** | Engine (`<agentDir>/scripts/`, `.agents/skills/`, hooks via `bin/lib/git-hooks.mjs` with Husky v8/v9 & custom hook preservation, IDE bridges); auto-migrates legacy `scripts/` → `<agentDir>/scripts/`, removes `RETIRED_SKILLS` and retired `review-context-signals.mjs`, preserves customized `AGENTS.md` and `.agents/rules/*.md`, and writes a section diff to `scratch/upgrade-diff-report.md`. | `docs/PRD.md`, `docs/ARCHITECTURE.md`, `docs/DIRETRIZES_DOMINIO.md`, `workspace/kb/THREAT_MODEL.md`, `harness.config.json`, customized `AGENTS.md` / `.agents/rules/*.md` / custom `.git/hooks/pre-commit`. |
 | **`--upgrade --interactive`** | Same as `--upgrade`, prompting interactively per customized Markdown file (`[A]dd missing sections`, `[S]overwrite`, `[M]keep local`). | Any file where you choose to keep local customizations. |
 | **`--with-finops` *(opt-in)*** | Enables multi-IDE FinOps adapters (`finops-ide-adapters.mjs`), single-commit wrapper `aegis-commit.mjs` (zero `--amend`), `post-commit` JSONL fallback, and `docs/FINOPS_HISTORY.md` scaffold. | Existing repository docs and commits. |
 | **`--commit` *(opt-in)*** | Creates an isolated bootstrap/upgrade commit **only** if the Git working tree was clean beforehand (surgical staging, zero `--no-verify`). | Any dirty working tree or custom pre-commit hook (never forces commits). |
@@ -234,7 +234,7 @@ Want to present Aegis Harness to your team or leadership? The repo includes a **
 
 - **Live slides (English):** [https://raphaelbalbinot.github.io/aegis-harness/presentation/en.html](https://raphaelbalbinot.github.io/aegis-harness/presentation/en.html)
 - **Live slides (Português):** [https://raphaelbalbinot.github.io/aegis-harness/presentation/](https://raphaelbalbinot.github.io/aegis-harness/presentation/)
-- **FinOps & ROI Benchmarks:** [`docs/FINOPS_HISTORY.md`](docs/FINOPS_HISTORY.md).
+- **FinOps & ROI Ledger Template:** [`templates/docs/FINOPS_HISTORY.template.md`](./templates/docs/FINOPS_HISTORY.template.md).
 - **Further reading:** [walkinglabs/learn-harness-engineering](https://github.com/walkinglabs/learn-harness-engineering) for the theoretical foundations of Harness Engineering.
 
 ---

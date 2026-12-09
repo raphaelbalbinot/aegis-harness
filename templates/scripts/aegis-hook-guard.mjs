@@ -3,25 +3,43 @@
  * templates/scripts/aegis-hook-guard.mjs — Fiscal Determinístico Multi-IDE do Aegis Harness
  *
  * Protege `PreToolUse` (Antigravity, Claude Code, Cursor), `--pre-commit` e `--check-rules`
- * com política fail-closed, Goldfish universal (I-01) e verificação criptográfica de blobs (GF-01/GF-06).
+ * com política fail-closed, Shell Write & Bypass Guard (GF-03), Goldfish universal (I-01)
+ * e verificação criptográfica de blobs via `aegis-runtime-core.mjs` (GF-01/GF-06/GF-07/GF-08).
  */
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import {
+  DELETED_BLOB_SHA,
+  computeWorkspaceBlobMap,
+  readGateStamp,
+  readHeadShaOrUnborn,
+  readJsonSafe,
+  recordGateStamp,
+  resolveGitDir,
+  resolveRepoRoot,
+} from './aegis-runtime-core.mjs';
+
+export {
+  DELETED_BLOB_SHA,
+  computeWorkspaceBlobMap,
+  recordGateStamp,
+  resolveGitDir,
+  resolveRepoRoot,
+};
 
 const BYTES_PER_KB = 1024;
 const RULE_BUDGET_KB = 22;
 const SKILLS_WARN_TOKEN_THRESHOLD = 16000;
+const CHARS_PER_TOKEN_ESTIMATE = 4;
 const DRAFT_HEADER_LINES = 5;
 const MIN_CONFIDENCE_PCT = 95;
 const MIN_MULTI_SLICE_COUNT = 2;
 const MIN_DAG_SLICES_FOR_BDD_CHECK = 3;
-const BLOB_SHA_HEX_LEN = 40;
 
 export const MAX_RULE_FILE_BYTES = RULE_BUDGET_KB * BYTES_PER_KB;
-export const DELETED_BLOB_SHA = '0'.repeat(BLOB_SHA_HEX_LEN);
 
 const PROTECTED_GUARDRAIL_SUFFIXES = [
   '.git/aegis-gate-stamp.json',
@@ -34,16 +52,22 @@ const PROTECTED_GUARDRAIL_SUFFIXES = [
   '.cursor/hooks.json',
   'harness.config.json',
   'scripts/aegis-hook-guard.',
+  'scripts/aegis-runtime-core.',
   'scripts/audit-verify.',
   'scripts/review.',
+  'scripts/blast-radius.',
+  'scripts/blast-radius-polyglot.',
+  'scripts/clean-code-polyglot.',
+  'scripts/finops-ide-adapters.',
+  'scripts/hallmark-ui-sensor.',
   'scripts/goldfish-verifier.',
   'scripts/goldfish_verifier.',
   'scripts/living-docs-check.',
   'scripts/test-integrity-guard.',
   'scripts/mcp-config-audit.',
   'scripts/aegis-diff-mutator.',
-  'scripts/review-context-signals.',
 ];
+
 const CONFIDENCE_GATE_HEADING_RE = /^##\s+(?:[^\p{L}\p{N}]*\s*)?(?:Confidence Gate|Grau de Confian[cç]a)/imu;
 const COLD_SPEC_HEADING_RE = /^##\s+(?:[^\p{L}\p{N}]*\s*)?(?:Relat[oó]rio\s+)?Cold Spec Review/imu;
 const DEPENDENCY_GRAPH_HEADING_RE = /^##\s+(?:[^\p{L}\p{N}]*\s*)?(?:Grafo de Depend[eê]ncias|Dependency Graph)/imu;
@@ -53,184 +77,35 @@ const FINOPS_HISTORY_REL_PATH = 'docs/FINOPS_HISTORY.md';
 const FINOPS_ADDED_ROW_RE = /^\+\|\s*\d{4}-\d{2}-\d{2}\s*\|/;
 const DOC_OR_CHORE_STAGED_RE = /^(?:docs\/.+|\.agents?\/rules\/.+|README[^/]*\.md|CHANGELOG\.md|LICENSE(?:\.[^/]+)?|\.gitignore|\.editorconfig|.*\.md)$/i;
 const GOVERNANCE_STAGED_RE = /^(?:AGENTS\.md|CLAUDE\.md|harness\.config\.json|\.github\/workflows\/.*|\.agents?\/(?:hooks\.json|scripts\/.*)|\.claude\/settings\.json|\.cursor\/hooks\.json|scripts\/.*)$/i;
-const WRITE_TOOL_NAMES = new Set([
-  'write_file',
-  'edit_file',
-  'multi_edit_file',
-  'Write',
-  'Edit',
-  'MultiEdit',
-]);
+const WRITE_TOOL_NAMES = new Set(['write_file', 'edit_file', 'multi_edit_file', 'Write', 'Edit', 'MultiEdit']);
 const PRE_PLAN_ALLOWED_DIR_RE = /^(?:docs|scratch|workspace|\.agents?|\.claude|\.cursor|\.opencode|\.kiro|\.github)\//i;
 const PRE_PLAN_ALLOWED_FILE_RE = /^(?:implementation_plan\.md|README[^/]*\.md|CHANGELOG\.md|\.gitignore)$/i;
 
-function runGitSafe(args, cwd, inputText) {
+const ENV_BYPASS_CMD_RE =
+  /(?:^|[;&|\s("'`])(?:export\s+|env\s+)?(?:AEGIS_PLAN_BYPASS|AEGIS_ALLOW_GUARDRAIL_EDIT)\s*=|\$env:(?:AEGIS_PLAN_BYPASS|AEGIS_ALLOW_GUARDRAIL_EDIT)\s*=|\bSet-Item\s+Env:(?:AEGIS_PLAN_BYPASS|AEGIS_ALLOW_GUARDRAIL_EDIT)\b/i;
+const SUBSHELL_WRAPPER_RE =
+  /^\s*(?:sh|bash|zsh|cmd(?:\.exe)?|powershell(?:\.exe)?|pwsh(?:\.exe)?)\s+(?:-[A-Za-z]+\s+|\/[CcDdSs]+\s+)*(["'])([\s\S]+)\1\s*$/i;
+const NULL_REDIRECT_SINKS = new Set(['/dev/null', 'nul', '$null']);
+const INLINE_EVAL_BINS = new Set(['node', 'python', 'python3', 'php', 'ruby', 'perl']);
+const INLINE_EVAL_FLAGS = new Set(['-e', '--eval', '-p', '--print', '-c', '-r']);
+const PWSH_WRITE_CMDLETS = new Set(['set-content', 'add-content', 'out-file']);
+const PWSH_PATH_FLAGS = new Set(['-path', '-literalpath', '-filepath', '-destination']);
+const PWSH_VALUE_FLAGS = new Set(['-value', '-encoding', '-delimiter', '-filter', '-include', '-exclude', '-stream', '-width']);
+const DELETE_BINS = new Set(['rm', 'del', 'erase', 'remove-item']);
+const COPY_MOVE_BINS = new Set(['cp', 'mv', 'copy-item', 'move-item']);
+
+function runGitSafe(args, cwd) {
   try {
     return execFileSync('git', args, {
       cwd,
-      input: inputText,
       encoding: 'utf8',
-      stdio: [inputText !== undefined ? 'pipe' : 'ignore', 'pipe', 'ignore'],
+      stdio: ['ignore', 'pipe', 'ignore'],
       shell: false,
     });
   } catch (err) {
     const detail = err instanceof Error ? err.message : String(err);
     throw new Error(`Falha ao executar git ${args[0]} em ${cwd}: ${detail}`, { cause: err });
   }
-}
-
-function readJsonOrNull(filePath) {
-  if (!fs.existsSync(filePath)) return null;
-  try {
-    return JSON.parse(fs.readFileSync(filePath, 'utf8'));
-  } catch (err) {
-    if (process.env.AEGIS_DEBUG === '1') {
-      process.stderr.write(`${JSON.stringify({ event: 'json_parse_warn', filePath, error: String(err) })}\n`);
-    }
-    return null;
-  }
-}
-
-/**
- * Resolve o diretório raiz do repositório Git a partir de um diretório inicial.
- * Exemplo: const root = resolveRepoRoot(process.cwd());
- * @param {string} [startDir]
- */
-export function resolveRepoRoot(startDir = process.cwd()) {
-  const resolvedStart = path.resolve(startDir);
-  if (fs.existsSync(path.join(resolvedStart, '.git'))) return resolvedStart;
-  try {
-    return runGitSafe(['rev-parse', '--show-toplevel'], resolvedStart).trim();
-  } catch (err) {
-    if (err instanceof Error && process.env.AEGIS_DEBUG === '1') {
-      process.stderr.write(`${JSON.stringify({ event: 'repo_root_fallback', startDir: resolvedStart })}\n`);
-    }
-    return resolvedStart;
-  }
-}
-
-/**
- * Resolve com contenção de segurança o diretório `.git` (incluindo Git worktrees `gitdir:`).
- * Exemplo: const gitDir = resolveGitDir(repoRoot);
- * @param {string} repoRoot
- */
-export function resolveGitDir(repoRoot) {
-  const gitPath = path.join(repoRoot, '.git');
-  if (!fs.existsSync(gitPath)) {
-    throw new Error(`Diretório .git ausente: recebido repoRoot=${repoRoot}, esperado repositório Git inicializado.`);
-  }
-  if (fs.statSync(gitPath).isDirectory()) return gitPath;
-
-  const pointerText = fs.readFileSync(gitPath, 'utf8').trim();
-  if (!pointerText.startsWith('gitdir:')) {
-    throw new Error(`Ponteiro .git inválido em ${gitPath}: recebido "${pointerText.slice(0, 32)}", esperado prefixo "gitdir:".`);
-  }
-  const resolvedTarget = path.resolve(repoRoot, pointerText.slice('gitdir:'.length).trim());
-  const normTarget = resolvedTarget.replace(/\\/g, '/');
-  const normRoot = path.resolve(repoRoot).replace(/\\/g, '/');
-  const insideRepoOrWorktree = normTarget.startsWith(`${normRoot}/`) || normTarget.includes('/.git/worktrees/');
-  if (!insideRepoOrWorktree) {
-    throw new Error(`Traversal inseguro em gitdir: recebido ${resolvedTarget}, esperado caminho contido em ${repoRoot} ou .git/worktrees.`);
-  }
-  return resolvedTarget;
-}
-
-function parsePorcelainStatusEntries(statusOut, repoRoot) {
-  const existingPaths = [];
-  /** @type {Record<string, string>} */
-  const blobMap = {};
-  const unquote = (raw) => (raw.startsWith('"') ? JSON.parse(raw) : raw).replace(/\\/g, '/');
-  for (const line of statusOut.split(/\r?\n/)) {
-    if (line.length < 4) continue;
-    const statusXY = line.slice(0, 2);
-    const rawRel = line.slice(3);
-    if (statusXY.includes('R') && rawRel.includes(' -> ')) {
-      const [oldRaw, newRaw] = rawRel.split(' -> ');
-      blobMap[unquote(oldRaw)] = DELETED_BLOB_SHA;
-      const newClean = unquote(newRaw);
-      if (fs.existsSync(path.join(repoRoot, newClean))) existingPaths.push(newClean);
-      continue;
-    }
-    const cleanRel = unquote(rawRel);
-    if (statusXY.includes('D') || !fs.existsSync(path.join(repoRoot, cleanRel))) {
-      blobMap[cleanRel] = DELETED_BLOB_SHA;
-    } else {
-      existingPaths.push(cleanRel);
-    }
-  }
-  return { existingPaths, blobMap };
-}
-
-/**
- * Computa o mapa `{ [relPath]: blobSha }` via `git hash-object --stdin-paths` (GF-01 / GF-06).
- * Exemplo: const blobs = computeWorkspaceBlobMap(process.cwd());
- * @param {string} repoRoot
- */
-export function computeWorkspaceBlobMap(repoRoot) {
-  let statusOut = '';
-  try {
-    statusOut = runGitSafe(['status', '--porcelain', '-uall'], repoRoot);
-  } catch (err) {
-    if (err instanceof Error && process.env.AEGIS_DEBUG === '1') {
-      process.stderr.write(`${JSON.stringify({ event: 'porcelain_skip', repoRoot })}\n`);
-    }
-    return {};
-  }
-  const { existingPaths, blobMap } = parsePorcelainStatusEntries(statusOut, repoRoot);
-  if (existingPaths.length === 0) return blobMap;
-
-  try {
-    const hashOut = runGitSafe(['hash-object', '--stdin-paths'], repoRoot, `${existingPaths.join('\n')}\n`);
-    const hashes = hashOut.trim().split(/\r?\n/);
-    existingPaths.forEach((relFile, idx) => {
-      if (hashes[idx]) blobMap[relFile] = hashes[idx].trim();
-    });
-  } catch (err) {
-    if (err instanceof Error && process.env.AEGIS_DEBUG === '1') {
-      process.stderr.write(`${JSON.stringify({ event: 'hash_object_warn', error: err.message })}\n`);
-    }
-  }
-  return blobMap;
-}
-
-function readHeadShaOrUnborn(repoRoot) {
-  try {
-    return runGitSafe(['rev-parse', 'HEAD'], repoRoot).trim();
-  } catch (err) {
-    if (err instanceof Error && process.env.AEGIS_DEBUG === '1') {
-      process.stderr.write(`${JSON.stringify({ event: 'unborn_head', repoRoot })}\n`);
-    }
-    return 'UNBORN';
-  }
-}
-
-/**
- * Grava carimbo determinístico (`auditVerifyPassedAt` ou `reviewDossierGeneratedAt`) com `verifiedBlobs`.
- * Exemplo: recordGateStamp(process.cwd(), 'auditVerifyPassedAt');
- * @param {string} repoRoot
- * @param {'auditVerifyPassedAt' | 'reviewDossierGeneratedAt' | string} stampField
- */
-export function recordGateStamp(repoRoot, stampField, extraFields = undefined) {
-  const gitDir = resolveGitDir(repoRoot);
-  const stampPath = path.join(gitDir, 'aegis-gate-stamp.json');
-  const headSha = readHeadShaOrUnborn(repoRoot);
-  const verifiedBlobs = computeWorkspaceBlobMap(repoRoot);
-  const previous = readJsonOrNull(stampPath);
-  const baseStamp = previous && previous.headSha === headSha ? { ...previous } : {};
-
-  baseStamp.headSha = headSha;
-  baseStamp[stampField] = new Date().toISOString();
-  if (extraFields && typeof extraFields === 'object') Object.assign(baseStamp, extraFields);
-  if (stampField === 'auditVerifyPassedAt' || stampField === 'reviewDossierGeneratedAt') {
-    baseStamp.verifiedBlobs = verifiedBlobs;
-  }
-  if (stampField === 'auditVerifyPassedAt') baseStamp.auditVerifyBlobs = verifiedBlobs;
-  if (stampField === 'reviewDossierGeneratedAt') {
-    baseStamp.reviewVerifiedBlobs = verifiedBlobs;
-    delete baseStamp.goldfishApprovedAt;
-    delete baseStamp.goldfishVerifier;
-  }
-  fs.writeFileSync(stampPath, JSON.stringify(baseStamp, null, 2), 'utf8');
 }
 
 function isLegacyTopLevelPlanEntry(key, entry) {
@@ -277,7 +152,7 @@ function collectMatchingParallelFiles(issueMap, errorOutput, currentIssueId) {
 export function diagnoseParallelIssueBlocker(repoRoot, errorOutput = '', currentIssueId = '') {
   if (!errorOutput) return { blockedByParallelIssue: false };
   const gitDir = fs.existsSync(path.join(repoRoot, '.git')) ? resolveGitDir(repoRoot) : path.join(repoRoot, '.git');
-  const rawRegistry = readJsonOrNull(path.join(gitDir, 'active-plans.json'));
+  const rawRegistry = readJsonSafe(path.join(gitDir, 'active-plans.json'), null);
   if (!rawRegistry) return { blockedByParallelIssue: false };
 
   const issueMap = extractActiveIssueEntries(rawRegistry);
@@ -339,6 +214,20 @@ function collectGlobalSkillNames(globalConfigDir) {
   return names;
 }
 
+function measureRepoSkillFrontmatter(skillDir, globalNames) {
+  let chars = 0;
+  const duplicates = [];
+  if (!fs.existsSync(skillDir)) return { chars, duplicates };
+  for (const skillName of fs.readdirSync(skillDir)) {
+    const mdPath = path.join(skillDir, skillName, 'SKILL.md');
+    if (!fs.existsSync(mdPath)) continue;
+    if (globalNames.has(skillName)) duplicates.push(skillName);
+    const fmMatch = fs.readFileSync(mdPath, 'utf8').match(/^---\r?\n([\s\S]*?)\r?\n---/);
+    if (fmMatch) chars += fmMatch[1].length;
+  }
+  return { chars, duplicates };
+}
+
 /**
  * Estima de forma consultiva (não-bloqueante) os tokens de frontmatter YAML de skills e duplicatas globais.
  * Exemplo: const report = checkSkillsFrontmatterBudget(process.cwd());
@@ -351,19 +240,12 @@ export function checkSkillsFrontmatterBudget(repoRoot, options = {}) {
   let totalChars = 0;
   /** @type {string[]} */
   const globalDuplicates = [];
-
   for (const rel of ['.agents/skills', '.agent/skills']) {
-    const dir = path.join(repoRoot, rel);
-    if (!fs.existsSync(dir)) continue;
-    for (const skillName of fs.readdirSync(dir)) {
-      const mdPath = path.join(dir, skillName, 'SKILL.md');
-      if (!fs.existsSync(mdPath)) continue;
-      if (globalNames.has(skillName)) globalDuplicates.push(skillName);
-      const fmMatch = fs.readFileSync(mdPath, 'utf8').match(/^---\r?\n([\s\S]*?)\r?\n---/);
-      if (fmMatch) totalChars += fmMatch[1].length;
-    }
+    const partial = measureRepoSkillFrontmatter(path.join(repoRoot, rel), globalNames);
+    totalChars += partial.chars;
+    globalDuplicates.push(...partial.duplicates);
   }
-  const estimatedTokens = Math.round(totalChars / 4);
+  const estimatedTokens = Math.round(totalChars / CHARS_PER_TOKEN_ESTIMATE);
   const warn = estimatedTokens > SKILLS_WARN_TOKEN_THRESHOLD;
   return { ok: true, warn, estimatedTokens, globalDuplicates, message: `Skills frontmatter ~${estimatedTokens} tokens` };
 }
@@ -441,12 +323,42 @@ function normalizeHookPayload(payload) {
   };
 }
 
-function isProtectedGuardrailPath(filePath) {
+function resolveCanonicalTarget(baseRoot, rawPath) {
+  const initial = path.resolve(baseRoot, rawPath);
+  const tail = [];
+  let cursor = initial;
+  while (!fs.existsSync(cursor)) {
+    const parent = path.dirname(cursor);
+    if (parent === cursor) return initial;
+    tail.unshift(path.basename(cursor));
+    cursor = parent;
+  }
+  try {
+    return path.join(fs.realpathSync.native(cursor), ...tail);
+  } catch (err) {
+    if (process.env.AEGIS_DEBUG === '1') {
+      process.stderr.write(`${JSON.stringify({ event: 'canonical_fallback', cursor, error: String(err) })}\n`);
+    }
+    return initial;
+  }
+}
+
+function isInsideRepoTemplatesDir(filePath, repoRoot) {
+  if (!repoRoot || !filePath) return false;
+  const absRoot = resolveCanonicalTarget(process.cwd(), repoRoot);
+  const absTarget = resolveCanonicalTarget(absRoot, filePath);
+  const relPosix = path.relative(absRoot, absTarget).replace(/\\/g, '/');
+  if (!relPosix || relPosix.startsWith('..') || path.isAbsolute(relPosix)) return false;
+  const cmpRel = process.platform === 'win32' ? relPosix.toLowerCase() : relPosix;
+  return cmpRel.startsWith('templates/');
+}
+
+function isProtectedGuardrailPath(filePath, repoRoot) {
   if (process.env.AEGIS_ALLOW_GUARDRAIL_EDIT === '1') return false;
-  const norm = filePath.replace(/\\/g, '/');
-  if (norm.includes('/templates/') || norm.startsWith('templates/')) return false;
+  if (isInsideRepoTemplatesDir(filePath, repoRoot)) return false;
+  const norm = filePath.replace(/\\/g, '/').replace(/^(?:\.\/)+/, '');
   return PROTECTED_GUARDRAIL_SUFFIXES.some(
-    (suffix) => norm === suffix || norm.startsWith(suffix) || norm.endsWith(`/${suffix}`) || norm.includes(`/${suffix}`)
+    (suffix) => norm === suffix || norm.startsWith(suffix) || norm.endsWith(`/${suffix}`) || norm.includes(`/${suffix}`),
   );
 }
 
@@ -585,8 +497,8 @@ function validateFinalPlanContent(planText, stamp = null) {
 }
 
 function isPrePlanAllowedPath(filePath, repoRoot) {
-  const absRoot = path.resolve(repoRoot);
-  const absTarget = path.resolve(absRoot, filePath);
+  const absRoot = resolveCanonicalTarget(process.cwd(), repoRoot);
+  const absTarget = resolveCanonicalTarget(absRoot, filePath);
   const normRoot = absRoot.replace(/\\/g, '/').replace(/\/+$/, '');
   const normTarget = absTarget.replace(/\\/g, '/');
   const cmpRoot = process.platform === 'win32' ? normRoot.toLowerCase() : normRoot;
@@ -596,25 +508,10 @@ function isPrePlanAllowedPath(filePath, repoRoot) {
   return PRE_PLAN_ALLOWED_DIR_RE.test(relPosix) || PRE_PLAN_ALLOWED_FILE_RE.test(relPosix);
 }
 
-function readStampForPlanCheck(gitDir, currentHead) {
-  const stamp = readJsonOrNull(path.join(gitDir, 'aegis-gate-stamp.json'));
-  return Boolean(stamp?.planValidatedAt && stamp.headSha === currentHead);
-}
-
 function hasValidPlanAuthorization(repoRoot) {
   if (process.env.AEGIS_PLAN_BYPASS === '1') return true;
   if (!fs.existsSync(path.join(repoRoot, '.git'))) return true;
-  const gitDir = resolveGitDir(repoRoot);
-  const currentHead = readHeadShaOrUnborn(repoRoot);
-  if (readStampForPlanCheck(gitDir, currentHead)) return true;
-  if (gitDir.replace(/\\/g, '/').includes('/.git/worktrees/')) {
-    const commonDirFile = path.join(gitDir, 'commondir');
-    const commonGitDir = fs.existsSync(commonDirFile)
-      ? path.resolve(gitDir, fs.readFileSync(commonDirFile, 'utf8').trim())
-      : path.resolve(gitDir, '..', '..');
-    return readStampForPlanCheck(commonGitDir, currentHead);
-  }
-  return false;
+  return Boolean(readGateStamp(repoRoot)?.planValidatedAt);
 }
 
 function recordPlanStampIfGitRepo(cwd) {
@@ -628,8 +525,14 @@ function readStampSafe(cwd) {
   const repoRoot = resolveRepoRoot(cwd);
   if (!fs.existsSync(path.join(repoRoot, '.git'))) return null;
   try {
-    return readJsonOrNull(path.join(resolveGitDir(repoRoot), 'aegis-gate-stamp.json'));
-  } catch {
+    const activeStamp = readGateStamp(repoRoot);
+    if (activeStamp) return activeStamp;
+    const rawStamp = readJsonSafe(path.join(resolveGitDir(repoRoot), 'aegis-gate-stamp.json'), null);
+    return rawStamp && !rawStamp.headSha ? rawStamp : null;
+  } catch (err) {
+    if (process.env.AEGIS_DEBUG === '1') {
+      process.stderr.write(`${JSON.stringify({ event: 'stamp_read_skip', cwd, error: String(err) })}\n`);
+    }
     return null;
   }
 }
@@ -650,26 +553,239 @@ function evaluatePlanSubmission(normReq) {
 
 function evaluateWriteGuard(normReq) {
   if (!normReq.filePath) return null;
-  if (isProtectedGuardrailPath(normReq.filePath)) {
+  const repoRoot = resolveRepoRoot(normReq.cwd);
+  if (isProtectedGuardrailPath(normReq.filePath, repoRoot)) {
     return buildDenyDecision(`Proteção de Guardrail (F-07): edição autônoma bloqueada em ${normReq.filePath}.`);
   }
   const normPath = normReq.filePath.replace(/\\/g, '/');
   if (normPath === 'implementation_plan.md' || normPath.endsWith('/implementation_plan.md')) {
     return evaluatePlanSubmission(normReq);
   }
-  const repoRoot = resolveRepoRoot(normReq.cwd);
   if (!isPrePlanAllowedPath(normReq.filePath, repoRoot) && !hasValidPlanAuthorization(repoRoot)) {
     return buildDenyDecision(
-      'BUILD bloqueado (Plan-Before-Code Gate): nenhum plano validado (planValidatedAt) para o HEAD atual. Rode blast-radius e valide implementation_plan.md (Confidence >= 95%, Gherkin, 1º Goldfish GF-01) antes de editar código-fonte.'
+      'BUILD bloqueado (Plan-Before-Code Gate): nenhum plano validado (planValidatedAt) para o HEAD atual. Rode blast-radius e valide implementation_plan.md (Confidence >= 95%, Gherkin, 1º Goldfish GF-01) antes de editar código-fonte.',
     );
   }
   return null;
 }
 
+function readShellQuoteSpan(cmd, startIdx) {
+  const quote = cmd[startIdx];
+  let out = '';
+  let idx = startIdx + 1;
+  while (idx < cmd.length) {
+    if (quote === '"' && cmd[idx] === '\\' && idx + 1 < cmd.length) {
+      out += cmd[idx + 1];
+      idx += 2;
+      continue;
+    }
+    if (cmd[idx] === quote) return { text: out, nextIdx: idx + 1 };
+    out += cmd[idx];
+    idx += 1;
+  }
+  return { text: out, nextIdx: cmd.length };
+}
+
+function consumeShellOperator(cmd, idx, prevChar) {
+  const ch = cmd[idx];
+  if (ch === ';' || ch === '\r' || ch === '\n') return { kind: 'sep', step: 1 };
+  if (ch === '|') return { kind: 'sep', step: cmd[idx + 1] === '|' ? 2 : 1 };
+  if (ch === '&' && cmd[idx + 1] === '&') return { kind: 'sep', step: 2 };
+  if (ch === '>' && prevChar !== '-' && prevChar !== '=') {
+    return { kind: 'redirect', step: cmd[idx + 1] === '>' ? 2 : 1 };
+  }
+  return null;
+}
+
+function tokenizeShellCommand(rawCommand) {
+  const cleaned = rawCommand.replace(/\d*>&(?:\d+|-)/g, ' ').replace(/&>\s*(?:\/dev\/null|NUL|\$null)\b/gi, ' ');
+  /** @type {Array<{ kind: 'word' | 'redirect' | 'sep'; value: string }>} */
+  const tokens = [];
+  let buf = '';
+  let hasWord = false;
+  let idx = 0;
+  while (idx < cleaned.length) {
+    const ch = cleaned[idx];
+    if (ch === '"' || ch === "'") {
+      const span = readShellQuoteSpan(cleaned, idx);
+      buf += span.text;
+      hasWord = true;
+      idx = span.nextIdx;
+      continue;
+    }
+    if (ch === ' ' || ch === '\t') {
+      if (hasWord) tokens.push({ kind: 'word', value: buf });
+      buf = '';
+      hasWord = false;
+      idx += 1;
+      continue;
+    }
+    const op = consumeShellOperator(cleaned, idx, idx > 0 ? cleaned[idx - 1] : '');
+    if (op) {
+      const isFdPrefix = op.kind === 'redirect' && /^(?:\d+|\*)$/.test(buf);
+      if (hasWord && !isFdPrefix) tokens.push({ kind: 'word', value: buf });
+      tokens.push({ kind: op.kind, value: ch });
+      buf = '';
+      hasWord = false;
+      idx += op.step;
+      continue;
+    }
+    buf += ch;
+    hasWord = true;
+    idx += 1;
+  }
+  if (hasWord) tokens.push({ kind: 'word', value: buf });
+  return tokens;
+}
+
+function splitTokensIntoSegments(tokens) {
+  /** @type {Array<{ words: string[]; redirects: string[] }>} */
+  const segments = [];
+  let current = { words: [], redirects: [] };
+  for (let idx = 0; idx < tokens.length; idx += 1) {
+    const tok = tokens[idx];
+    if (tok.kind === 'sep') {
+      if (current.words.length > 0 || current.redirects.length > 0) segments.push(current);
+      current = { words: [], redirects: [] };
+      continue;
+    }
+    if (tok.kind === 'redirect') {
+      const nextTok = tokens[idx + 1];
+      if (nextTok && nextTok.kind === 'word') {
+        if (!NULL_REDIRECT_SINKS.has(nextTok.value.toLowerCase())) current.redirects.push(nextTok.value);
+        idx += 1;
+      }
+      continue;
+    }
+    current.words.push(tok.value);
+  }
+  if (current.words.length > 0 || current.redirects.length > 0) segments.push(current);
+  return segments;
+}
+
+function normalizeCmdBin(firstWord) {
+  return path.posix.basename(firstWord.replace(/\\/g, '/')).replace(/\.(?:exe|cmd|bat)$/i, '').toLowerCase();
+}
+
+function isInlineEvalSegment(words) {
+  if (words.length < 2) return false;
+  const bin = normalizeCmdBin(words[0] === '&' ? (words[1] ?? '') : words[0]);
+  if (!INLINE_EVAL_BINS.has(bin)) return false;
+  return words.slice(1).some((w) => INLINE_EVAL_FLAGS.has(w.split('=')[0]));
+}
+
+function extractPwshCmdletTargets(args) {
+  const explicitPaths = [];
+  const positional = [];
+  for (let idx = 0; idx < args.length; idx += 1) {
+    const lower = args[idx].toLowerCase();
+    if (PWSH_PATH_FLAGS.has(lower) && args[idx + 1]) {
+      explicitPaths.push(args[idx + 1]);
+      idx += 1;
+    } else if (PWSH_VALUE_FLAGS.has(lower)) {
+      idx += 1;
+    } else if (!args[idx].startsWith('-')) {
+      positional.push(args[idx]);
+    }
+  }
+  return explicitPaths.length > 0 ? explicitPaths : positional.slice(0, 1);
+}
+
+function extractInPlaceEditTargets(bin, args) {
+  const isInPlace = args.some((a) => a === '-i' || a.startsWith('-i') || a === '--in-place');
+  if (!isInPlace) return [];
+  const hasExplicitExpr = args.some((a) => a === '-e' || a === '-f');
+  const positional = [];
+  for (let idx = 0; idx < args.length; idx += 1) {
+    if ((args[idx] === '-e' || args[idx] === '-f') && args[idx + 1]) {
+      idx += 1;
+      continue;
+    }
+    if (!args[idx].startsWith('-')) positional.push(args[idx]);
+  }
+  return bin === 'sed' && !hasExplicitExpr ? positional.slice(1) : positional;
+}
+
+function extractCopyMoveTargets(bin, args) {
+  const explicit = [];
+  const positional = [];
+  for (let idx = 0; idx < args.length; idx += 1) {
+    const lower = args[idx].toLowerCase();
+    if (PWSH_PATH_FLAGS.has(lower) && args[idx + 1]) {
+      explicit.push(args[idx + 1]);
+      idx += 1;
+    } else if (!args[idx].startsWith('-')) {
+      positional.push(args[idx]);
+    }
+  }
+  if (bin === 'mv' || bin === 'move-item') return [...explicit, ...positional];
+  return explicit.length > 0 ? explicit.slice(-1) : positional.slice(-1);
+}
+
+function extractCommandMutationTargets(words) {
+  if (words.length === 0) return [];
+  const offset = words[0] === '&' ? 1 : 0;
+  const bin = normalizeCmdBin(words[offset] ?? '');
+  const args = words.slice(offset + 1);
+  if (bin === 'tee') return args.filter((a) => !a.startsWith('-'));
+  if (PWSH_WRITE_CMDLETS.has(bin)) return extractPwshCmdletTargets(args);
+  if (bin === 'sed' || bin === 'perl') return extractInPlaceEditTargets(bin, args);
+  if (DELETE_BINS.has(bin)) return args.filter((a) => !a.startsWith('-'));
+  if (COPY_MOVE_BINS.has(bin)) return extractCopyMoveTargets(bin, args);
+  return [];
+}
+
+function commandMentionsGuardrailOutsideTemplates(rawCommand, repoRoot) {
+  if (process.env.AEGIS_ALLOW_GUARDRAIL_EDIT === '1') return false;
+  const normCmd = rawCommand.replace(/\\/g, '/');
+  for (const suffix of PROTECTED_GUARDRAIL_SUFFIXES) {
+    if (!normCmd.includes(suffix)) continue;
+    const tokenMatch = normCmd.match(new RegExp(`[A-Za-z0-9_./:-]*${suffix.replace(/\./g, '\\.')}[A-Za-z0-9_.-]*`));
+    const candidate = tokenMatch ? tokenMatch[0] : suffix;
+    if (!isInsideRepoTemplatesDir(candidate, repoRoot)) return true;
+  }
+  return false;
+}
+
+function evaluateParsedShellSegments(segments, rawCommand, repoRoot) {
+  const writeTargets = segments.flatMap((seg) => [...seg.redirects, ...extractCommandMutationTargets(seg.words)]);
+  const hasInlineEval = segments.some((seg) => isInlineEvalSegment(seg.words));
+  const hitProtectedTarget = writeTargets.find((target) => isProtectedGuardrailPath(target, repoRoot));
+  if (hitProtectedTarget) {
+    return buildDenyDecision(`Proteção de Guardrail (F-07): mutação via shell bloqueada em ${hitProtectedTarget}.`);
+  }
+  if (hasInlineEval && commandMentionsGuardrailOutsideTemplates(rawCommand, repoRoot)) {
+    return buildDenyDecision('Proteção de Guardrail (F-07): avaliação inline referenciando guardrail protegido bloqueada.');
+  }
+  if (hasValidPlanAuthorization(repoRoot)) return null;
+  if (hasInlineEval) {
+    return buildDenyDecision('BUILD bloqueado (Plan-Before-Code Gate): execução inline (node -e / python -c) bloqueada antes de validar implementation_plan.md.');
+  }
+  const blockedPrePlan = writeTargets.find((target) => !isPrePlanAllowedPath(target, repoRoot));
+  if (blockedPrePlan) {
+    return buildDenyDecision(`BUILD bloqueado (Plan-Before-Code Gate): escrita via shell bloqueada em "${blockedPrePlan}" sem plano validado (planValidatedAt).`);
+  }
+  return null;
+}
+
+function evaluateShellCommandGuard(rawCommand, cwd) {
+  if (ENV_BYPASS_CMD_RE.test(rawCommand)) {
+    return buildDenyDecision('Bypass bloqueado (F-07): proibido definir AEGIS_PLAN_BYPASS ou AEGIS_ALLOW_GUARDRAIL_EDIT via shell.');
+  }
+  const repoRoot = resolveRepoRoot(cwd);
+  const subshellMatch = rawCommand.match(SUBSHELL_WRAPPER_RE);
+  if (subshellMatch) {
+    const innerDecision = evaluateShellCommandGuard(subshellMatch[2], cwd);
+    if (innerDecision) return innerDecision;
+  }
+  const segments = splitTokensIntoSegments(tokenizeShellCommand(rawCommand));
+  return evaluateParsedShellSegments(segments, rawCommand, repoRoot);
+}
+
 function isGitCommitCommand(rawCommand) {
   const withoutQuotedMessages = rawCommand.replace(/(["'])(?:\\.|(?!\1)[\s\S])*\1/g, '""');
   return /(?:^|[;&|\r\n])\s*(?:&\s*)?git(?:\s+(?:-[Cc]\s+\S+|--git-dir(?:=\S+|\s+\S+)|--work-tree(?:=\S+|\s+\S+)|--no-pager))*\s+commit(?:\s|$)/m.test(
-    withoutQuotedMessages
+    withoutQuotedMessages,
   );
 }
 
@@ -683,7 +799,7 @@ const HARNESS_META_COMMIT_RE = /^(?:(?:\.agents?|\.claude|\.cursor|\.opencode|\.
 function isDocOrChoreStagedFile(relFile) {
   if (!relFile || GOVERNANCE_STAGED_RE.test(relFile)) return false;
   const isGuardrail = PROTECTED_GUARDRAIL_SUFFIXES.some(
-    (suffix) => relFile === suffix || relFile.startsWith(suffix) || relFile.includes(`/${suffix}`)
+    (suffix) => relFile === suffix || relFile.startsWith(suffix) || relFile.includes(`/${suffix}`),
   );
   return !isGuardrail && DOC_OR_CHORE_STAGED_RE.test(relFile);
 }
@@ -692,7 +808,10 @@ function isStrictlyAdditiveFinOpsDiff(repoRoot) {
   let diffOut = '';
   try {
     diffOut = runGitSafe(['diff', '--cached', '--unified=0', '--', FINOPS_HISTORY_REL_PATH], repoRoot);
-  } catch {
+  } catch (err) {
+    if (process.env.AEGIS_DEBUG === '1') {
+      process.stderr.write(`${JSON.stringify({ event: 'finops_diff_warn', error: String(err) })}\n`);
+    }
     return false;
   }
   let addedCount = 0;
@@ -706,7 +825,8 @@ function isStrictlyAdditiveFinOpsDiff(repoRoot) {
   return addedCount >= 1;
 }
 
-function validateStagedEntry({ repoRoot, relFile, stagedSha, stamp, allowedScope, verifiedBlobs }) {
+function validateStagedEntry(entryCtx) {
+  const { repoRoot, relFile, stagedSha, stamp, allowedScope, verifiedBlobs } = entryCtx;
   const isExemptMeta = HARNESS_META_COMMIT_RE.test(relFile) || isDocOrChoreStagedFile(relFile);
   if (!isExemptMeta && allowedScope.length === 0 && !stamp.planValidatedAt) {
     return { ok: false, reason: `Anti-Burla: commit de código-fonte ("${relFile}") sem planValidatedAt ou blastRadiusEvaluation.` };
@@ -724,20 +844,20 @@ function validateStagedEntry({ repoRoot, relFile, stagedSha, stamp, allowedScope
 }
 
 function readStagedEntries(repoRoot) {
-  const gitDir = resolveGitDir(repoRoot);
-  if (!fs.existsSync(path.join(gitDir, 'HEAD'))) return { ok: true, entries: [], reason: '' };
+  if (readHeadShaOrUnborn(repoRoot) === 'UNBORN') return { ok: true, entries: [], reason: '' };
   let diffRaw = '';
   try {
-    diffRaw = runGitSafe(['diff', '--cached', '--raw', '--no-abbrev', '--no-renames'], repoRoot);
+    diffRaw = runGitSafe(['diff', '--cached', '--raw', '-z', '--no-abbrev', '--no-renames'], repoRoot);
   } catch (err) {
     return { ok: false, entries: [], reason: `Falha ao inspecionar git diff --cached: ${err instanceof Error ? err.message : String(err)}` };
   }
+  const parts = diffRaw.split('\0');
   const entries = [];
-  for (const line of diffRaw.split(/\r?\n/)) {
-    const [meta, rawFile] = line.split('\t');
-    if (!meta || !rawFile) continue;
-    const trimmedMeta = meta.trim();
-    const stagedSha = trimmedMeta.endsWith('D') ? DELETED_BLOB_SHA : (trimmedMeta.split(/\s+/)[3] ?? '');
+  for (let idx = 0; idx + 1 < parts.length; idx += 2) {
+    const meta = parts[idx].trim();
+    const rawFile = parts[idx + 1];
+    if (!meta.startsWith(':') || !rawFile) continue;
+    const stagedSha = meta.endsWith('D') ? DELETED_BLOB_SHA : (meta.split(/\s+/)[3] ?? '');
     entries.push({ relFile: rawFile.replace(/\\/g, '/'), stagedSha });
   }
   return { ok: true, entries, reason: '' };
@@ -777,13 +897,14 @@ function evaluateGitCommitGuard(rawCommand, cwd) {
   const staged = readStagedEntries(repoRoot);
   if (!staged.ok) return buildDenyDecision(staged.reason);
   const isDocOrChoreCommit = staged.entries.length > 0 && staged.entries.every((e) => isDocOrChoreStagedFile(e.relFile));
-  const stamp = readJsonOrNull(path.join(resolveGitDir(repoRoot), 'aegis-gate-stamp.json'));
-  const stampCheck = validateCommitStamps(stamp, isDocOrChoreCommit);
+  const localStamp = readJsonSafe(path.join(resolveGitDir(repoRoot), 'aegis-gate-stamp.json'), null);
+  const stampCheck = validateCommitStamps(localStamp, isDocOrChoreCommit);
   if (!stampCheck.ok) return buildDenyDecision(stampCheck.reason);
-  if (stamp.headSha !== readHeadShaOrUnborn(repoRoot)) {
+  if (localStamp.headSha !== readHeadShaOrUnborn(repoRoot)) {
     return buildDenyDecision('Commit bloqueado: HEAD mudou desde o último carimbo de verificação.');
   }
-  const blobCheck = verifyStagedEntriesAgainstStamp(repoRoot, stamp, staged.entries);
+  const mergedStamp = readGateStamp(repoRoot) ?? localStamp;
+  const blobCheck = verifyStagedEntriesAgainstStamp(repoRoot, mergedStamp, staged.entries);
   return blobCheck.ok ? buildAllowDecision() : buildDenyDecision(blobCheck.reason);
 }
 
@@ -800,8 +921,12 @@ export function evaluatePreToolUseHook(payload) {
       const writeDecision = evaluateWriteGuard(normReq);
       if (writeDecision) return formatDecisionForHost(writeDecision, normReq.host);
     }
-    if (normReq.command && isGitCommitCommand(normReq.command)) {
-      return formatDecisionForHost(evaluateGitCommitGuard(normReq.command, normReq.cwd), normReq.host);
+    if (normReq.command) {
+      const shellDecision = evaluateShellCommandGuard(normReq.command, normReq.cwd);
+      if (shellDecision) return formatDecisionForHost(shellDecision, normReq.host);
+      if (isGitCommitCommand(normReq.command)) {
+        return formatDecisionForHost(evaluateGitCommitGuard(normReq.command, normReq.cwd), normReq.host);
+      }
     }
     return buildAllowDecision(normReq.host);
   } catch (err) {

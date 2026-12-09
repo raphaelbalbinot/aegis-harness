@@ -1,7 +1,11 @@
 #!/usr/bin/env node
 // @ts-check
 /**
- * scripts/finops-watermark.mjs — Registro FinOps determinístico via Watermark Delta (GF-01..GF-13)
+ * scripts/finops-watermark.mjs — Registro FinOps determinístico via Watermark Delta (GF-01..GF-13, BDD-04)
+ *
+ * Opera com zero `--amend`:
+ * - Pré-commit (`aegis-commit.mjs`): grava JSONL + `docs/FINOPS_HISTORY.md` para 1 único commit imutável;
+ * - Pós-commit (`post-commit`): grava exclusivamente em `scratch/finops_history.jsonl` sem reescrever `HEAD`.
  */
 
 import { execFileSync } from 'node:child_process';
@@ -9,14 +13,18 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { aggregateStepsIntoBuckets, formatTokensCompact } from './aegis-finops-telemetry.mjs';
+import {
+  discoverIdeSessions,
+  extractChildConversationIds,
+  parseIdeSessionSteps,
+  parseTranscriptLines,
+  resolveAntigravityTranscriptPath,
+} from './finops-ide-adapters.mjs';
 import { ensurePricingSyncedAsync } from './sync-finops-pricing.mjs';
-
-const ideAdapters = await import('./finops-ide-adapters.mjs').catch(() => null);
 
 const SCHEMA_VERSION = 1;
 const DEFAULT_LOOKBACK_HOURS = 24;
 const MS_PER_HOUR = 3600000;
-const CLOCK_SKEW_MS = 2000;
 const MS_PER_SECOND = 1000;
 const PERCENT_SCALE = 100;
 const MAX_RECORDED_COMMITS = 500;
@@ -24,8 +32,6 @@ const ENRICHED_PASSIVE_MIN_COLS = 13;
 const HISTORY_MARKER = '<!-- FINOPS-HISTORY:ROWS -->';
 const CONVERSATION_ID_REGEX = /^[0-9a-zA-Z_-]+$/;
 const RESERVED_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
-const UUID_SUBAGENT_REGEX = /\\*"conversationId\\*"\s*:\s*\\*"([0-9a-f-]{8,64})\\*"/gi;
-const GIT_ACTIVE_OP_MARKERS = ['rebase-merge', 'rebase-apply', 'MERGE_HEAD', 'CHERRY_PICK_HEAD', 'BISECT_LOG'];
 const DEFAULT_BRAIN_DIR = process.env.AEGIS_FINOPS_BRAIN_DIR
   ? path.resolve(process.env.AEGIS_FINOPS_BRAIN_DIR)
   : path.join(os.homedir(), '.gemini', 'antigravity', 'brain');
@@ -46,7 +52,7 @@ function sanitizeWatermarks(rawMap) {
   return safe;
 }
 
-/** Carrega `scratch/finops_pending.json` com proteção contra Prototype Pollution (GF-08). */
+/** Carrega o estado de watermark FinOps com proteção contra Prototype Pollution (GF-08). */
 export function loadFinOpsWatermarkState(statePath) {
   if (!fs.existsSync(statePath)) return { exists: false, state: createEmptyWatermarkState() };
   try {
@@ -69,7 +75,7 @@ export function loadFinOpsWatermarkState(statePath) {
   }
 }
 
-/** Persiste `scratch/finops_pending.json` de forma atômica (write tmp + rename, GF-08). */
+/** Persiste o estado de watermark FinOps de forma atômica (write staging + rename, GF-08). */
 export function saveFinOpsWatermarkState(statePath, state) {
   fs.mkdirSync(path.dirname(statePath), { recursive: true });
   const payload = {
@@ -98,7 +104,8 @@ export function resolveHeadCommitInfo(repoRoot) {
   const result = runGitQuiet(repoRoot, ['log', '-1', '--pretty=%H%n%h%n%s']);
   if (!result.ok || !result.stdout) return { hash: '', shortHash: '', subject: 'Entrega sem rótulo' };
   const [hash = '', shortHash = '', ...subjectParts] = result.stdout.split(/\r?\n/);
-  return { hash: hash.trim(), shortHash: shortHash.trim(), subject: subjectParts.join(' ').trim() || 'Entrega sem rótulo' };
+  const subject = subjectParts.join(' ').trim();
+  return { hash: hash.trim(), shortHash: shortHash.trim(), subject: subject ? subject : 'Entrega sem rótulo' };
 }
 
 function resolvePreviousCommitMs(repoRoot) {
@@ -112,93 +119,13 @@ export function isPathGitIgnored(repoRoot, relPath) {
   return runGitQuiet(repoRoot, ['check-ignore', '-q', '--', relPath]).ok;
 }
 
-/** Verifica se o repositório está seguro para `git commit --amend` (GF-01). */
-export function isSafeToAmend(repoRoot) {
-  const gitDirRes = runGitQuiet(repoRoot, ['rev-parse', '--git-dir']);
-  if (!gitDirRes.ok || !gitDirRes.stdout) return false;
-  const resolvedGitDir = path.resolve(repoRoot, gitDirRes.stdout);
-  if (GIT_ACTIVE_OP_MARKERS.some((marker) => fs.existsSync(path.join(resolvedGitDir, marker)))) return false;
-  const stagedRes = runGitQuiet(repoRoot, ['diff', '--cached', '--name-only']);
-  return stagedRes.ok && stagedRes.stdout.length === 0;
-}
-
-function normalizePathFallback(rawPath) {
-  const unified = rawPath.replace(/\\+/g, '/').replace(/\/+$/, '');
-  return process.platform === 'win32' ? unified.toLowerCase() : unified;
-}
-
-function buildRepoPatternsFallback(repoRoot) {
-  if (ideAdapters?.buildRepoPathPatterns) return ideAdapters.buildRepoPathPatterns(repoRoot);
-  const candidates = new Set([normalizePathFallback(path.resolve(repoRoot))]);
-  try { candidates.add(normalizePathFallback(fs.realpathSync(repoRoot))); } catch { /* fallback */ }
-  try { candidates.add(normalizePathFallback(fs.realpathSync.native(repoRoot))); } catch { /* fallback */ }
-  const flags = process.platform === 'win32' ? 'i' : '';
-  return Array.from(candidates)
-    .filter(Boolean)
-    .map((candidate) => new RegExp(`${candidate.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=$|[/\\\\"'\\s,)\\]};])`, flags));
-}
-
-function transcriptMatchesRepo(transcriptFile, patterns) {
-  try {
-    const normalized = fs.readFileSync(transcriptFile, 'utf8').replace(/\\+/g, '/');
-    return patterns.some((pattern) => pattern.test(normalized));
-  } catch {
-    return false;
-  }
-}
-
-function resolveTranscriptFile(brainDir, convId) {
-  return path.join(brainDir, path.basename(convId), '.system_generated', 'logs', 'transcript.jsonl');
-}
-
-function discoverAntigravityFallback({ brainDir, repoRoot, cutoffMs, knownIds }) {
-  if (!fs.existsSync(brainDir)) return [];
-  const patterns = buildRepoPatternsFallback(repoRoot);
-  const knownSet = new Set(knownIds);
-  const effectiveCutoff = Math.max(0, cutoffMs - CLOCK_SKEW_MS);
-  const discovered = [];
-  for (const entry of fs.readdirSync(brainDir)) {
-    if (!CONVERSATION_ID_REGEX.test(entry)) continue;
-    const transcriptFile = resolveTranscriptFile(brainDir, entry);
-    try {
-      if (fs.statSync(transcriptFile).mtimeMs < effectiveCutoff) continue;
-    } catch { continue; }
-    if (knownSet.has(entry) || transcriptMatchesRepo(transcriptFile, patterns)) discovered.push(entry);
-  }
-  return discovered;
-}
-
-/** Descobre conversas do projeto atual no IDE ativo (ou Antigravity via `brainDir`, GF-03/GF-07b). */
+/** Descobre conversas do projeto atual no IDE ativo via `finops-ide-adapters.mjs` (GF-02, GF-03, GF-07b). */
 export function discoverProjectConversations({ brainDir = DEFAULT_BRAIN_DIR, claudeDir, codexDir, opencodeDir, host, repoRoot, cutoffMs = 0, knownIds = [] }) {
-  if (ideAdapters) {
-    const result = ideAdapters.discoverIdeSessions({
-      host, brainDir: host || claudeDir || codexDir || opencodeDir ? undefined : brainDir,
-      claudeDir, codexDir, opencodeDir, repoRoot, cutoffMs, knownIds,
-    });
-    return result.supported ? result.conversations.map((item) => item.id) : [];
-  }
-  return discoverAntigravityFallback({ brainDir, repoRoot, cutoffMs, knownIds });
-}
-
-function parseTranscriptSafe(transcriptFile) {
-  if (!fs.existsSync(transcriptFile)) return [];
-  try {
-    return fs.readFileSync(transcriptFile, 'utf8').split(/\r?\n/).filter(Boolean)
-      .map((line) => { try { return JSON.parse(line); } catch { return null; } })
-      .filter(Boolean);
-  } catch {
-    return [];
-  }
-}
-
-function extractChildrenFromSteps(steps) {
-  const discovered = new Set();
-  for (const step of steps) {
-    for (const match of JSON.stringify(step ?? '').matchAll(UUID_SUBAGENT_REGEX)) {
-      if (match[1] && CONVERSATION_ID_REGEX.test(match[1])) discovered.add(match[1]);
-    }
-  }
-  return Array.from(discovered);
+  const effectiveBrainDir = host || claudeDir || codexDir || opencodeDir ? undefined : brainDir;
+  const result = discoverIdeSessions({
+    host, brainDir: effectiveBrainDir, claudeDir, codexDir, opencodeDir, repoRoot, cutoffMs, knownIds,
+  });
+  return result.supported ? result.conversations.map((item) => item.id) : [];
 }
 
 /** Serializa o mapa de modelos de `aggregateStepsIntoBuckets` em array enxuto (DRY compartilhado com `compare-roi.mjs`). */
@@ -251,13 +178,13 @@ function walkDeltaQueue({ conversationIds, brainDir, watermarks, initialCutoffMs
     const current = queue.shift();
     if (!current || visited.has(current.id)) continue;
     visited.add(current.id);
-    const fullSteps = parseTranscriptSafe(resolveTranscriptFile(brainDir, current.id));
+    const fullSteps = parseTranscriptLines(resolveAntigravityTranscriptPath(brainDir, current.id));
     const prevIdx = Number.isInteger(watermarks[current.id]?.lastStepIndex) ? watermarks[current.id].lastStepIndex : -1;
     const { deltaSteps, maxStepIndex } = filterDeltaSteps({ steps: fullSteps, prevWatermark: prevIdx, initialCutoffMs });
     if (current.depth > 0 && deltaSteps.length > 0) trackedChildConversationIds.add(current.id);
     if (maxStepIndex >= 0) nextWatermarks[current.id] = { lastStepIndex: maxStepIndex, updatedAt: nowIso };
     allDeltaSteps.push(...deltaSteps);
-    for (const childId of extractChildrenFromSteps(fullSteps)) {
+    for (const childId of extractChildConversationIds(fullSteps)) {
       if (!visited.has(childId)) queue.push({ id: childId, depth: current.depth + 1 });
     }
   }
@@ -269,7 +196,7 @@ function walkAdapterSessions({ sessions, host, watermarks, initialCutoffMs }) {
   const allDeltaSteps = [];
   const nowIso = new Date().toISOString();
   for (const session of sessions) {
-    const fullSteps = ideAdapters ? ideAdapters.parseIdeSessionSteps({ host, filePath: session.filePath }) : [];
+    const fullSteps = parseIdeSessionSteps({ host, filePath: session.filePath });
     const prevIdx = Number.isInteger(watermarks[session.id]?.lastStepIndex) ? watermarks[session.id].lastStepIndex : -1;
     const { deltaSteps, maxStepIndex } = filterDeltaSteps({ steps: fullSteps, prevWatermark: prevIdx, initialCutoffMs });
     if (maxStepIndex >= 0) nextWatermarks[session.id] = { lastStepIndex: maxStepIndex, updatedAt: nowIso };
@@ -308,11 +235,7 @@ function discoverActiveSessions({ options, repoRoot, cutoffMs, knownIds }) {
   if (options.conversationIds?.length > 0) {
     return { supported: true, host: options.host ?? 'antigravity', conversationIds: options.conversationIds, sessions: [] };
   }
-  if (!ideAdapters) {
-    const ids = discoverAntigravityFallback({ brainDir: options.brainDir ?? DEFAULT_BRAIN_DIR, repoRoot, cutoffMs, knownIds });
-    return { supported: true, host: 'antigravity', conversationIds: ids, sessions: [] };
-  }
-  const discovered = ideAdapters.discoverIdeSessions({
+  const discovered = discoverIdeSessions({
     host: options.host, brainDir: options.brainDir, claudeDir: options.claudeDir,
     codexDir: options.codexDir, opencodeDir: options.opencodeDir, repoRoot, cutoffMs, knownIds,
   });
@@ -362,46 +285,28 @@ function persistPassiveRecordDefault({ historyDocPath, jsonlPath, record, writeD
   fs.writeFileSync(historyDocPath, lines.join('\n'), 'utf8');
 }
 
-function hasUnstagedDocDiff(repoRoot, relDoc) {
-  const diffRes = runGitQuiet(repoRoot, ['diff', '--name-only', '--', relDoc]);
-  return diffRes.ok && diffRes.stdout.length > 0;
-}
-
-function tryAmendHistoryDoc({ canAmend, amendFn, targetDoc, repoRoot }) {
-  if (!canAmend) return { amended: false, amendError: '' };
-  try {
-    amendFn(targetDoc, repoRoot);
-    return { amended: true, amendError: '' };
-  } catch (err) {
-    return { amended: false, amendError: err instanceof Error ? err.message : String(err) };
-  }
-}
-
-function shouldAutoAmend({ options, repoRoot, relDoc, hasPreExistingDocDiff }) {
-  if (options.amend !== true || !options.amendFn) return false;
-  if (process.env.AEGIS_FINOPS_NO_AMEND === '1' || hasPreExistingDocDiff) return false;
-  return !isPathGitIgnored(repoRoot, relDoc) && isSafeToAmend(repoRoot);
-}
-
-function persistDeltaOutcome({ options, repoRoot, statePath, targetDoc, targetJsonl, head, state, nextWatermarks, metrics }) {
+function persistDeltaOutcome({ options, statePath, targetDoc, targetJsonl, head, state, nextWatermarks, metrics }) {
   const nowIso = new Date().toISOString();
-  const recordedCommits = head.hash ? [...state.recordedCommits, head.hash] : [...state.recordedCommits];
+  const recordedCommits = head.hash && !state.recordedCommits.includes(head.hash)
+    ? [...state.recordedCommits, head.hash]
+    : [...state.recordedCommits];
   const label = options.label ?? head.subject;
   const scenario = options.scenario ?? 'issue';
-  const relDoc = path.relative(repoRoot, targetDoc).replace(/\\/g, '/');
-  const hasPreExistingDocDiff = hasUnstagedDocDiff(repoRoot, relDoc);
-  const shouldWriteDoc = options.amend === true || options.writeDoc === true;
   const recordWriter = options.recordFn ?? persistPassiveRecordDefault;
   recordWriter({
-    historyDocPath: targetDoc, jsonlPath: targetJsonl, writeDoc: shouldWriteDoc,
+    historyDocPath: targetDoc,
+    jsonlPath: targetJsonl,
+    writeDoc: options.writeDoc === true,
     record: { date: nowIso.slice(0, 10), mode: 'passive', scenario, label, commitHash: head.hash, defects: 0, deviationsPct: null, testsCount: null, specDriftPct: null, baseline: null, aegis: metrics },
   });
-  const canAmend = shouldAutoAmend({ options, repoRoot, relDoc, hasPreExistingDocDiff });
-  const { amended, amendError } = tryAmendHistoryDoc({ canAmend, amendFn: options.amendFn, targetDoc, repoRoot });
-  const finalHeadHash = amended ? (resolveHeadCommitInfo(repoRoot).hash || head.hash) : head.hash;
-  if (finalHeadHash && !recordedCommits.includes(finalHeadHash)) recordedCommits.push(finalHeadHash);
-  saveFinOpsWatermarkState(statePath, { schemaVersion: SCHEMA_VERSION, lastCommitHash: finalHeadHash, lastCommitAt: nowIso, watermarks: nextWatermarks, recordedCommits });
-  return { skipped: false, amended, ...(amendError ? { amendError } : {}), commitHash: finalHeadHash, label, scenario, metrics };
+  saveFinOpsWatermarkState(statePath, {
+    schemaVersion: SCHEMA_VERSION,
+    lastCommitHash: head.hash ? head.hash : state.lastCommitHash,
+    lastCommitAt: nowIso,
+    watermarks: nextWatermarks,
+    recordedCommits,
+  });
+  return { skipped: false, amended: false, commitHash: head.hash, label, scenario, metrics };
 }
 
 /** Resolve o caminho padrão do watermark dentro do `.git` (nunca suja `git status`, mesmo sem `.gitignore`). */
@@ -423,7 +328,7 @@ export function stampCommitHashInWatermark({ repoRoot, statePath, commitHash }) 
     : [...state.recordedCommits];
   saveFinOpsWatermarkState(resolvedStatePath, {
     ...state,
-    lastCommitHash: commitHash || state.lastCommitHash,
+    lastCommitHash: commitHash ? commitHash : state.lastCommitHash,
     lastCommitAt: new Date().toISOString(),
     recordedCommits,
   });
@@ -470,14 +375,20 @@ export async function recordPreCommitFinOpsDelta(options = {}) {
 }
 
 function recordEmptyPostCommit({ statePath, state, head, nextWatermarks }) {
-  const recordedCommits = head.hash ? [...state.recordedCommits, head.hash] : [...state.recordedCommits];
+  const recordedCommits = head.hash && !state.recordedCommits.includes(head.hash)
+    ? [...state.recordedCommits, head.hash]
+    : [...state.recordedCommits];
   saveFinOpsWatermarkState(statePath, {
-    ...state, lastCommitHash: head.hash || state.lastCommitHash, lastCommitAt: new Date().toISOString(), watermarks: nextWatermarks, recordedCommits,
+    ...state,
+    lastCommitHash: head.hash ? head.hash : state.lastCommitHash,
+    lastCommitAt: new Date().toISOString(),
+    watermarks: nextWatermarks,
+    recordedCommits,
   });
   return { skipped: true, reason: 'no-delta-steps', commitHash: head.hash };
 }
 
-/** Orquestra o registro FinOps determinístico pós-commit (watermark delta + anti-loop + amend explícito). */
+/** Orquestra o registro FinOps determinístico pós-commit JSONL-only (watermark delta + anti-loop, zero `--amend`, BDD-04). */
 export async function runPostCommitFinOpsRecorder(options) {
   if (process.env.AEGIS_POST_COMMIT_ACTIVE === '1') return { skipped: true, reason: 'reentrant-guard' };
   const repoRoot = path.resolve(options.repoRoot);
@@ -495,7 +406,7 @@ export async function runPostCommitFinOpsRecorder(options) {
   });
   if (deltaStepCount === 0 || metrics.calls === 0) return recordEmptyPostCommit({ statePath, state, head, nextWatermarks });
   return persistDeltaOutcome({
-    options, repoRoot, statePath, head, state, nextWatermarks, metrics,
+    options, statePath, head, state, nextWatermarks, metrics,
     targetDoc: path.resolve(options.historyDocPath ?? path.join(repoRoot, 'docs', 'FINOPS_HISTORY.md')),
     targetJsonl: path.resolve(options.jsonlPath ?? path.join(repoRoot, 'scratch', 'finops_history.jsonl')),
   });

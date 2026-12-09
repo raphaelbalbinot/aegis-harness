@@ -8,10 +8,9 @@
  * 2. Tabela 2 — Breakdown por Modelo Efetivamente Utilizado (`calls > 0`, preservando `step.model`)
  */
 
-import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pathToFileURL } from 'node:url';
+import { discoverIdeSessions, parseIdeSessionSteps } from './finops-ide-adapters.mjs';
 import {
   isCatalogStale,
   loadPricingCatalog,
@@ -19,8 +18,6 @@ import {
   resolveModelPricing,
 } from './finops-pricing-engine.mjs';
 import { ensurePricingSyncedAsync } from './sync-finops-pricing.mjs';
-
-const ideAdapters = await import('./finops-ide-adapters.mjs').catch(() => null);
 
 export { loadPricingCatalog, normalizeCanonicalModelId, resolveModelPricing };
 
@@ -33,7 +30,7 @@ const MODEL_FLAG_REGEX = /--model(?:=|\s+)([^\s"']+)/i;
 const RES_FLAG_REGEX = /\b(0\.5k|1k|2k|4k|720p|1080p)\b/i;
 
 function resolveUnitRate(pricing, resolution) {
-  const resKey = String(resolution || 'default').toLowerCase();
+  const resKey = String(resolution ?? 'default').toLowerCase();
   if (pricing.unitRates) return pricing.unitRates[resKey] ?? pricing.unitRates.default ?? 0;
   if (pricing.perSecondRates) return pricing.perSecondRates[resKey] ?? pricing.perSecondRates.default ?? 0;
   return 0;
@@ -147,38 +144,16 @@ function formatModelTableRow(bucket) {
   return `| \`${safeLabel}\` | ${bucket.tierLabel} | \`${bucket.calls}\` | \`${formatTokensCompact(bucket.inputTokens)}\` | \`${formatTokensCompact(bucket.cacheReadTokens)}\` | \`${outLabel}\` | ${costText} |`;
 }
 
-function loadLatestAntigravityFallback(brainDirOverride) {
-  const brainDir = brainDirOverride ?? path.join(os.homedir(), '.gemini', 'antigravity', 'brain');
-  if (!fs.existsSync(brainDir)) return [];
-  const candidates = [];
-  for (const entry of fs.readdirSync(brainDir)) {
-    const transcriptFile = path.join(brainDir, entry, '.system_generated', 'logs', 'transcript.jsonl');
-    if (fs.existsSync(transcriptFile)) {
-      candidates.push({ file: transcriptFile, mtimeMs: fs.statSync(transcriptFile).mtimeMs });
-    }
-  }
-  candidates.sort((a, b) => b.mtimeMs - a.mtimeMs);
-  if (candidates.length === 0) return [];
-  return fs.readFileSync(candidates[0].file, 'utf8')
-    .split(/\r?\n/)
-    .filter(Boolean)
-    .map((line) => {
-      try { return JSON.parse(line); } catch { return null; }
-    })
-    .filter(Boolean);
-}
-
 /**
- * Localiza a sessão mais recente do host de IDE ativo (ou Antigravity) quando `steps` não é fornecido (GF-07b).
+ * Localiza a sessão mais recente do host de IDE ativo usando `finops-ide-adapters.mjs` (GF-02, GF-07b).
  * @param {{ host?: string; brainDir?: string; claudeDir?: string; codexDir?: string; opencodeDir?: string; repoRoot?: string }} [options]
  * @returns {Array<Record<string, any>>}
  */
 export function loadLatestConversationSteps(options = {}) {
-  if (!ideAdapters) return loadLatestAntigravityFallback(options.brainDir);
-  const discovered = ideAdapters.discoverIdeSessions(options);
+  const discovered = discoverIdeSessions(options);
   if (!discovered.supported || discovered.conversations.length === 0) return [];
   const latest = discovered.conversations[0];
-  return ideAdapters.parseIdeSessionSteps({ host: discovered.host, filePath: latest.filePath });
+  return parseIdeSessionSteps({ host: discovered.host, filePath: latest.filePath });
 }
 
 function parseSingleToolMediaCall(toolCall, stepDate, trackedChildIds) {
@@ -203,7 +178,7 @@ function extractToolMediaMetrics(step, trackedChildIds) {
 }
 
 function extractStepMetrics(step, trackedChildIds) {
-  const stepDate = String(step?.created_at || step?.timestamp || '');
+  const stepDate = String(step?.created_at ?? step?.timestamp ?? '');
   if (Array.isArray(step?.media_usage) && step.media_usage.length > 0) {
     return step.media_usage.map((item) => ({
       model: String(item?.model ?? ''),

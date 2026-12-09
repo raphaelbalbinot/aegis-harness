@@ -10,10 +10,9 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { listPorcelainEntries } from './aegis-runtime-core.mjs';
 
 const SLOPLINT_TIMEOUT_MS = 15000;
-const STATUS_PREFIX_LEN = 2;
-const PATH_START_OFFSET = 3;
 
 const UI_FILE_RE = /\.(?:css|scss|html|tsx|jsx|vue|svelte)$/i;
 const STAMP_TARGET_RE = /\.(?:css|html)$/i;
@@ -41,37 +40,19 @@ function isEligibleUiRelPath(relPosix) {
   return true;
 }
 
-function parsePorcelainStatusEntry(rawEntry) {
-  if (rawEntry.length < PATH_START_OFFSET + 1) return null;
-  const statusCode = rawEntry.slice(0, STATUS_PREFIX_LEN);
-  const isUntracked = statusCode === '??';
-  const isNewlyAdded = statusCode[0] === 'A' && statusCode[1] !== 'D';
-  if (!isUntracked && !isNewlyAdded) return null;
-  const rawPath = rawEntry.slice(PATH_START_OFFSET).trim().replace(/^"+|"+$/g, '');
-  return rawPath.replace(/\\/g, '/');
+function isNewlyAddedStatus(statusXY) {
+  return statusXY === '??' || (statusXY[0] === 'A' && statusXY[1] !== 'D');
 }
 
 function collectNewlyAddedUiFiles(repoRoot) {
   if (!fs.existsSync(path.join(repoRoot, '.git'))) return [];
-  try {
-    const out = execFileSync('git', ['status', '--porcelain', '-z', '-uall'], {
-      cwd: repoRoot,
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'ignore'],
-      shell: false,
-    });
-    const entries = out.split('\0').filter(Boolean);
-    const added = [];
-    for (const entry of entries) {
-      const relPosix = parsePorcelainStatusEntry(entry);
-      if (!relPosix || !isEligibleUiRelPath(relPosix)) continue;
-      const absPath = path.join(repoRoot, relPosix);
-      if (fs.existsSync(absPath) && fs.statSync(absPath).isFile()) added.push(relPosix);
-    }
-    return added;
-  } catch {
-    return [];
+  const added = [];
+  for (const entry of listPorcelainEntries(repoRoot)) {
+    if (!isNewlyAddedStatus(entry.statusXY) || !isEligibleUiRelPath(entry.path)) continue;
+    const absPath = path.join(repoRoot, entry.path);
+    if (fs.existsSync(absPath) && fs.statSync(absPath).isFile()) added.push(entry.path);
   }
+  return added;
 }
 
 function isPureUtilityCss(rawContent) {

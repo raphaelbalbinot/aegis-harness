@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // @ts-check
 /**
- * scripts/simulate-efficacy.mjs — Simulação Executável de Eficácia do Aegis Harness v2.2
+ * scripts/simulate-efficacy.mjs — Simulação Executável de Eficácia do Aegis Harness v2.3
  *
  * Executa 9 cenários adversariais determinísticos (Proporcionalidade XS_EXPRESS/FULL_EGM_DAG,
  * Anti-Burla Blob SHA, Superfície de Segurança, Staging Cirúrgico, Context Budget e Hub-Skills).
@@ -266,7 +266,7 @@ function runEfficacyScorecard() {
   const results = EFFICACY_SCENARIOS.map(([label, fn]) => runScenario(String(label), /** @type {any} */ (fn)));
   const passed = results.filter((r) => r.ok).length;
 
-  process.stdout.write('\n🛡️  AEGIS HARNESS v2.2 — SCORECARD DE EFICÁCIA (SIMULAÇÃO DETERMINÍSTICA)\n');
+  process.stdout.write('\n🛡️  AEGIS HARNESS v2.3 — SCORECARD DE EFICÁCIA (SIMULAÇÃO DETERMINÍSTICA)\n');
   for (const r of results) {
     process.stdout.write(`${r.ok ? '✅' : '❌'} ${r.name} (${r.ms}ms)\n   └─ ${r.detail}\n`);
   }

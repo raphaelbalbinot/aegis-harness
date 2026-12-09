@@ -1,39 +1,112 @@
 /**
  * templates/scripts/goldfish-verifier.mjs
  *
- * Auditor determinístico de costura (exports test-only, UI Smoke) e verificador
- * criptográfico do 2º Portão Goldfish (`--verify-goldfish` -> `goldfishApprovedAt`).
+ * Auditor determinístico poliglota de costura (exports/símbolos públicos test-only nas 10 stacks,
+ * UI Smoke, sinais contextuais BDD/mutantes/assinaturas) e verificador síncrono Multi-IDE do
+ * 2º Portão Goldfish (`--verify-goldfish` -> `goldfishApprovedAt`).
  */
+import crypto from 'node:crypto';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { recordGateStamp } from './aegis-hook-guard.mjs';
+import {
+  readGateStamp,
+  readHeadShaOrUnborn,
+  readJsonSafe,
+  recordGateStamp,
+  resolveGitDir,
+} from './aegis-runtime-core.mjs';
+import { verifyHostReviewSession } from './finops-ide-adapters.mjs';
+import { analyzeTestDiffIntegrity, formatTestIntegrityDossierSection } from './test-integrity-guard.mjs';
 
 const CLOCK_SKEW_TOLERANCE_MS = 2000;
 const MIN_SYMBOL_LEN = 3;
 const MAX_UI_PREVIEW_ITEMS = 8;
+const MIN_DOSSIER_HASH_PREFIX_LEN = 16;
+const MAX_DOSSIER_HASH_HEX_LEN = 64;
+const DEFAULT_MIN_DIFF_LINES_FOR_SIGNATURES = 400;
+const MAX_SIGNATURE_FILES = 12;
+const MAX_SIGNATURES_PER_FILE = 12;
+
 const UI_FILE_REGEX = /\.(?:tsx|jsx|html|vue|svelte|css|scss)$/i;
-const PROD_CODE_FILE_REGEX = /\.(?:ts|tsx|js|jsx|mjs|cjs|py)$/i;
-const TEST_OR_SPEC_PATH_REGEX = /(?:^|\/)(?:tests?|__tests__|spec)(?:\/|$)|\.(?:test|spec)\.[^.]+$/i;
-const ENTRYPOINT_BASENAME_REGEX = /^(?:index|main|page|layout|route|loading|error|__init__)\.[^.]+$/i;
-const FAST_TIER_MODEL_REGEX = /\b(?:flash_lite|flash-lite|flash|haiku|codex-mini)\b/i;
-const SAFE_SUBAGENT_ID_REGEX = /^[A-Za-z0-9._-]+$/;
+const PROD_CODE_FILE_REGEX = /\.(?:[cm]?[jt]sx?|py|go|rs|java|kt|cs|dart|swift|php)$/i;
+const TEST_DIR_OR_SPEC_REGEX = /(?:^|\/)(?:tests?|__tests__|spec|e2e)(?:\/|$)|\.(?:test|spec)\.[^.]+$|(?<=^|\/)test_[^/]+\.py$|_test\.(?:py|go|rs|dart)$/i;
+const PASCAL_TEST_FILE_REGEX = /Tests?\.(?:java|kt|cs|swift|php)$/;
+const ENTRYPOINT_BASENAME_REGEX = /^(?:index|main|lib|page|layout|route|loading|error|__init__|Program|Startup|Application)\.[^.]+$/i;
+const GO_SKIP_SYMBOL_REGEX = /^(?:Test|Benchmark|Example|Fuzz|Main$)/;
+const APPROVED_VERDICT_REGEX = /\b(?:APROVADO|APPROVED)\b/i;
+const REJECTED_VERDICT_REGEX = /\b(?:REPROVADO|REJECTED)\b/i;
+const SCRATCH_REL_PREFIX_REGEX = /^scratch(?:\/|$)/i;
+const DOSSIER_HEX_TOKEN_REGEX = /(?<![0-9a-f])[0-9a-f]{16,64}(?![0-9a-f])/gi;
+const SESSION_NOT_FOUND_REGEX = /^Sessão de revisão não encontrada/i;
+const STATUS_ENTRY_RE = /^\s*(?:\?\?|[MADRCU?!]{1,2})\s+(.+)$/;
+const PUBLIC_SIG_RE = new RegExp(
+  [
+    '^\\s*export\\s+(?:async\\s+)?(?:function|class|const|interface|type)\\s+[A-Za-z0-9_$]+[^\\n{;]*',
+    '^\\s*(?:async\\s+)?def\\s+[A-Za-z0-9_]+\\s*\\([^)]*\\)',
+    '^\\s*(?:public\\s+|open\\s+)?(?:final\\s+|abstract\\s+|sealed\\s+|data\\s+)?(?:class|interface|struct|enum|record|func|fun)\\s+[A-Za-z0-9_]+[^\\n{:]*',
+    '^\\s*func\\s+[A-Za-z0-9_]+\\s*\\([^)]*\\)',
+    '^\\s*pub\\s+(?:async\\s+)?(?:fn|struct|enum)\\s+[A-Za-z0-9_]+',
+  ].join('|'),
+  'gm',
+);
+
+const JS_TS_EXTS = new Set(['.js', '.mjs', '.cjs', '.jsx', '.ts', '.mts', '.cts', '.tsx']);
+const JVM_CS_EXTS = new Set(['.java', '.kt', '.cs']);
+const DART_KEYWORDS = new Set(['if', 'for', 'while', 'switch', 'catch', 'return', 'assert', 'main', 'void']);
+const FALLBACK_DISCOVERY_HOSTS = ['claude', 'codex', 'opencode'];
 const IGNORED_SCAN_DIRS = new Set([
-  '.git', 'node_modules', '.next', 'dist', 'build', '.venv', 'venv', 'scratch', 'workspace', 'coverage', '__pycache__',
+  '.git', 'node_modules', '.next', 'dist', 'build', '.venv', 'venv', 'scratch',
+  'workspace', 'coverage', '__pycache__', 'target', 'vendor', 'bin', 'obj', '.gradle', '.dart_tool',
 ]);
+
+const EXPORT_PATTERNS = {
+  js: /^\s*export\s+(?:async\s+)?(?:function|const|class|enum)\s+([A-Za-z_][A-Za-z0-9_]*)\b/,
+  '.py': /^(?:async\s+)?(?:def|class)\s+([A-Za-z][A-Za-z0-9_]*)\b/,
+  '.rs': /^\s*pub\s+(?:async\s+|unsafe\s+|const\s+)*(?:fn|struct|enum|trait)\s+([A-Za-z_][A-Za-z0-9_]*)\b/,
+  '.go': /^(?:func|type)\s+([A-Z][A-Za-z0-9_]*)\b/,
+  jvmCs: /^\s*public\s+(?:static\s+|final\s+|abstract\s+|sealed\s+|partial\s+|data\s+|open\s+)*(?:class|interface|enum|record|struct|fun)\s+([A-Za-z_][A-Za-z0-9_]*)\b/,
+  ktTop: /^(?:(?:data|sealed|enum|open)\s+)*(?:class|interface|object|fun)\s+([A-Za-z_][A-Za-z0-9_]*)\b/,
+  '.swift': /^\s*(?:public|open)\s+(?:final\s+)?(?:func|struct|class|enum|protocol|actor)\s+([A-Za-z_][A-Za-z0-9_]*)\b/,
+  '.php': /^(?:(?:final|abstract|readonly)\s+)*(?:class|interface|trait|enum|function)\s+([A-Za-z_][A-Za-z0-9_]*)\b/,
+  dartType: /^(?:(?:abstract|base|final|interface|sealed)\s+)*(?:class|mixin|enum)\s+([A-Za-z][A-Za-z0-9_]*)\b/,
+  dartFn: /^(?:[A-Za-z_][A-Za-z0-9_<>?,\s]*\s+)([a-z][A-Za-z0-9_]*)\s*\(/,
+};
+
+function isTestOrSpecRelPath(normPath) {
+  return TEST_DIR_OR_SPEC_REGEX.test(normPath) || PASCAL_TEST_FILE_REGEX.test(normPath);
+}
 
 function isEligibleProductionFile(relFile) {
   const norm = relFile.replace(/\\/g, '/');
-  if (!PROD_CODE_FILE_REGEX.test(norm) || TEST_OR_SPEC_PATH_REGEX.test(norm)) return false;
+  if (!PROD_CODE_FILE_REGEX.test(norm) || isTestOrSpecRelPath(norm)) return false;
   return !ENTRYPOINT_BASENAME_REGEX.test(path.basename(norm));
 }
 
+function matchDartSymbol(code) {
+  const typeHit = EXPORT_PATTERNS.dartType.exec(code)?.[1];
+  if (typeHit) return typeHit;
+  const fnHit = EXPORT_PATTERNS.dartFn.exec(code)?.[1] ?? '';
+  return DART_KEYWORDS.has(fnHit) ? '' : fnHit;
+}
+
+function matchJvmCsSymbol(code, ext) {
+  const pubHit = EXPORT_PATTERNS.jvmCs.exec(code)?.[1];
+  if (pubHit) return pubHit;
+  if (ext === '.kt') return EXPORT_PATTERNS.ktTop.exec(code)?.[1] ?? '';
+  return '';
+}
+
 function matchExportSymbol(line, currentFile) {
-  const jsMatch = line.match(/^\+\s*export\s+(?:async\s+)?(?:function|const|class)\s+([A-Za-z_][A-Za-z0-9_]*)\b/);
-  if (jsMatch) return jsMatch[1];
-  if (!currentFile.endsWith('.py')) return '';
-  const pyMatch = line.match(/^\+(?:async\s+)?(?:def|class)\s+([A-Za-z][A-Za-z0-9_]*)\b/);
-  return pyMatch?.[1] ?? '';
+  const code = line.slice(1);
+  const ext = path.extname(currentFile).toLowerCase();
+  if (JS_TS_EXTS.has(ext)) return EXPORT_PATTERNS.js.exec(code)?.[1] ?? '';
+  if (JVM_CS_EXTS.has(ext)) return matchJvmCsSymbol(code, ext);
+  if (ext === '.go') {
+    const goSym = EXPORT_PATTERNS['.go'].exec(code)?.[1] ?? '';
+    return GO_SKIP_SYMBOL_REGEX.test(goSym) ? '' : goSym;
+  }
+  if (ext === '.dart') return matchDartSymbol(code);
+  return EXPORT_PATTERNS[ext]?.exec(code)?.[1] ?? '';
 }
 
 function extractAddedExportSymbols(diffContent) {
@@ -61,7 +134,7 @@ function collectProductionSourceFiles(dirPath, rootDir, acc = []) {
       continue;
     }
     const relPath = path.relative(rootDir, absPath).replace(/\\/g, '/');
-    if (PROD_CODE_FILE_REGEX.test(relPath) && !TEST_OR_SPEC_PATH_REGEX.test(relPath)) acc.push({ relPath, absPath });
+    if (PROD_CODE_FILE_REGEX.test(relPath) && !isTestOrSpecRelPath(relPath)) acc.push({ relPath, absPath });
   }
   return acc;
 }
@@ -87,7 +160,7 @@ function hasExternalProductionReference(item, contentByRel) {
 }
 
 /**
- * Detecta novos símbolos exportados no diff que possuem 0 consumidores em arquivos de produção.
+ * Detecta novos símbolos exportados/públicos nas 10 stacks que possuem 0 consumidores em produção.
  * @param {string} root
  * @param {string} diffContent
  * @returns {Array<{ file: string; symbol: string }>}
@@ -117,11 +190,11 @@ export function detectUiFilesTouched(statusContent, diffContent) {
   const uiFiles = new Set();
   for (const line of String(statusContent ?? '').split(/\r?\n/)) {
     const trimmed = line.trim().replace(/^[A-Z?]{1,2}\s+/, '');
-    if (trimmed && UI_FILE_REGEX.test(trimmed) && !TEST_OR_SPEC_PATH_REGEX.test(trimmed)) uiFiles.add(trimmed);
+    if (trimmed && UI_FILE_REGEX.test(trimmed) && !isTestOrSpecRelPath(trimmed)) uiFiles.add(trimmed);
   }
   for (const line of String(diffContent ?? '').split(/\r?\n/)) {
     const match = line.match(/^\+\+\+\s+b\/(.+)$/);
-    if (match && UI_FILE_REGEX.test(match[1]) && !TEST_OR_SPEC_PATH_REGEX.test(match[1])) uiFiles.add(match[1].trim());
+    if (match && UI_FILE_REGEX.test(match[1]) && !isTestOrSpecRelPath(match[1])) uiFiles.add(match[1].trim());
   }
   return Array.from(uiFiles);
 }
@@ -149,147 +222,187 @@ export function buildWiringAndUiAuditSection(root, statusContent, diffContent) {
   return lines.join('\n');
 }
 
+function formatMutationSurvivorsSection(repoRoot) {
+  let gitDir;
+  try {
+    gitDir = resolveGitDir(repoRoot);
+  } catch {
+    return '';
+  }
+  const report = readJsonSafe(path.join(gitDir, 'aegis-mutation-report.json'));
+  if (!report || report.headSha !== readHeadShaOrUnborn(repoRoot)) return '';
+  const survivors = Array.isArray(report.survivors) ? report.survivors : [];
+  if (survivors.length === 0) return '';
+  return [
+    `### 🧬 Mutantes Sobreviventes para Avaliação Semântica (Score: ${report.scorePct}% — ${report.killed}/${report.total} mortos)`,
+    ...survivors.map((s) => `- ⚠️ \`${s.file}:${s.line}\` — mutação \`${s.original}\` → \`${s.mutated}\` sobreviveu em \`${s.testFile}\`. Julgue se representa lacuna real de borda ou mutante equivalente.`),
+  ].join('\n');
+}
+
+function extractTouchedSourceFiles(statusContent) {
+  const files = [];
+  for (const raw of String(statusContent ?? '').split(/\r?\n/)) {
+    const match = STATUS_ENTRY_RE.exec(raw);
+    if (!match) continue;
+    const cleaned = match[1].trim().replace(/^"+|"+$/g, '').replace(/\\/g, '/');
+    const rel = cleaned.includes(' -> ') ? cleaned.split(' -> ').pop()?.trim() ?? '' : cleaned;
+    if (rel && PROD_CODE_FILE_REGEX.test(rel)) files.push(rel);
+  }
+  return files.slice(0, MAX_SIGNATURE_FILES);
+}
+
+function extractFilePublicSignatures(absPath) {
+  if (!fs.existsSync(absPath)) return [];
+  try {
+    const matches = fs.readFileSync(absPath, 'utf8').match(PUBLIC_SIG_RE) ?? [];
+    return matches.slice(0, MAX_SIGNATURES_PER_FILE).map((sig) => sig.trim().replace(/\s+/g, ' '));
+  } catch {
+    return [];
+  }
+}
+
+function buildCompressedSignatureIndex({ repoRoot, statusContent, diffContent, minDiffLines = DEFAULT_MIN_DIFF_LINES_FOR_SIGNATURES }) {
+  if (String(diffContent ?? '').split(/\r?\n/).length < minDiffLines) return '';
+  const blocks = [];
+  for (const relFile of extractTouchedSourceFiles(statusContent)) {
+    const sigs = extractFilePublicSignatures(path.join(repoRoot, relFile));
+    if (sigs.length > 0) blocks.push(`- \`${relFile}\`: ${sigs.map((s) => `\`${s}\``).join(' | ')}`);
+  }
+  return blocks.length > 0 ? ['### 🗺️ Índice Comprimido de Assinaturas Públicas (Diff Extenso)', ...blocks].join('\n') : '';
+}
+
+/**
+ * Consolida sinais de integridade de testes (`BDD-ID`), mutantes sobreviventes e assinaturas para o `review.mjs`.
+ * @param {{ root: string; statusContent: string; diffContent: string; planContent?: string; minDiffLinesForSignatures?: number }} options
+ */
+export function buildReviewContextSignalsSection(options) {
+  const testReport = analyzeTestDiffIntegrity({
+    repoRoot: options.root,
+    diffText: options.diffContent,
+    planText: options.planContent ?? '',
+  });
+  const testSection = formatTestIntegrityDossierSection(testReport);
+  const mutationSection = formatMutationSurvivorsSection(options.root);
+  const sigSection = buildCompressedSignatureIndex({
+    repoRoot: options.root,
+    statusContent: options.statusContent,
+    diffContent: options.diffContent,
+    minDiffLines: options.minDiffLinesForSignatures,
+  });
+  return [testSection, mutationSection, sigSection].filter(Boolean).join('\n\n');
+}
+
 function parseTimestampMs(raw) {
   if (typeof raw === 'number') return raw;
   const parsed = Date.parse(String(raw ?? ''));
   return Number.isNaN(parsed) ? 0 : parsed;
 }
 
-function resolveGitDirSafe(root) {
-  const dotGit = path.join(root, '.git');
-  if (!fs.existsSync(dotGit)) return null;
-  if (fs.statSync(dotGit).isDirectory()) return dotGit;
-  const match = fs.readFileSync(dotGit, 'utf8').match(/^gitdir:\s*(.+)$/im);
-  return match ? path.resolve(root, match[1].trim()) : null;
-}
-
-function decodeMessageArg(rawVal) {
-  const str = String(rawVal ?? '');
-  try {
-    const parsed = JSON.parse(str);
-    return typeof parsed === 'string' ? parsed : str;
-  } catch {
-    return str;
-  }
-}
-
-function inspectToolCallsForDossierAndVerdict(toolCalls) {
-  let readDossier = false;
-  let sendMessageVerdict = '';
-  for (const call of Array.isArray(toolCalls) ? toolCalls : []) {
-    const name = String(call?.name ?? '');
-    const argsJson = JSON.stringify(call?.args ?? {});
-    if (name !== 'send_message' && /review_prompt/i.test(argsJson)) readDossier = true;
-    if (name === 'send_message') {
-      const msg = decodeMessageArg(call?.args?.Message ?? call?.args?.message ?? '');
-      if (msg.trim()) sendMessageVerdict = msg;
-    }
-  }
-  return { readDossier, sendMessageVerdict };
-}
-
-function isAssistantNarrativeEntry(entry) {
-  if (entry.type === 'GENERIC' || entry.source === 'SYSTEM' || entry.type === 'SYSTEM_MESSAGE') return false;
-  return entry.type === 'PLANNER_RESPONSE' || entry.role === 'assistant' || entry.source === 'MODEL';
-}
-
-function inspectTranscriptEntries(transcriptPath) {
-  let readDossier = false;
-  let lastModel = '';
-  let lastAssistantText = '';
-  let lastSendMessage = '';
-  for (const line of fs.readFileSync(transcriptPath, 'utf8').split(/\r?\n/)) {
-    if (!line.trim()) continue;
-    let entry;
-    try {
-      entry = JSON.parse(line);
-    } catch {
-      continue;
-    }
-    if (entry.source === 'SYSTEM' || entry.type === 'SYSTEM_MESSAGE') continue;
-    if (entry.model) lastModel = String(entry.model);
-    const tcInfo = inspectToolCallsForDossierAndVerdict(entry.tool_calls);
-    if (tcInfo.readDossier) readDossier = true;
-    if (tcInfo.sendMessageVerdict) lastSendMessage = tcInfo.sendMessageVerdict;
-    if (isAssistantNarrativeEntry(entry) && typeof entry.content === 'string' && entry.content.trim()) {
-      lastAssistantText = entry.content;
-      if (/review_prompt/i.test(entry.content)) readDossier = true;
-    }
-  }
-  return { readDossier, lastModel, verdictText: lastSendMessage || lastAssistantText };
-}
-
 function hasCleanApprovedVerdict(text) {
-  const upper = String(text ?? '').toUpperCase();
-  return /\bAPROVADO\b/.test(upper) && !/\bREPROVADO\b/.test(upper);
+  const normalized = String(text ?? '');
+  return APPROVED_VERDICT_REGEX.test(normalized) && !REJECTED_VERDICT_REGEX.test(normalized);
 }
 
-function resolveTranscriptPath(baseBrain, subagentId) {
-  const logsDir = path.join(baseBrain, subagentId, '.system_generated', 'logs');
-  const fullPath = path.join(logsDir, 'transcript_full.jsonl');
-  return fs.existsSync(fullPath) ? fullPath : path.join(logsDir, 'transcript.jsonl');
+function isInsideScratchDir(root, absTarget) {
+  const resolvedRoot = path.resolve(root);
+  const relPosix = path.relative(resolvedRoot, absTarget).replace(/\\/g, '/');
+  if (SCRATCH_REL_PREFIX_REGEX.test(relPosix)) return true;
+  if (!fs.existsSync(absTarget)) return false;
+  try {
+    const realRel = path.relative(fs.realpathSync(resolvedRoot), fs.realpathSync(absTarget)).replace(/\\/g, '/');
+    return SCRATCH_REL_PREFIX_REGEX.test(realRel);
+  } catch {
+    return false;
+  }
 }
 
-function verifySubagentTranscript(subagentId, brainDir, dossierTs) {
-  if (!SAFE_SUBAGENT_ID_REGEX.test(subagentId) || subagentId.includes('..')) {
-    return { ok: false, reason: `Identificador de subagente inválido (path traversal bloqueado): ${subagentId}` };
+function verifyDossierHashEmbedded(root, verdictContent) {
+  const dossierPath = path.join(root, 'scratch', 'review_prompt.md');
+  if (!fs.existsSync(dossierPath)) {
+    return { ok: false, reason: 'Dossiê scratch/review_prompt.md ausente: gere o dossiê com review.mjs antes de validar --verdict-file.' };
   }
-  const baseBrain = brainDir ? path.resolve(brainDir) : path.join(os.homedir(), '.gemini', 'antigravity', 'brain');
-  const transcriptPath = resolveTranscriptPath(baseBrain, subagentId);
-  if (!fs.existsSync(transcriptPath)) return { ok: false, reason: `Transcript do subagente Goldfish não encontrado: ${transcriptPath}` };
-  if (fs.statSync(transcriptPath).mtimeMs < dossierTs - CLOCK_SKEW_TOLERANCE_MS) {
-    return { ok: false, reason: 'Transcript do subagente Goldfish é anterior ao dossiê atual.' };
+  const fullSha256 = crypto.createHash('sha256').update(fs.readFileSync(dossierPath)).digest('hex');
+  const tokens = verdictContent.match(DOSSIER_HEX_TOKEN_REGEX) ?? [];
+  const matched = tokens.some((tok) => tok.length >= MIN_DOSSIER_HASH_PREFIX_LEN && tok.length <= MAX_DOSSIER_HASH_HEX_LEN && fullSha256.startsWith(tok.toLowerCase()));
+  if (!matched) {
+    return { ok: false, reason: `Arquivo de veredito externo não contém o SHA-256 de scratch/review_prompt.md (esperado >=16 hex de ${fullSha256.slice(0, MIN_DOSSIER_HASH_PREFIX_LEN)}...).` };
   }
-  const { readDossier, lastModel, verdictText } = inspectTranscriptEntries(transcriptPath);
-  if (!readDossier) return { ok: false, reason: 'Subagente Goldfish não leu scratch/review_prompt.md.' };
-  if (lastModel && FAST_TIER_MODEL_REGEX.test(lastModel)) {
-    return { ok: false, reason: `2º Goldfish bloqueado em modelo rápido (${lastModel}). Use perfil reasoning (pro/inherit).` };
-  }
-  if (!hasCleanApprovedVerdict(verdictText)) {
-    return { ok: false, reason: 'Veredito final do subagente Goldfish não está APROVADO (ou contém REPROVADO).' };
-  }
-  return { ok: true, verifier: `subagent:${subagentId}`, model: lastModel };
+  return { ok: true, dossierHash: fullSha256.slice(0, MIN_DOSSIER_HASH_PREFIX_LEN) };
 }
 
 function verifyExternalVerdictFile(verdictFile, root, dossierTs) {
-  const absPath = path.isAbsolute(verdictFile) ? verdictFile : path.resolve(root, verdictFile);
-  if (!fs.existsSync(absPath)) return { ok: false, reason: `Arquivo de veredito Goldfish não encontrado: ${absPath}` };
+  const absPath = path.isAbsolute(verdictFile) ? path.resolve(verdictFile) : path.resolve(root, verdictFile);
+  if (isInsideScratchDir(root, absPath)) {
+    return { ok: false, reason: 'Arquivo de veredito em scratch/ bloqueado (anti-autoaprovação): salve o veredito fora de scratch/ com o SHA-256 de scratch/review_prompt.md.' };
+  }
+  if (!fs.existsSync(absPath) || !fs.statSync(absPath).isFile()) {
+    return { ok: false, reason: `Arquivo de veredito Goldfish não encontrado: ${absPath}` };
+  }
   if (fs.statSync(absPath).mtimeMs < dossierTs - CLOCK_SKEW_TOLERANCE_MS) {
     return { ok: false, reason: 'Arquivo de veredito Goldfish é anterior ao dossiê atual.' };
   }
-  if (!hasCleanApprovedVerdict(fs.readFileSync(absPath, 'utf8'))) {
-    return { ok: false, reason: 'Arquivo de veredito Goldfish não contém APROVADO limpo (sem REPROVADO).' };
+  const content = fs.readFileSync(absPath, 'utf8');
+  const hashCheck = verifyDossierHashEmbedded(root, content);
+  if (!hashCheck.ok) return hashCheck;
+  if (!hasCleanApprovedVerdict(content)) {
+    return { ok: false, reason: 'Arquivo de veredito Goldfish não contém APROVADO/APPROVED limpo (sem REPROVADO/REJECTED).' };
   }
-  return { ok: true, verifier: `verdict-file:${path.basename(absPath)}`, model: 'external' };
+  return { ok: true, verifier: `verdict-file:${path.basename(absPath)}`, model: 'external', dossierHash: hashCheck.dossierHash };
 }
 
-function dispatchGoldfishCheck({ root, subagentId, verdictFile, brainDir, dossierTs }) {
-  if (subagentId) return verifySubagentTranscript(subagentId, brainDir, dossierTs);
-  if (verdictFile) return verifyExternalVerdictFile(verdictFile, root, dossierTs);
-  return { ok: false, reason: 'Informe --verify-goldfish <subagent-id> ou --verdict-file <path>.' };
+function verifySessionWithAutoDiscovery(sessionOpts) {
+  const explicitHost = String(sessionOpts.host ?? '').trim().toLowerCase();
+  if (explicitHost && explicitHost !== 'antigravity') {
+    return verifyHostReviewSession({ ...sessionOpts, host: explicitHost });
+  }
+  const agRes = verifyHostReviewSession({ ...sessionOpts, host: 'antigravity' });
+  if (agRes.ok || !SESSION_NOT_FOUND_REGEX.test(agRes.reason ?? '')) return agRes;
+  for (const altHost of FALLBACK_DISCOVERY_HOSTS) {
+    const altRes = verifyHostReviewSession({ ...sessionOpts, host: altHost });
+    if (altRes.ok || !SESSION_NOT_FOUND_REGEX.test(altRes.reason ?? '')) return altRes;
+  }
+  return agRes;
+}
+
+function dispatchGoldfishCheck(opts) {
+  if (opts.subagentId) {
+    return verifySessionWithAutoDiscovery({
+      host: opts.host,
+      sessionId: opts.subagentId,
+      rootDir: opts.root,
+      dossierTs: opts.dossierTs,
+      brainDir: opts.brainDir,
+      claudeDir: opts.claudeDir,
+      codexDir: opts.codexDir,
+      opencodeDir: opts.opencodeDir,
+    });
+  }
+  if (opts.verdictFile) return verifyExternalVerdictFile(opts.verdictFile, opts.root, opts.dossierTs);
+  return { ok: false, reason: 'Informe --verify-goldfish <session-id> [--host <host>] ou --verdict-file <path>.' };
 }
 
 /**
- * Verifica a execução real do 2º Portão Goldfish e grava `goldfishApprovedAt` no carimbo.
- * @param {{ rootDir?: string; subagentId?: string; verdictFile?: string; brainDir?: string }} options
- * @returns {{ ok: boolean; reason?: string; verifier?: string; model?: string }}
+ * Verifica de forma 100% síncrona a execução real do 2º Portão Goldfish e grava `goldfishApprovedAt` no carimbo (BDD-08, BDD-08b, GF-02).
+ * @param {{ rootDir?: string; subagentId?: string; host?: string; verdictFile?: string; brainDir?: string; claudeDir?: string; codexDir?: string; opencodeDir?: string }} [options]
+ * @returns {{ ok: boolean; reason?: string; verifier?: string; model?: string; dossierHash?: string }}
  */
-export function verifyGoldfishVerdict({ rootDir, subagentId, verdictFile, brainDir }) {
-  const root = rootDir ?? process.cwd();
-  const gitDir = resolveGitDirSafe(root);
-  if (!gitDir) return { ok: false, reason: 'Repositório .git não encontrado.' };
-  const stampPath = path.join(gitDir, 'aegis-gate-stamp.json');
-  if (!fs.existsSync(stampPath)) return { ok: false, reason: 'Carimbo ausente: rode audit-verify e review antes de --verify-goldfish.' };
-  const stamp = JSON.parse(fs.readFileSync(stampPath, 'utf8'));
+export function verifyGoldfishVerdict(options = {}) {
+  const root = path.resolve(options.rootDir ?? process.cwd());
+  let stamp;
+  try {
+    stamp = readGateStamp(root);
+  } catch {
+    return { ok: false, reason: 'Repositório .git não encontrado.' };
+  }
+  if (!stamp) return { ok: false, reason: 'Carimbo ausente: rode audit-verify e review antes de --verify-goldfish.' };
   const dossierTs = parseTimestampMs(stamp.reviewDossierGeneratedAt);
   if (!dossierTs) return { ok: false, reason: 'Carimbo reviewDossierGeneratedAt ausente.' };
 
-  const check = dispatchGoldfishCheck({ root, subagentId, verdictFile, brainDir, dossierTs });
+  const check = dispatchGoldfishCheck({ ...options, root, dossierTs });
   if (!check.ok) return check;
-
-  recordGateStamp(root, 'goldfishApprovedAt');
-  const refreshed = JSON.parse(fs.readFileSync(stampPath, 'utf8'));
-  refreshed.goldfishVerifier = check.verifier;
-  fs.writeFileSync(stampPath, JSON.stringify(refreshed, null, 2), 'utf8');
+  recordGateStamp(root, 'goldfishApprovedAt', {
+    goldfishVerifier: check.verifier,
+    goldfishModel: check.model,
+  });
   return check;
 }

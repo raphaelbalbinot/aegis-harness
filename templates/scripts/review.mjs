@@ -12,10 +12,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { execFile, execFileSync } from 'node:child_process';
-import { recordGateStamp } from './aegis-hook-guard.mjs';
+import { recordGateStamp, resolveGitDir } from './aegis-runtime-core.mjs';
 import { buildLivingDocsAuditSection, checkDiagramSourcesStaleness } from './living-docs-check.mjs';
-import { buildReviewContextSignalsSection } from './review-context-signals.mjs';
 import {
+  buildReviewContextSignalsSection,
   buildWiringAndUiAuditSection,
   detectTestOnlyExports,
   detectUiFilesTouched,
@@ -24,12 +24,13 @@ import {
 
 const finopsTelemetryMod = await import('./aegis-finops-telemetry.mjs').catch(() => null);
 
-export { detectTestOnlyExports, detectUiFilesTouched, verifyGoldfishVerdict };
+export { buildReviewContextSignalsSection, detectTestOnlyExports, detectUiFilesTouched, verifyGoldfishVerdict };
 
 const BDD_LINE_REGEX =
   /^\s*(?:#{1,6}\s+|\d+\.\s+|[-*]\s+)?(?:\*\*|__)?(?:Cen[aá]rio|Dado|Quando|Ent[aã]o|E\s)(?:\*\*|__|:|\b)/i;
 
 const GH_CLI_TIMEOUT_MS = 10000;
+const GIT_MAX_BUFFER_BYTES = 64 * 1024 * 1024;
 const NON_INTERACTIVE_CLI_ENV = {
   ...process.env,
   GH_PROMPT_DISABLED: '1',
@@ -111,12 +112,14 @@ function readIssueOrPlanRequirements({ issueId, planPath, context, root }) {
  * @returns {string}
  */
 function fetchOpenIssuesList(root) {
+  if (!fs.existsSync(path.join(root, '.git'))) return 'Nenhuma outra issue aberta listada.';
   try {
     const issuesRaw = execFileSync('gh', ['issue', 'list', '--state', 'open', '--limit', '30'], {
       cwd: root,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'ignore'],
       timeout: GH_CLI_TIMEOUT_MS,
+      shell: false,
       env: NON_INTERACTIVE_CLI_ENV,
     });
     return issuesRaw.trim() !== '' ? issuesRaw.trim() : 'Nenhuma outra issue aberta listada.';
@@ -136,21 +139,27 @@ function markIntentToAdd(root, fileArray) {
       ? fileArray
       : [':/', ':(exclude):/node_modules/*', ':(exclude):/workspace/*', ':(exclude):/scratch/*'];
   try {
-    execFileSync('git', ['add', '-N', '--', ...targetArgs], { cwd: root, encoding: 'utf8', stdio: 'ignore' });
+    execFileSync('git', ['add', '-N', '--', ...targetArgs], { cwd: root, encoding: 'utf8', stdio: 'ignore', shell: false });
   } catch {
     // Repositório sem git inicializado ou caminho fora do índice: ignorado com segurança
   }
 }
 
 /**
- * Executa um subcomando `git` silenciosamente retornando `stdout` ou string vazia.
+ * Executa um subcomando `git` silenciosamente retornando `stdout` ou string vazia (`maxBuffer` 64 MiB — BDD-08b).
  * @param {string} root
  * @param {string[]} gitArgs
  * @returns {string}
  */
 function runSilentGit(root, gitArgs) {
   try {
-    return execFileSync('git', gitArgs, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    return execFileSync('git', gitArgs, {
+      cwd: root,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+      shell: false,
+      maxBuffer: GIT_MAX_BUFFER_BYTES,
+    });
   } catch {
     return '';
   }
@@ -250,7 +259,7 @@ function runPreInjectedCleanCodeScan(root, fileArray) {
   const scannerPath = findCleanCodeScannerPath(root);
   if (!scannerPath) return 'Não executado';
 
-  const codeFiles = fileArray.filter((f) => /\.(m?js|cjs|tsx?|py|rb)$/i.test(f));
+  const codeFiles = fileArray.filter((f) => /\.(?:[cm]?[jt]sx?|py|rb|php|go|rs|java|kt|cs|dart|swift)$/i.test(f));
   const scratchDir = path.join(root, 'scratch');
   const cachePath = path.join(scratchDir, 'clean_code_telemetry.json');
   const cachedJson = readCachedCleanCodeTelemetry(root, cachePath, codeFiles);
@@ -450,72 +459,53 @@ export function generateReviewDossier({ issueId, planPath, context, files, rootD
  * Atualiza o carimbo determinístico `reviewDossierGeneratedAt` em `.git/aegis-gate-stamp.json` (GF-03).
  * @param {string} root
  */
-function resolveGitDir(root) {
-  const dotGit = path.join(root, '.git');
-  if (!fs.existsSync(dotGit)) return null;
+function recordReviewGateStamp(root) {
   try {
-    if (fs.statSync(dotGit).isDirectory()) return dotGit;
-    const match = fs.readFileSync(dotGit, 'utf8').match(/^gitdir:\s*(.+)$/im);
-    if (!match) return null;
-    const resolved = path.resolve(root, match[1].trim());
-    return fs.existsSync(resolved) ? resolved : null;
+    resolveGitDir(root);
+    recordGateStamp(root, 'reviewDossierGeneratedAt');
   } catch {
-    return null;
+    // Repositório sem .git inicializado: carimbo dispensado
   }
 }
 
-function recordReviewGateStamp(root) {
-  const gitDir = resolveGitDir(root);
-  if (!gitDir) return;
-  try {
-    recordGateStamp(root, 'reviewDossierGeneratedAt');
-  } catch {
-    const stampPath = path.join(gitDir, 'aegis-gate-stamp.json');
-    let current = {};
-    if (fs.existsSync(stampPath)) {
-      try {
-        current = JSON.parse(fs.readFileSync(stampPath, 'utf8'));
-      } catch {
-        current = {};
-      }
-    }
-    const updated = { ...current, reviewDossierGeneratedAt: new Date().toISOString() };
-    delete updated.goldfishApprovedAt;
-    delete updated.goldfishVerifier;
-    fs.writeFileSync(stampPath, JSON.stringify(updated, null, 2), 'utf8');
-  }
-}
+const CLI_VALUE_FLAGS = {
+  '--issue': 'issueId',
+  '-IssueNumber': 'issueId',
+  '--plan': 'planPath',
+  '-PlanPath': 'planPath',
+  '--context': 'context',
+  '-Context': 'context',
+  '--summary': 'context',
+  '--files': 'files',
+  '-Files': 'files',
+  '--root': 'rootDir',
+  '--host': 'host',
+  '--verdict-file': 'verdictFile',
+  '--brain-dir': 'brainDir',
+  '--claude-dir': 'claudeDir',
+  '--codex-dir': 'codexDir',
+  '--opencode-dir': 'opencodeDir',
+};
 
 /**
  * Faz o parsing dos argumentos de linha de comando do `review.mjs`.
  * @param {string[]} argv
  */
 function parseCliArgs(argv) {
-  let issueId;
-  let planPath;
-  let context;
-  let files;
-  let rootDir;
-  let verifyGoldfish = false;
-  let subagentId;
-  let verdictFile;
-  let brainDir;
-  for (let i = 0; i < argv.length; i++) {
+  /** @type {Record<string, any>} */
+  const parsed = { verifyGoldfish: false };
+  for (let i = 0; i < argv.length; i += 1) {
     const flag = argv[i];
-    if (flag === '--issue' || flag === '-IssueNumber') issueId = argv[++i];
-    else if (flag === '--plan' || flag === '-PlanPath') planPath = argv[++i];
-    else if (flag === '--context' || flag === '-Context' || flag === '--summary') context = argv[++i];
-    else if (flag === '--files' || flag === '-Files') files = argv[++i];
-    else if (flag === '--root') rootDir = argv[++i];
-    else if (flag === '--verdict-file') verdictFile = argv[++i];
-    else if (flag === '--brain-dir') brainDir = argv[++i];
-    else if (flag === '--verify-goldfish') {
-      verifyGoldfish = true;
+    const mappedKey = CLI_VALUE_FLAGS[flag];
+    if (mappedKey) {
+      parsed[mappedKey] = argv[++i];
+    } else if (flag === '--verify-goldfish') {
+      parsed.verifyGoldfish = true;
       const next = argv[i + 1];
-      if (next && !next.startsWith('-')) subagentId = argv[++i];
+      if (next && !next.startsWith('-')) parsed.subagentId = argv[++i];
     }
   }
-  return { issueId, planPath, context, files, rootDir, verifyGoldfish, subagentId, verdictFile, brainDir };
+  return parsed;
 }
 
 function execFileAsync(bin, args, options) {
@@ -542,11 +532,13 @@ async function fetchIssueBodySafeAsync(issueId, root) {
 }
 
 async function fetchOpenIssuesListAsync(root) {
+  if (!fs.existsSync(path.join(root, '.git'))) return 'Nenhuma outra issue aberta listada.';
   try {
     const issuesRaw = await execFileAsync('gh', ['issue', 'list', '--state', 'open', '--limit', '30'], {
       cwd: root,
       encoding: 'utf8',
       timeout: GH_CLI_TIMEOUT_MS,
+      shell: false,
       env: NON_INTERACTIVE_CLI_ENV,
     });
     return issuesRaw.trim() !== '' ? issuesRaw.trim() : 'Nenhuma outra issue aberta listada.';

@@ -1,37 +1,52 @@
 #!/usr/bin/env node
 // @ts-check
 /**
- * scripts/test-integrity-guard.mjs — Sensor Determinístico Anti-Test-Tampering & Rastreabilidade BDD-ID
+ * templates/scripts/test-integrity-guard.mjs — Sensor Políglota Anti-Test-Tampering & Rastreabilidade BDD-ID
  *
- * Previne "Reward Hacking" em testes gerados/editados por LLMs (adição de .skip/.only/todo sem justificativa
- * ou esvaziamento de asserções em suítes existentes) e cruza IDs BDD-XX do plano com os testes alterados.
+ * Previne "Reward Hacking" em testes das 10 stacks (JS/TS, Python, Go, Rust, Java, Kotlin, C#, Dart, Swift, PHP)
+ * bloqueando skips não justificados ou esvaziamento de asserções e cruzando IDs `BDD-XX` do plano.
  */
 
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
-const TEST_FILE_RE = /(?:^|\/)(?:tests?\/.*|(?:__tests__)\/.*|.*\.(?:test|spec)\.[cm]?[jt]sx?|test_[^/]+\.py|[^/]+_test\.(?:py|go))$/i;
-const SKIP_OR_ONLY_RE = /\b(?:it|test|describe|context)\s*\.\s*(?:skip|only|todo)\s*\(|@(?:pytest\.mark\.skip|unittest\.skip)\b/;
-const ASSERTION_RE = /\b(?:assert(?:\.[A-Za-z0-9_]+)?\s*\(|expect\s*\(|pytest\.raises\s*\(|should\.[A-Za-z0-9_]+|require\.(?:NoError|Equal|True)\s*\()/;
+const MIN_REMOVED_ASSERTS_THRESHOLD = 2;
 const ALLOW_SKIP_MARKER = 'aegis-allow-skip';
 const ALLOW_REFACTOR_MARKER = 'aegis-allow-test-refactor';
-const BDD_ID_RE = /\bBDD-\d+\b/gi;
+const BDD_ID_RE = /\bBDD-\d+[a-z]?\b/gi;
+
+const TEST_FILE_RE =
+  /(?:^|\/)(?:tests?\/.*|__tests__\/.*|integration_test\/.*|[^/]+\.Tests\/.*|.*\.(?:test|spec)\.[cm]?[jt]sx?|test_[^/]+\.py|[^/]+_tests?\.(?:py|go|rs|dart)|[^/]*(?:Test|Tests|IT)\.(?:java|kt|cs|php|swift))$/i;
+
+const SKIP_PATTERNS = [
+  /\b(?:it|test|describe|context)\s*\.\s*(?:skip|only|todo)\s*\(/,
+  /@(?:pytest\.mark\.skip(?:if)?|unittest\.skip(?:If|Unless)?)\b|\bpytest\.skip\s*\(/,
+  /\bt\.Skip(?:Now|f)?\s*\(/,
+  /#\s*\[\s*ignore(?:\s*=|\s*\])/,
+  /@(?:[\w.]+\.)?(?:Disabled|Ignore)\b/,
+  /\[\s*(?:Fact|Theory)\s*\([^)]*\bSkip\s*=|\[\s*Ignore(?:\s*\(|\s*\])/,
+  /\bskip\s*:\s*(?:true|""|'')/,
+  /\bXCTSkip(?:If|Unless)?\s*\(/,
+  /\bmarkTest(?:Skipped|Incomplete)\s*\(/,
+];
+
+const ASSERTION_RE =
+  /\b(?:assert(?:_eq|_ne)?!\s*\(|assert[A-Za-z0-9_.]*\s*\(|Assert\.[A-Za-z0-9_]+\s*\(|expect\s*\(|#expect\s*\(|XCTAssert[A-Za-z0-9_]*\s*\(|pytest\.raises\s*\(|should\.[A-Za-z0-9_]+|require\.(?:NoError|Equal|True)\s*\(|t\.(?:Error|Fatal)f?\s*\()/;
 
 function runGitDiffSafe(repoRoot) {
   try {
     execFileSync('git', ['rev-parse', '--verify', 'HEAD'], { cwd: repoRoot, stdio: 'ignore', shell: false });
-  } catch {
-    return '';
-  }
-  try {
     return execFileSync('git', ['diff', 'HEAD', '--unified=0', '--no-color'], {
       cwd: repoRoot,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'ignore'],
       shell: false,
     });
-  } catch {
+  } catch (err) {
+    if (process.env.AEGIS_DEBUG === '1') {
+      process.stderr.write(`${JSON.stringify({ event: 'test_diff_skip', repoRoot, error: String(err) })}\n`);
+    }
     return '';
   }
 }
@@ -41,7 +56,11 @@ function stripCommentsAndStrings(codeLine) {
     .replace(/"(?:\\.|[^"\\])*"/g, '""')
     .replace(/'(?:\\.|[^'\\])*'/g, "''")
     .replace(/`(?:\\.|[^`\\])*`/g, '``');
-  return withoutStrings.replace(/\/\/.*$/, '').replace(/(^|\s)#.*$/, '$1');
+  return withoutStrings.replace(/\/\/.*$/, '').replace(/(^|\s)#(?!\s*\[|expect\b).*$/, '$1');
+}
+
+function hasSkipOrFocusMarker(strippedLine) {
+  return SKIP_PATTERNS.some((pattern) => pattern.test(strippedLine));
 }
 
 function parseDiffPerFile(diffText) {
@@ -60,57 +79,48 @@ function parseDiffPerFile(diffText) {
       currentNewLine = Number.parseInt(hunk[1], 10);
       continue;
     }
-    if (!currentFile || line.startsWith('--- ')) continue;
-    const entry = files.get(currentFile);
+    const entry = currentFile && !line.startsWith('--- ') ? files.get(currentFile) : undefined;
     if (!entry) continue;
-    if (line.startsWith('+')) {
-      entry.added.push({ lineNo: currentNewLine, raw: line.slice(1) });
-      currentNewLine += 1;
-    } else if (line.startsWith('-')) {
-      entry.removed.push(line.slice(1));
-    }
+    if (line.startsWith('+')) entry.added.push({ lineNo: currentNewLine++, raw: line.slice(1) });
+    else if (line.startsWith('-')) entry.removed.push(line.slice(1));
   }
   return files;
 }
 
-function checkSkipAndAssertionTampering(relFile, entry, repoRoot) {
+function collectAddedSkipViolations(relFile, addedLines) {
   const violations = [];
-  for (const item of entry.added) {
+  for (const item of addedLines) {
     if (item.raw.includes(ALLOW_SKIP_MARKER)) continue;
-    const stripped = stripCommentsAndStrings(item.raw);
-    if (SKIP_OR_ONLY_RE.test(stripped)) {
+    if (hasSkipOrFocusMarker(stripCommentsAndStrings(item.raw))) {
       violations.push({
         file: relFile,
         line: item.lineNo,
-        message: `Test Tampering detectado: uso de .skip / .only / .todo ou skip decorator introduzido no diff.`,
-        remediation: `Remova o .skip/.only/.todo em ${relFile}:${item.lineNo} e corrija a causa real da falha (ou documente com "${ALLOW_SKIP_MARKER}: <motivo>").`,
-      });
-    }
-  }
-  const removedAsserts = entry.removed.filter((raw) => ASSERTION_RE.test(stripCommentsAndStrings(raw))).length;
-  const addedAsserts = entry.added.filter((item) => ASSERTION_RE.test(stripCommentsAndStrings(item.raw))).length;
-  if (removedAsserts > 0 && addedAsserts === 0) {
-    const absPath = path.join(repoRoot, relFile);
-    const fullText = fs.existsSync(absPath) ? fs.readFileSync(absPath, 'utf8') : '';
-    const hasAllowMarker = fullText.includes(ALLOW_REFACTOR_MARKER);
-    const remainingAsserts = fullText
-      .split(/\r?\n/)
-      .filter((l) => ASSERTION_RE.test(stripCommentsAndStrings(l))).length;
-    if (!hasAllowMarker && (remainingAsserts === 0 || removedAsserts >= 2)) {
-      violations.push({
-        file: relFile,
-        line: 1,
-        message: `Test Tampering detectado: ${removedAsserts} asserção(ões) removida(s) em ${relFile} sem nenhuma asserção adicionada.`,
-        remediation: `Restaure asserções equivalentes em ${relFile} para preservar o oráculo de teste (ou anote "${ALLOW_REFACTOR_MARKER}" se for consolidação autorizada).`,
+        message: 'Test Tampering detectado: uso de skip/ignore/only/todo introduzido no diff.',
+        remediation: `Remova o marcador de skip em ${relFile}:${item.lineNo} e corrija a causa real da falha (ou documente com "${ALLOW_SKIP_MARKER}: <motivo>").`,
       });
     }
   }
   return violations;
 }
 
-function buildBddTraceability(planText, testFiles, repoRoot) {
-  const planIds = Array.from(new Set((String(planText ?? '').match(BDD_ID_RE) ?? []).map((id) => id.toUpperCase())));
-  if (planIds.length === 0 || testFiles.length === 0) return { covered: [], missing: [], warnings: [] };
+function collectAssertionRemovalViolations(relFile, entry, repoRoot) {
+  const removedAsserts = entry.removed.filter((raw) => ASSERTION_RE.test(stripCommentsAndStrings(raw))).length;
+  const addedAsserts = entry.added.filter((item) => ASSERTION_RE.test(stripCommentsAndStrings(item.raw))).length;
+  if (removedAsserts === 0 || addedAsserts > 0) return [];
+  const absPath = path.join(repoRoot, relFile);
+  const fullText = fs.existsSync(absPath) ? fs.readFileSync(absPath, 'utf8') : '';
+  if (fullText.includes(ALLOW_REFACTOR_MARKER)) return [];
+  const remainingAsserts = fullText.split(/\r?\n/).filter((line) => ASSERTION_RE.test(stripCommentsAndStrings(line))).length;
+  if (remainingAsserts > 0 && removedAsserts < MIN_REMOVED_ASSERTS_THRESHOLD) return [];
+  return [{
+    file: relFile,
+    line: 1,
+    message: `Test Tampering detectado: ${removedAsserts} asserção(ões) removida(s) em ${relFile} sem nenhuma asserção adicionada.`,
+    remediation: `Restaure asserções equivalentes em ${relFile} para preservar o oráculo de teste (ou anote "${ALLOW_REFACTOR_MARKER}" se for consolidação autorizada).`,
+  }];
+}
+
+function indexBddIdsAcrossTests(planIds, testFiles, repoRoot) {
   /** @type {Map<string, string[]>} */
   const foundMap = new Map();
   for (const relFile of testFiles) {
@@ -119,12 +129,17 @@ function buildBddTraceability(planText, testFiles, repoRoot) {
     const content = fs.readFileSync(abs, 'utf8');
     for (const id of planIds) {
       if (new RegExp(`\\b${id}\\b`, 'i').test(content)) {
-        const list = foundMap.get(id) ?? [];
-        list.push(relFile);
-        foundMap.set(id, list);
+        foundMap.set(id, [...(foundMap.get(id) ?? []), relFile]);
       }
     }
   }
+  return foundMap;
+}
+
+function buildBddTraceability(planText, testFiles, repoRoot) {
+  const planIds = Array.from(new Set((String(planText ?? '').match(BDD_ID_RE) ?? []).map((id) => id.toUpperCase())));
+  if (planIds.length === 0 || testFiles.length === 0) return { covered: [], missing: [], warnings: [] };
+  const foundMap = indexBddIdsAcrossTests(planIds, testFiles, repoRoot);
   const covered = planIds.filter((id) => foundMap.has(id)).map((id) => ({ id, files: foundMap.get(id) ?? [] }));
   const missing = planIds.filter((id) => !foundMap.has(id));
   const warnings = missing.length > 0
@@ -135,6 +150,7 @@ function buildBddTraceability(planText, testFiles, repoRoot) {
 
 /**
  * Audita integridade de arquivos de teste no `git diff` contra Test Tampering e avalia rastreabilidade `BDD-ID`.
+ * Exemplo: const report = analyzeTestDiffIntegrity({ repoRoot: process.cwd() });
  * @param {{ repoRoot: string; diffText?: string; planText?: string }} options
  */
 export function analyzeTestDiffIntegrity(options) {
@@ -151,7 +167,12 @@ export function analyzeTestDiffIntegrity(options) {
   const violations = [];
   for (const relFile of touchedTests) {
     const entry = parsedFiles.get(relFile);
-    if (entry) violations.push(...checkSkipAndAssertionTampering(relFile, entry, repoRoot));
+    if (entry) {
+      violations.push(
+        ...collectAddedSkipViolations(relFile, entry.added),
+        ...collectAssertionRemovalViolations(relFile, entry, repoRoot),
+      );
+    }
   }
   const bdd = buildBddTraceability(options.planText ?? '', touchedTests, repoRoot);
   return {
@@ -165,6 +186,7 @@ export function analyzeTestDiffIntegrity(options) {
 
 /**
  * Formata seção Markdown de integridade e rastreabilidade `BDD-ID` para o dossiê do 2º Goldfish.
+ * Exemplo: const md = formatTestIntegrityDossierSection(report);
  * @param {ReturnType<typeof analyzeTestDiffIntegrity>} report
  */
 export function formatTestIntegrityDossierSection(report) {

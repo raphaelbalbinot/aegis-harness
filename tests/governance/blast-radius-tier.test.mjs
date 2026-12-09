@@ -13,8 +13,10 @@ import {
   computeCeremonyTier,
   computeRecommendedSkills,
   isSecuritySurfaceFile,
+  recordBlastRadiusStamp,
   resolveDefaultRootDir,
 } from '../../templates/scripts/blast-radius.mjs';
+import { execFileSync } from 'node:child_process';
 
 /**
  * Cria um repositório temporário isolado com a árvore de arquivos fornecida.
@@ -253,6 +255,190 @@ describe('blast-radius.mjs — Motor Políglota Universal & Fast-Track XS_EXPRES
       }
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('10. BDD-05 / GF-05: resolve grafos políglotas em Python, Go, Rust e PHP (>= 5 consumidores -> HIGH + FULL_EGM_DAG + comando nativo, folha -> LOW + XS_EXPRESS)', () => {
+    const pyDir = createTempRepo({
+      'app/domain/tax_engine.py': 'def calculate_vat(amount: float) -> float:\n    return amount * 0.2\n',
+      'app/domain/leaf_note.py': 'def format_note(label: str) -> str:\n    return label.strip()\n',
+      'app/services/s1.py': 'from app.domain.tax_engine import calculate_vat\n',
+      'app/services/s2.py': 'from ..domain.tax_engine import calculate_vat\n',
+      'app/services/s3.py': 'import app.domain.tax_engine\n',
+      'app/services/s4.py': 'from app.domain import tax_engine\n',
+      'app/services/s5.py': 'from app.domain.tax_engine import calculate_vat as vat\n',
+      'tests/test_tax_engine.py': 'from app.domain.tax_engine import calculate_vat\n',
+      '.venv/lib/ignored_mod.py': 'from app.domain.tax_engine import calculate_vat\n',
+    });
+    const goDir = createTempRepo({
+      'go.mod': 'module github.com/acme/ledger\n\ngo 1.22\n',
+      'pkg/money/currency.go': 'package money\n\nfunc FormatCents(cents int64) string { return "" }\n',
+      'pkg/leaf/isolated.go': 'package leaf\n\nfunc Ping() string { return "pong" }\n',
+      'pkg/money/currency_test.go': 'package money\n',
+      'internal/s1/a.go': 'package s1\nimport "github.com/acme/ledger/pkg/money"\nfunc A() { _ = money.FormatCents(1) }\n',
+      'internal/s2/b.go': 'package s2\nimport (\n\t"github.com/acme/ledger/pkg/money"\n)\nfunc B() { _ = money.FormatCents(2) }\n',
+      'internal/s3/c.go': 'package s3\nimport "github.com/acme/ledger/pkg/money"\n',
+      'internal/s4/d.go': 'package s4\nimport "github.com/acme/ledger/pkg/money"\n',
+      'internal/s5/e.go': 'package s5\nimport "github.com/acme/ledger/pkg/money"\n',
+    });
+    const rsDir = createTempRepo({
+      'Cargo.toml': '[package]\nname = "acme-vault"\nversion = "0.1.0"\n',
+      'src/lib.rs': 'pub mod math;\npub mod leaf;\n',
+      'src/math.rs': 'pub fn checksum(input: u32) -> u32 { input }\n',
+      'src/leaf.rs': 'pub fn noop() -> u32 { 0 }\n',
+      'src/c1.rs': 'use crate::math::checksum;\n',
+      'src/c2.rs': 'use crate::math::{checksum};\n',
+      'src/c3.rs': 'use super::math::checksum;\n',
+      'src/c4.rs': 'use crate::math;\n',
+      'src/c5.rs': 'use crate::math::checksum;\n',
+      'tests/math_suite.rs': 'use acme_vault::math::checksum;\n',
+      'target/debug/ignored.rs': 'use crate::math::checksum;\n',
+    });
+    const phpDir = createTempRepo({
+      'composer.json': JSON.stringify({ autoload: { 'psr-4': { 'App\\': 'src/' } } }),
+      'src/Domain/InvoiceTotal.php': '<?php\nnamespace App\\Domain;\nclass InvoiceTotal { public function sum(): int { return 1; } }\n',
+      'src/Domain/LeafHelper.php': '<?php\nnamespace App\\Domain;\nclass LeafHelper {}\n',
+      'src/UseCases/U1.php': '<?php\nnamespace App\\UseCases;\nuse App\\Domain\\InvoiceTotal;\n',
+      'src/UseCases/U2.php': '<?php\nnamespace App\\UseCases;\nuse App\\Domain\\InvoiceTotal;\n',
+      'src/UseCases/U3.php': '<?php\nnamespace App\\UseCases;\nuse App\\Domain\\InvoiceTotal;\n',
+      'src/UseCases/U4.php': '<?php\nnamespace App\\UseCases;\nuse App\\Domain\\InvoiceTotal;\n',
+      'src/UseCases/U5.php': '<?php\nnamespace App\\UseCases;\nuse App\\Domain\\InvoiceTotal;\n',
+      'tests/InvoiceTotalTest.php': '<?php\nuse App\\Domain\\InvoiceTotal;\n',
+      'vendor/acme/ignored.php': '<?php\nuse App\\Domain\\InvoiceTotal;\n',
+    });
+    try {
+      const pyMap = buildGraph(pyDir);
+      assert.ok(!pyMap.has('.venv/lib/ignored_mod.py'));
+      const pyHot = calculateBlastRadius('app/domain/tax_engine.py', pyMap);
+      assert.equal(pyHot.metrics.directConsumersCount, 5);
+      assert.equal(pyHot.riskLevel, 'HIGH');
+      assert.equal(pyHot.ceremonyTier, 'FULL_EGM_DAG');
+      assert.match(pyHot.recommendedTestCommand, /^pytest tests\/test_tax_engine\.py$/);
+      assert.equal(calculateBlastRadius('app/domain/leaf_note.py', pyMap).ceremonyTier, 'XS_EXPRESS');
+
+      const goMap = buildGraph(goDir);
+      const goHot = calculateBlastRadius('pkg/money/currency.go', goMap);
+      assert.equal(goHot.metrics.directConsumersCount, 5);
+      assert.equal(goHot.riskLevel, 'HIGH');
+      assert.equal(goHot.ceremonyTier, 'FULL_EGM_DAG');
+      assert.equal(goHot.recommendedTestCommand, 'go test ./pkg/money');
+      assert.equal(calculateBlastRadius('pkg/leaf/isolated.go', goMap).ceremonyTier, 'XS_EXPRESS');
+
+      const rsMap = buildGraph(rsDir);
+      assert.ok(!rsMap.has('target/debug/ignored.rs'));
+      const rsHot = calculateBlastRadius('src/math.rs', rsMap);
+      assert.equal(rsHot.metrics.directConsumersCount, 5);
+      assert.equal(rsHot.riskLevel, 'HIGH');
+      assert.equal(rsHot.ceremonyTier, 'FULL_EGM_DAG');
+      assert.equal(rsHot.recommendedTestCommand, 'cargo test --test math_suite');
+      assert.equal(calculateBlastRadius('src/leaf.rs', rsMap).ceremonyTier, 'XS_EXPRESS');
+
+      const phpMap = buildGraph(phpDir);
+      assert.ok(!phpMap.has('vendor/acme/ignored.php'));
+      const phpHot = calculateBlastRadius('src/Domain/InvoiceTotal.php', phpMap);
+      assert.equal(phpHot.metrics.directConsumersCount, 5);
+      assert.equal(phpHot.riskLevel, 'HIGH');
+      assert.equal(phpHot.ceremonyTier, 'FULL_EGM_DAG');
+      assert.equal(phpHot.recommendedTestCommand, 'vendor/bin/phpunit tests/InvoiceTotalTest.php');
+      assert.equal(calculateBlastRadius('src/Domain/LeafHelper.php', phpMap).ceremonyTier, 'XS_EXPRESS');
+    } finally {
+      for (const dir of [pyDir, goDir, rsDir, phpDir]) fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('11. BDD-05 / BDD-05b / GF-05: resolve grafos políglotas em Java/Kotlin, C#, Dart/Flutter e Swift + proteção anti-ciclo A <-> B e stamp atômico', () => {
+    const jvmDir = createTempRepo({
+      'build.gradle.kts': 'plugins { kotlin("jvm") }\n',
+      'src/main/java/com/acme/calc/RateTable.java': 'package com.acme.calc;\npublic class RateTable {}\n',
+      'src/main/kotlin/com/acme/calc/LeafUtil.kt': 'package com.acme.calc\nclass LeafUtil {}\n',
+      'src/main/kotlin/com/acme/s1/C1.kt': 'package com.acme.s1\nimport com.acme.calc.RateTable\nclass C1 { val r = RateTable() }\n',
+      'src/main/java/com/acme/s2/C2.java': 'package com.acme.s2;\nimport com.acme.calc.*;\npublic class C2 { RateTable r; }\n',
+      'src/main/java/com/acme/calc/C3.java': 'package com.acme.calc;\npublic class C3 { RateTable r; }\n',
+      'src/main/java/com/acme/s4/C4.java': 'package com.acme.s4;\nimport com.acme.calc.RateTable;\npublic class C4 { RateTable r; }\n',
+      'src/main/kotlin/com/acme/s5/C5.kt': 'package com.acme.s5\nimport com.acme.calc.RateTable\nclass C5 { val r = RateTable() }\n',
+      'src/test/kotlin/com/acme/calc/RateTableTest.kt': 'package com.acme.calc\nclass RateTableTest { val t = RateTable() }\n',
+    });
+    const csDir = createTempRepo({
+      'src/Core/DiscountRule.cs': 'namespace Acme.Core;\npublic record DiscountRule(decimal Pct);\n',
+      'src/Core/IsolatedTag.cs': 'namespace Acme.Core;\npublic struct IsolatedTag {}\n',
+      'src/App/S1.cs': 'using Acme.Core;\nnamespace Acme.App;\npublic class S1 { DiscountRule d; }\n',
+      'src/App/S2.cs': 'using Acme.Core;\nnamespace Acme.App;\npublic class S2 { DiscountRule d; }\n',
+      'src/App/S3.cs': 'using Acme.Core;\nnamespace Acme.App;\npublic class S3 { DiscountRule d; }\n',
+      'src/App/S4.cs': 'using Acme.Core;\nnamespace Acme.App;\npublic class S4 { DiscountRule d; }\n',
+      'src/Core/S5.cs': 'namespace Acme.Core;\npublic class S5 { DiscountRule d; }\n',
+      'tests/Acme.Tests/DiscountRuleTests.cs': 'using Acme.Core;\npublic class DiscountRuleTests { DiscountRule d; }\n',
+      'obj/Debug/Generated.cs': 'using Acme.Core;\npublic class Gen { DiscountRule d; }\n',
+    });
+    const dartDir = createTempRepo({
+      'pubspec.yaml': 'name: acme_mobile\ndependencies:\n  flutter:\n    sdk: flutter\n',
+      'lib/core/theme_tokens.dart': 'class ThemeTokens {}\n',
+      'lib/core/leaf_badge.dart': 'class LeafBadge {}\n',
+      'lib/ui/w1.dart': "import 'package:acme_mobile/core/theme_tokens.dart';\n",
+      'lib/ui/w2.dart': "import 'package:acme_mobile/core/theme_tokens.dart';\n",
+      'lib/ui/w3.dart': "import 'package:acme_mobile/core/theme_tokens.dart';\n",
+      'lib/ui/w4.dart': "import 'package:acme_mobile/core/theme_tokens.dart';\n",
+      'lib/core/w5.dart': "import './theme_tokens.dart';\n",
+      'test/theme_tokens_test.dart': "import 'package:acme_mobile/core/theme_tokens.dart';\n",
+    });
+    const swiftDir = createTempRepo({
+      'Sources/Core/MoneyFormatter.swift': 'public struct MoneyFormatter {}\n',
+      'Sources/Core/LeafModel.swift': 'public struct LeafModel {}\n',
+      'Sources/Features/F1.swift': 'let f1 = MoneyFormatter()\n',
+      'Sources/Features/F2.swift': 'let f2 = MoneyFormatter()\n',
+      'Sources/Features/F3.swift': 'let f3 = MoneyFormatter()\n',
+      'Sources/Features/F4.swift': 'let f4 = MoneyFormatter()\n',
+      'Sources/Features/F5.swift': 'let f5 = MoneyFormatter()\n',
+      'Tests/CoreTests/MoneyFormatterTests.swift': 'final class MoneyFormatterTests { let s = MoneyFormatter() }\n',
+    });
+    const BYTES_PER_KB = 1024;
+    const OVERSIZED_BYTES = BYTES_PER_KB * BYTES_PER_KB + 64;
+    const cycleDir = createTempRepo({
+      'src/alpha.ts': "import { beta } from './beta';\nexport * from './beta';\nexport const alpha = () => beta();\n",
+      'src/beta.ts': "import { alpha } from './alpha';\nexport * from './alpha';\nexport const beta = () => alpha();\n",
+      'src/oversized.ts': 'x'.repeat(OVERSIZED_BYTES),
+    });
+    try {
+      const jvmMap = buildGraph(jvmDir);
+      const jvmHot = calculateBlastRadius('src/main/java/com/acme/calc/RateTable.java', jvmMap);
+      assert.equal(jvmHot.metrics.directConsumersCount, 5);
+      assert.equal(jvmHot.riskLevel, 'HIGH');
+      assert.equal(jvmHot.recommendedTestCommand, 'gradle test --tests RateTableTest');
+      assert.equal(calculateBlastRadius('src/main/kotlin/com/acme/calc/LeafUtil.kt', jvmMap).ceremonyTier, 'XS_EXPRESS');
+
+      const csMap = buildGraph(csDir);
+      assert.ok(!csMap.has('obj/Debug/Generated.cs'));
+      const csHot = calculateBlastRadius('src/Core/DiscountRule.cs', csMap);
+      assert.equal(csHot.metrics.directConsumersCount, 5);
+      assert.equal(csHot.riskLevel, 'HIGH');
+      assert.equal(csHot.recommendedTestCommand, 'dotnet test --filter FullyQualifiedName~DiscountRuleTests');
+      assert.equal(calculateBlastRadius('src/Core/IsolatedTag.cs', csMap).ceremonyTier, 'XS_EXPRESS');
+
+      const dartMap = buildGraph(dartDir);
+      const dartHot = calculateBlastRadius('lib/core/theme_tokens.dart', dartMap);
+      assert.equal(dartHot.metrics.directConsumersCount, 5);
+      assert.equal(dartHot.riskLevel, 'HIGH');
+      assert.equal(dartHot.recommendedTestCommand, 'flutter test test/theme_tokens_test.dart');
+      assert.equal(calculateBlastRadius('lib/core/leaf_badge.dart', dartMap).ceremonyTier, 'XS_EXPRESS');
+
+      const swiftMap = buildGraph(swiftDir);
+      const swiftHot = calculateBlastRadius('Sources/Core/MoneyFormatter.swift', swiftMap);
+      assert.equal(swiftHot.metrics.directConsumersCount, 5);
+      assert.equal(swiftHot.riskLevel, 'HIGH');
+      assert.equal(swiftHot.recommendedTestCommand, 'swift test --filter MoneyFormatterTests');
+      assert.equal(calculateBlastRadius('Sources/Core/LeafModel.swift', swiftMap).ceremonyTier, 'XS_EXPRESS');
+
+      execFileSync('git', ['init'], { cwd: cycleDir, stdio: 'ignore' });
+      const cycleMap = buildGraph(cycleDir);
+      assert.ok(!cycleMap.has('src/oversized.ts'), 'Arquivos > 1 MB devem ser ignorados (GF-05)');
+      const cycleReport = calculateBlastRadius('src/alpha.ts', cycleMap);
+      assert.deepEqual(cycleReport.directConsumers, ['src/beta.ts']);
+      assert.deepEqual(cycleReport.transitiveConsumers, []);
+      recordBlastRadiusStamp(cycleDir, { ceremonyTier: 'FULL_EGM_DAG', evaluatedFiles: ['src/alpha.ts'] });
+      const stamp = JSON.parse(fs.readFileSync(path.join(cycleDir, '.git', 'aegis-gate-stamp.json'), 'utf8'));
+      assert.equal(stamp.headSha, 'UNBORN');
+      assert.equal(stamp.blastRadiusEvaluation.ceremonyTier, 'FULL_EGM_DAG');
+    } finally {
+      for (const dir of [jvmDir, csDir, dartDir, swiftDir, cycleDir]) fs.rmSync(dir, { recursive: true, force: true });
     }
   });
 });

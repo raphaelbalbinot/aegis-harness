@@ -1,0 +1,322 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { after, describe, it } from 'node:test';
+import {
+  ALLOWED_BINS,
+  DELETED_BLOB_SHA,
+  EVAL_CAPABLE_BINS,
+  EVAL_FLAGS,
+  computeWorkspaceBlobMap,
+  listDirtyRelPaths,
+  listPorcelainEntries,
+  readGateStamp,
+  readHeadShaOrUnborn,
+  readJsonSafe,
+  recordGateStamp,
+  resolveGitDir,
+  resolveGitDirs,
+  resolveRepoRoot,
+  resolveScriptRepoRoot,
+  resolveWinExecutable,
+  validateSafeCommand,
+  writeJsonAtomic,
+} from '../../templates/scripts/aegis-runtime-core.mjs';
+import { checkLockfileSync } from '../../templates/scripts/check-lockfile-sync.mjs';
+import { checkTestNamingGovernance } from '../../templates/scripts/check-test-naming-governance.mjs';
+import { analyzeTestDiffIntegrity } from '../../templates/scripts/test-integrity-guard.mjs';
+
+const STALE_OFFSET_MS = 10000;
+const FRESH_OFFSET_MS = 10000;
+
+function initGitWorkspace(repoDir) {
+  execFileSync('git', ['init'], { cwd: repoDir, stdio: 'ignore', shell: false });
+  execFileSync('git', ['config', 'user.email', 'aegis@test.local'], { cwd: repoDir, stdio: 'ignore', shell: false });
+  execFileSync('git', ['config', 'user.name', 'Aegis Runtime'], { cwd: repoDir, stdio: 'ignore', shell: false });
+}
+
+function commitSeedFile(repoDir, relFile, body) {
+  const fullPath = path.join(repoDir, relFile);
+  fs.mkdirSync(path.dirname(fullPath), { recursive: true });
+  fs.writeFileSync(fullPath, body, 'utf8');
+  execFileSync('git', ['add', relFile], { cwd: repoDir, stdio: 'ignore', shell: false });
+  execFileSync('git', ['commit', '-m', `seed ${relFile}`], { cwd: repoDir, stdio: 'ignore', shell: false });
+}
+
+describe('aegis-runtime-core.mjs & Sensores Políglotas 10-Stack (BDD-01, BDD-01b, BDD-02, BDD-02b, GF-01, GF-04)', () => {
+  const disposableDirs = [];
+
+  function createSandboxDir(prefix) {
+    const created = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
+    disposableDirs.push(created);
+    return created;
+  }
+
+  after(() => {
+    for (const dirPath of disposableDirs) {
+      fs.rmSync(dirPath, { recursive: true, force: true });
+    }
+  });
+
+  it('BDD-01 / GF-04: resolveGitDirs suporta .git padrão, worktrees, submódulos legítimos e bloqueia traversal CWE-22', () => {
+    const outerRoot = createSandboxDir('aegis-gitdirs-');
+    const superRepo = path.join(outerRoot, 'super');
+    fs.mkdirSync(superRepo, { recursive: true });
+    initGitWorkspace(superRepo);
+    commitSeedFile(superRepo, 'README.md', '# Super\n');
+
+    // 1. Repositório .git padrão + subpasta resolveRepoRoot + resolveScriptRepoRoot nos 4 layouts
+    const nestedSrc = path.join(superRepo, 'packages', 'core');
+    fs.mkdirSync(nestedSrc, { recursive: true });
+    assert.equal(path.resolve(resolveRepoRoot(nestedSrc)), path.resolve(superRepo));
+    for (const relLayout of ['templates/scripts', '.agents/scripts', '.agent/scripts', 'scripts']) {
+      assert.equal(resolveScriptRepoRoot(path.join(superRepo, relLayout)), path.resolve(superRepo));
+    }
+    const stdDirs = resolveGitDirs(superRepo);
+    assert.equal(stdDirs.gitDir, path.join(superRepo, '.git'));
+    assert.equal(stdDirs.commonGitDir, path.join(superRepo, '.git'));
+
+    // 2. Git worktree válido (com commondir + HEAD + config) vs worktree forjado sem HEAD/config
+    const wtMetaDir = path.join(superRepo, '.git', 'worktrees', 'wt-alpha');
+    const wtCheckout = path.join(outerRoot, 'wt-alpha');
+    fs.mkdirSync(wtMetaDir, { recursive: true });
+    fs.mkdirSync(wtCheckout, { recursive: true });
+    fs.writeFileSync(path.join(wtMetaDir, 'commondir'), '../..\n', 'utf8');
+    fs.writeFileSync(path.join(wtCheckout, '.git'), `gitdir: ${wtMetaDir}\n`, 'utf8');
+    const wtDirs = resolveGitDirs(wtCheckout);
+    assert.equal(wtDirs.gitDir, wtMetaDir);
+    assert.equal(wtDirs.commonGitDir, path.join(superRepo, '.git'));
+
+    const fakeParentWt = path.join(outerRoot, 'uninit-wt-host', '.git', 'worktrees', 'rogue');
+    const rogueCheckout = path.join(outerRoot, 'rogue-wt');
+    fs.mkdirSync(fakeParentWt, { recursive: true });
+    fs.mkdirSync(rogueCheckout, { recursive: true });
+    fs.writeFileSync(path.join(rogueCheckout, '.git'), `gitdir: ${fakeParentWt}\n`, 'utf8');
+    assert.throws(() => resolveGitDir(rogueCheckout), /Traversal inseguro em gitdir:/);
+
+    // 3. Submódulo legítimo contido no superprojeto vs ataque CWE-22 ../../../../tmp/evil/.git/modules/pwn
+    const subModuleGit = path.join(superRepo, '.git', 'modules', 'packages', 'sub');
+    const subModuleRoot = path.join(superRepo, 'packages', 'sub');
+    fs.mkdirSync(subModuleGit, { recursive: true });
+    fs.mkdirSync(subModuleRoot, { recursive: true });
+    fs.writeFileSync(path.join(subModuleRoot, '.git'), 'gitdir: ../../.git/modules/packages/sub\n', 'utf8');
+    const subDirs = resolveGitDirs(subModuleRoot);
+    assert.equal(subDirs.gitDir, subModuleGit);
+
+    const evilModulesDir = path.join(outerRoot, 'evil', '.git', 'modules', 'pwn');
+    const victimRepo = path.join(outerRoot, 'nested', 'a', 'b', 'victim');
+    fs.mkdirSync(evilModulesDir, { recursive: true });
+    fs.mkdirSync(victimRepo, { recursive: true });
+    const relEscape = path.relative(victimRepo, evilModulesDir).replace(/\\/g, '/');
+    fs.writeFileSync(path.join(victimRepo, '.git'), `gitdir: ${relEscape}\n`, 'utf8');
+    assert.throws(() => resolveGitDirs(victimRepo), /Traversal inseguro em gitdir:/);
+  });
+
+  it('BDD-01 / GF-01: writeJsonAtomic faz retry síncrono em EPERM/EBUSY do Windows NTFS e limpa .tmp em finally', () => {
+    const storeDir = createSandboxDir('aegis-atomic-');
+    const targetJson = path.join(storeDir, 'nested', 'stamp.json');
+
+    let renameCalls = 0;
+    const flakyFs = {
+      ...fs,
+      renameSync(srcPath, dstPath) {
+        renameCalls += 1;
+        if (renameCalls < 3) {
+          const busyErr = new Error(`Simulated EPERM on ${srcPath}`);
+          busyErr.code = renameCalls === 1 ? 'EPERM' : 'EBUSY';
+          throw busyErr;
+        }
+        return fs.renameSync(srcPath, dstPath);
+      },
+    };
+
+    writeJsonAtomic(targetJson, { version: 23, ok: true }, { fsImpl: flakyFs });
+    assert.equal(renameCalls, 3);
+    assert.deepEqual(readJsonSafe(targetJson), { version: 23, ok: true });
+    const leftoverFiles = fs.readdirSync(path.dirname(targetJson)).filter((f) => f.endsWith('.tmp'));
+    assert.deepEqual(leftoverFiles, []);
+
+    const alwaysFailFs = {
+      ...fs,
+      renameSync(srcPath) {
+        const lockErr = new Error(`Permanent EACCES on ${srcPath}`);
+        lockErr.code = 'EACCES';
+        throw lockErr;
+      },
+    };
+    const failJson = path.join(storeDir, 'nested', 'fail.json');
+    assert.throws(() => writeJsonAtomic(failJson, { never: true }, { fsImpl: alwaysFailFs }), /EACCES/);
+    const afterFailTmp = fs.readdirSync(path.dirname(targetJson)).filter((f) => f.endsWith('.tmp'));
+    assert.deepEqual(afterFailTmp, [], 'Bloco finally deve remover o arquivo .tmp mesmo quando todas as tentativas falham');
+  });
+
+  it('BDD-01b: parser NUL (-z) preserva caminhos UTF-8 acentuados/renames e GateStampStore honra semântica 1:1 + herança worktree', () => {
+    const repoDir = createSandboxDir('aegis-utf8-stamp-');
+    initGitWorkspace(repoDir);
+    assert.equal(readHeadShaOrUnborn(repoDir), 'UNBORN');
+
+    commitSeedFile(repoDir, 'src/antigo_cálculo.mjs', 'export const calc = () => 42;\nexport const extra = 1;\n');
+    execFileSync('git', ['mv', 'src/antigo_cálculo.mjs', 'src/ação_configuração.mjs'], { cwd: repoDir, stdio: 'ignore', shell: false });
+    fs.writeFileSync(path.join(repoDir, 'src/relatório_útil.mjs'), 'export const ok = true;\n', 'utf8');
+
+    const entries = listPorcelainEntries(repoDir);
+    const renameEntry = entries.find((item) => item.statusXY.includes('R'));
+    assert.ok(renameEntry, 'Deve identificar entrada R sem escape octal UTF-8');
+    assert.equal(renameEntry.path, 'src/ação_configuração.mjs');
+    assert.equal(renameEntry.origPath, 'src/antigo_cálculo.mjs');
+
+    const dirtyPaths = listDirtyRelPaths(repoDir);
+    assert.ok(dirtyPaths.includes('src/ação_configuração.mjs'));
+    assert.ok(dirtyPaths.includes('src/antigo_cálculo.mjs'));
+    assert.ok(dirtyPaths.includes('src/relatório_útil.mjs'));
+
+    const blobs = computeWorkspaceBlobMap(repoDir);
+    assert.equal(blobs['src/antigo_cálculo.mjs'], DELETED_BLOB_SHA);
+    assert.match(blobs['src/ação_configuração.mjs'], /^[0-9a-f]{40}$/);
+
+    recordGateStamp(repoDir, 'planValidatedAt');
+    recordGateStamp(repoDir, 'auditVerifyPassedAt');
+    recordGateStamp(repoDir, 'goldfishApprovedAt', { goldfishVerifier: 'subagent:gf1' });
+    const beforeReview = readGateStamp(repoDir);
+    assert.ok(beforeReview?.auditVerifyBlobs);
+    assert.equal(beforeReview?.goldfishVerifier, 'subagent:gf1');
+
+    // Novo dossiê de review limpa goldfishApprovedAt e goldfishVerifier preservando auditVerifyBlobs
+    recordGateStamp(repoDir, 'reviewDossierGeneratedAt');
+    const afterReview = readGateStamp(repoDir);
+    assert.ok(afterReview?.auditVerifyBlobs);
+    assert.ok(afterReview?.reviewVerifiedBlobs);
+    assert.equal(afterReview?.goldfishApprovedAt, undefined);
+    assert.equal(afterReview?.goldfishVerifier, undefined);
+
+    // Fallback de planValidatedAt via commonGitDir em Git worktree real
+    const wtRoot = path.join(createSandboxDir('aegis-wt-parent-'), 'wt-checkout');
+    execFileSync('git', ['worktree', 'add', '--detach', wtRoot, 'HEAD'], { cwd: repoDir, stdio: 'ignore', shell: false });
+    const wtStamp = readGateStamp(wtRoot);
+    assert.equal(wtStamp?.planValidatedAt, afterReview?.planValidatedAt);
+    execFileSync('git', ['worktree', 'remove', '--force', wtRoot], { cwd: repoDir, stdio: 'ignore', shell: false });
+
+    // Mudança de HEAD invalida carimbo anterior
+    commitSeedFile(repoDir, 'src/novo_commit.mjs', 'export const v = 2;\n');
+    assert.equal(readGateStamp(repoDir), null);
+  });
+
+  it('BDD-01b / GF-04: SafeSubprocessRunner cobre 10 stacks, bloqueia .venv/bin/python -c, libera dotnet test -c Release e prioriza pnpm.cmd no Windows', () => {
+    for (const bin of ['node', 'pnpm', 'vitest', '.venv/bin/python', 'composer', 'go', 'cargo', 'mvn', 'gradle', 'dotnet', 'flutter', 'dart', 'swift']) {
+      assert.ok(ALLOWED_BINS.has(bin), `ALLOWED_BINS deve conter ${bin}`);
+    }
+    assert.equal(EVAL_CAPABLE_BINS.has('python'), true);
+    assert.equal(EVAL_CAPABLE_BINS.has('dotnet'), false);
+    assert.equal(EVAL_FLAGS.has('-c'), true);
+
+    assert.equal(validateSafeCommand('.venv/bin/python -c import_os').ok, false);
+    assert.equal(validateSafeCommand(['.venv/Scripts/python.exe', '-c', 'print(1)']).ok, false);
+    assert.equal(validateSafeCommand('node --eval process.exit(0)').ok, false);
+    assert.equal(validateSafeCommand('npx -c whoami').ok, false);
+    assert.equal(validateSafeCommand('dotnet test -c Release ; calc.exe').ok, false);
+
+    const dotnetCheck = validateSafeCommand('dotnet test -c Release');
+    assert.equal(dotnetCheck.ok, true, 'GF-04: dotnet test -c Release deve ser permitido');
+    assert.deepEqual(dotnetCheck.baseArgs, ['test', '-c', 'Release']);
+
+    const pnpmWhereOut = [
+      'C:\\Users\\dev\\AppData\\Roaming\\npm\\pnpm',
+      'C:\\Users\\dev\\AppData\\Roaming\\npm\\pnpm.cmd',
+    ].join('\r\n');
+    const winPnpm = resolveWinExecutable('pnpm', ['test', '--run'], { platform: 'win32', whereOutput: pnpmWhereOut });
+    assert.match(winPnpm.bin, /cmd\.exe$/i);
+    assert.deepEqual(winPnpm.finalArgs, ['/d', '/s', '/c', 'C:\\Users\\dev\\AppData\\Roaming\\npm\\pnpm.cmd', 'test', '--run']);
+
+    const exePriorityOut = 'C:\\tools\\runner.cmd\r\nC:\\tools\\runner.exe\r\n';
+    const winExe = resolveWinExecutable('runner', ['--version'], { platform: 'win32', whereOutput: exePriorityOut });
+    assert.equal(winExe.bin, 'C:\\tools\\runner.exe');
+    assert.deepEqual(winExe.finalArgs, ['--version']);
+
+    assert.throws(
+      () => resolveWinExecutable('pnpm', ['test&whoami'], { platform: 'win32', whereOutput: pnpmWhereOut }),
+      /Argumento inseguro/,
+    );
+  });
+
+  it('BDD-02 / BDD-02b: sensores auxiliares cobrem 10 stacks (test naming, test integrity skips e lockfile sync)', () => {
+    // 1. check-test-naming-governance (kt, dart, swift + sufixo Tests)
+    const namingDir = createSandboxDir('aegis-naming-10stack-');
+    const badNames = ['Issue42Tests.swift', 'Issue42Test.kt', 'issue_42_test.dart', 'Task9Tests.cs', 'pr_7_test.rs'];
+    const goodNames = ['OrderCheckoutTests.swift', 'PaymentGatewayTest.kt', 'cart_pricing_test.dart'];
+    for (const fileName of [...badNames, ...goodNames]) {
+      fs.writeFileSync(path.join(namingDir, fileName), '// test\n', 'utf8');
+    }
+    const namingRes = checkTestNamingGovernance(namingDir);
+    assert.equal(namingRes.ok, false);
+    assert.equal(namingRes.checkedCount, badNames.length + goodNames.length);
+    assert.deepEqual(namingRes.violations.sort(), [...badNames].sort());
+
+    // 2. test-integrity-guard em Rust, Java, Kotlin, C#, Dart, Swift e PHP
+    const tamperDir = createSandboxDir('aegis-tamper-10stack-');
+    const multiStackDiff = [
+      '+++ b/tests/auth_test.rs',
+      '@@ -1,0 +1,2 @@',
+      '+#[ignore = "wip"]',
+      '+fn test_rust_login() {}',
+      '+++ b/src/test/java/OrderTest.java',
+      '@@ -1,0 +1,1 @@',
+      '+@Disabled("later")',
+      '+++ b/src/test/kotlin/CartTest.kt',
+      '@@ -1,0 +1,1 @@',
+      '+@Ignore',
+      '+++ b/Billing.Tests/InvoiceTests.cs',
+      '@@ -1,0 +1,2 @@',
+      '+[Fact(Skip = "broken")]',
+      '+[Ignore("legacy")]',
+      '+++ b/test/checkout_test.dart',
+      '@@ -1,0 +1,2 @@',
+      '+test("ok", () {}, skip: false);',
+      '+test("tampered", () {}, skip: true);',
+      '+++ b/Tests/AppTests/AuthTests.swift',
+      '@@ -1,0 +1,1 @@',
+      '+throw XCTSkip("not ready")',
+      '+++ b/tests/Feature/PaymentTest.php',
+      '@@ -1,0 +1,1 @@',
+      '+$this->markTestSkipped("skip php");',
+    ].join('\n');
+    const integrityRes = analyzeTestDiffIntegrity({ repoRoot: tamperDir, diffText: multiStackDiff });
+    assert.equal(integrityRes.ok, false);
+    assert.equal(integrityRes.violations.length, 8, 'Deve capturar os 8 skips reais nas stacks políglotas ignorando skip: false');
+
+    // 3. check-lockfile-sync em pnpm, yarn, bun, Cargo, Go (com e sem require) e Dart pubspec
+    const nowMs = Date.now();
+    const olderDate = new Date(nowMs - STALE_OFFSET_MS);
+    const newerDate = new Date(nowMs + FRESH_OFFSET_MS);
+
+    const assertLockFreshnessCycle = (manifestFile, manifestBody, lockFile) => {
+      const projDir = createSandboxDir('aegis-lock-');
+      const mPath = path.join(projDir, manifestFile);
+      const lPath = path.join(projDir, lockFile);
+      fs.writeFileSync(mPath, manifestBody, 'utf8');
+      assert.equal(checkLockfileSync(projDir).ok, false, `Deve falhar sem ${lockFile}`);
+
+      fs.writeFileSync(lPath, '# lock\n', 'utf8');
+      fs.utimesSync(lPath, olderDate, olderDate);
+      fs.utimesSync(mPath, newerDate, newerDate);
+      assert.equal(checkLockfileSync(projDir).ok, false, `Deve falhar quando ${lockFile} é mais antigo que ${manifestFile}`);
+
+      fs.utimesSync(mPath, olderDate, olderDate);
+      fs.utimesSync(lPath, newerDate, newerDate);
+      assert.equal(checkLockfileSync(projDir).ok, true, `Deve aprovar quando ${lockFile} está atualizado`);
+    };
+
+    assertLockFreshnessCycle('package.json', '{"name":"p"}', 'pnpm-lock.yaml');
+    assertLockFreshnessCycle('package.json', '{"name":"y"}', 'yarn.lock');
+    assertLockFreshnessCycle('package.json', '{"name":"b"}', 'bun.lock');
+    assertLockFreshnessCycle('Cargo.toml', '[package]\nname = "demo"\n', 'Cargo.lock');
+    assertLockFreshnessCycle('pubspec.yaml', 'name: flutter_app\n', 'pubspec.lock');
+    assertLockFreshnessCycle('go.mod', 'module example.com/m\n\ngo 1.23\n\nrequire golang.org/x/sync v0.8.0\n', 'go.sum');
+
+    // go.mod puro sem require não exige go.sum
+    const pureGoDir = createSandboxDir('aegis-pure-go-');
+    fs.writeFileSync(path.join(pureGoDir, 'go.mod'), 'module example.com/stdlib\n\ngo 1.23\n', 'utf8');
+    assert.equal(checkLockfileSync(pureGoDir).ok, true);
+  });
+});

@@ -5,13 +5,15 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { runAegisCommit, parseAegisCommitArgs } from '../../templates/scripts/aegis-commit.mjs';
+import { parseAegisCommitArgs, runAegisCommit } from '../../templates/scripts/aegis-commit.mjs';
 import { aggregateStepsIntoBuckets, loadLatestConversationSteps } from '../../templates/scripts/aegis-finops-telemetry.mjs';
+import * as compareRoiModule from '../../templates/scripts/compare-roi.mjs';
 import {
   collectConversationTreeMetrics,
   extractChildConversationIds,
   formatRoiComparisonMarkdown,
   parseCliArguments,
+  parseTranscriptLines,
   recordFinOpsHistory,
   renderFinOpsReport,
   resolveCommitLabel,
@@ -22,8 +24,10 @@ import {
   detectTelemetryHost,
   discoverIdeSessions,
   parseIdeSessionSteps,
+  verifyHostReviewSession,
 } from '../../templates/scripts/finops-ide-adapters.mjs';
 import { resolveDefaultCatalogPath } from '../../templates/scripts/finops-pricing-engine.mjs';
+import * as watermarkModule from '../../templates/scripts/finops-watermark.mjs';
 import {
   loadFinOpsWatermarkState,
   resolveDefaultWatermarkPath,
@@ -33,6 +37,9 @@ import {
 
 const TEST_DIR = path.dirname(fileURLToPath(import.meta.url));
 const COMPARE_ROI_CLI = path.resolve(TEST_DIR, '..', '..', 'templates', 'scripts', 'compare-roi.mjs');
+const STALE_OFFSET_SEC = 20;
+const SKEW_TOLERATED_OFFSET_SEC = 3;
+const MS_PER_SECOND = 1000;
 const TEMPLATE_HISTORY_DOC = [
   '# FinOps History',
   '',
@@ -58,15 +65,69 @@ function initTempGitRepo(prefix, { ignoreHistory = false } = {}) {
   return repoDir;
 }
 
-/**
- * Grava um `transcript.jsonl` sintético em `brainDir/<id>/.system_generated/logs/transcript.jsonl`.
- * @param {{ brainDir: string; id: string; steps: Array<Record<string, any>> }} options
- */
-function writeSyntheticTranscript({ brainDir, id, steps }) {
+function writeSyntheticTranscript({ brainDir, id, steps, fileName = 'transcript.jsonl' }) {
   const logDir = path.join(brainDir, id, '.system_generated', 'logs');
   fs.mkdirSync(logDir, { recursive: true });
   const payload = steps.map((step) => JSON.stringify(step)).join('\n');
-  fs.writeFileSync(path.join(logDir, 'transcript.jsonl'), `${payload}\n`, 'utf8');
+  const fullPath = path.join(logDir, fileName);
+  fs.writeFileSync(fullPath, `${payload}\n`, 'utf8');
+  return fullPath;
+}
+
+function writeClaudeReviewFixture({ claudeDir, sessionId, model, readPrompt = true, verdict = 'APROVADO' }) {
+  const projDir = path.join(claudeDir, 'projects', 'aegis-review-proj');
+  fs.mkdirSync(projDir, { recursive: true });
+  const sessionPath = path.join(projDir, `${sessionId}.jsonl`);
+  const records = [
+    { type: 'user', message: { role: 'user', content: 'Audite scratch/review_prompt.md nos 4 eixos.' } },
+  ];
+  if (readPrompt) {
+    records.push(
+      { type: 'assistant', message: { model, role: 'assistant', content: [{ type: 'tool_use', name: 'Read', input: { file_path: 'scratch/review_prompt.md' } }] } },
+      { type: 'user', message: { role: 'user', content: [{ type: 'tool_result', content: '# Dossiê review_prompt.md\nEmita APROVADO ou REPROVADO.' }] } },
+    );
+  }
+  records.push({ type: 'assistant', message: { model, role: 'assistant', content: [{ type: 'text', text: `Auditoria fria concluída: ${verdict}` }] } });
+  fs.writeFileSync(sessionPath, `${records.map((r) => JSON.stringify(r)).join('\n')}\n`, 'utf8');
+  return sessionPath;
+}
+
+function writeCodexReviewFixture({ codexDir, sessionId, model, readPrompt = true, verdict = 'APPROVED' }) {
+  const sessDir = path.join(codexDir, 'sessions', '2026', '12', '09');
+  fs.mkdirSync(sessDir, { recursive: true });
+  const sessionPath = path.join(sessDir, `rollout-2026-12-09-${sessionId}.jsonl`);
+  const records = [
+    { type: 'turn_context', payload: { model } },
+    { type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Read scratch/review_prompt.md' }] } },
+  ];
+  if (readPrompt) {
+    records.push(
+      { type: 'response_item', payload: { type: 'function_call', name: 'shell', arguments: '{"cmd":["cat","scratch/review_prompt.md"]}' } },
+      { type: 'response_item', payload: { type: 'function_call_output', output: '# review_prompt.md\nEmit APPROVED or REJECTED.' } },
+    );
+  }
+  records.push({ type: 'response_item', payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: `Verdict: ${verdict}` }] } });
+  fs.writeFileSync(sessionPath, `${records.map((r) => JSON.stringify(r)).join('\n')}\n`, 'utf8');
+  return sessionPath;
+}
+
+function writeOpenCodeReviewFixture({ opencodeDir, sessionId, model, readPrompt = true, verdict = 'APROVADO' }) {
+  const sessDir = path.join(opencodeDir, 'storage', 'session');
+  fs.mkdirSync(sessDir, { recursive: true });
+  const sessionPath = path.join(sessDir, `${sessionId}.json`);
+  const parts = readPrompt
+    ? [{ type: 'tool', tool: 'read', input: { filePath: 'scratch/review_prompt.md' }, output: 'Responda APROVADO ou REPROVADO' }, { type: 'text', text: `Veredito: ${verdict}` }]
+    : [{ type: 'text', text: `Veredito: ${verdict}` }];
+  const payload = {
+    id: sessionId,
+    modelID: model,
+    messages: [
+      { role: 'user', content: 'Revise scratch/review_prompt.md' },
+      { role: 'assistant', modelID: model, parts },
+    ],
+  };
+  fs.writeFileSync(sessionPath, JSON.stringify(payload, null, 2), 'utf8');
+  return sessionPath;
 }
 
 describe('scripts/compare-roi.mjs — Instrumentação de ROI Real & Histórico FinOps', () => {
@@ -75,7 +136,7 @@ describe('scripts/compare-roi.mjs — Instrumentação de ROI Real & Histórico 
     try {
       const parentId = '11111111-1111-1111-1111-111111111111';
       const childId = '22222222-2222-2222-2222-222222222222';
-      writeSyntheticTranscript({
+      const parentFile = writeSyntheticTranscript({
         brainDir: tmpDir,
         id: parentId,
         steps: [
@@ -92,6 +153,7 @@ describe('scripts/compare-roi.mjs — Instrumentação de ROI Real & Histórico 
         ],
       });
 
+      assert.equal(parseTranscriptLines(parentFile).length, 2);
       const metrics = collectConversationTreeMetrics({ conversationIds: [parentId], brainDir: tmpDir });
       assert.equal(metrics.calls, 2);
       assert.equal(metrics.subagents, 1);
@@ -180,11 +242,13 @@ describe('scripts/compare-roi.mjs — Instrumentação de ROI Real & Histórico 
     assert.equal(sanitizeMarkdownCell('A | B\n<script>'), 'A \\| B &lt;script&gt;');
   });
 
-  it('resolve automaticamente o título do commit HEAD e suporta flag --amend', () => {
+  it('resolve automaticamente o título do commit HEAD e remove maquinário zumbi --amend (BDD-04)', () => {
     const parsed = parseCliArguments(['--aegis', 'id1', '--record', '--amend']);
     assert.equal(parsed.label, null);
     assert.equal(parsed.record, true);
-    assert.equal(parsed.amend, true);
+    assert.equal('amend' in parsed, false);
+    assert.equal('amendFinOpsHistoryDoc' in compareRoiModule, false);
+    assert.equal('isSafeToAmend' in watermarkModule, false);
 
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-roi-git-'));
     try {
@@ -209,7 +273,6 @@ describe('finops-ide-adapters.mjs — Adaptadores Multi-IDE & Degradação Graci
       const fakeRepo = path.join(tmpDir, 'my-project');
       fs.mkdirSync(fakeRepo, { recursive: true });
 
-      // 1. Antigravity
       const brainDir = path.join(tmpDir, 'brain');
       writeSyntheticTranscript({
         brainDir,
@@ -228,7 +291,6 @@ describe('finops-ide-adapters.mjs — Adaptadores Multi-IDE & Degradação Graci
       assert.equal(agSteps[0].input_tokens, 10000);
       assert.equal(agSteps[0].cache_read_tokens, 30000);
 
-      // 2. Claude Code JSONL
       const claudeDir = path.join(tmpDir, 'claude');
       const claudeProjDir = path.join(claudeDir, 'projects', 'tmp-my-project');
       fs.mkdirSync(claudeProjDir, { recursive: true });
@@ -259,7 +321,6 @@ describe('finops-ide-adapters.mjs — Adaptadores Multi-IDE & Degradação Graci
       assert.ok(claudeBuckets.totalBucket.realUsd > 0);
       assert.equal(loadLatestConversationSteps({ host: 'claude', claudeDir, repoRoot: fakeRepo }).length, 1);
 
-      // 3. Codex CLI JSONL
       const codexDir = path.join(tmpDir, 'codex');
       const codexSessDir = path.join(codexDir, 'sessions', '2026', '12', '08');
       fs.mkdirSync(codexSessDir, { recursive: true });
@@ -285,7 +346,6 @@ describe('finops-ide-adapters.mjs — Adaptadores Multi-IDE & Degradação Graci
       const codexBuckets = aggregateStepsIntoBuckets(codexSteps);
       assert.equal(codexBuckets.totalBucket.calls, 1);
 
-      // 4. OpenCode best-effort JSON (incluindo schema desconhecido e JSON corrompido sem throw)
       const opencodeDir = path.join(tmpDir, 'opencode');
       const ocStorageDir = path.join(opencodeDir, 'storage', 'message', 'ses-1');
       fs.mkdirSync(ocStorageDir, { recursive: true });
@@ -320,6 +380,120 @@ describe('finops-ide-adapters.mjs — Adaptadores Multi-IDE & Degradação Graci
       assert.deepEqual(result, { supported: false, host: unsupportedHost, reason: 'host-unsupported', conversations: [] });
       assert.deepEqual(parseIdeSessionSteps({ host: unsupportedHost, filePath: 'nonexistent.jsonl' }), []);
       assert.deepEqual(loadLatestConversationSteps({ host: unsupportedHost }), []);
+    }
+  });
+});
+
+describe('verifyHostReviewSession — Verificador Síncrono 0-Token Multi-IDE (BDD-04, BDD-04b, GF-02)', () => {
+  it('aprova sessões síncronas válidas em Claude Code, Codex CLI, OpenCode e Antigravity (BDD-04)', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-verify-host-ok-'));
+    try {
+      const dossierTs = Date.now();
+      const claudeDir = path.join(tmpDir, 'claude');
+      writeClaudeReviewFixture({ claudeDir, sessionId: 'rev-claude-01', model: 'claude-sonnet-4-5', verdict: 'APROVADO' });
+      const claudeRes = verifyHostReviewSession({ host: 'claude', sessionId: 'rev-claude-01', claudeDir, dossierTs });
+      assert.deepEqual(claudeRes, { ok: true, verifier: 'claude:rev-claude-01', model: 'claude-sonnet-4-5' });
+
+      const codexDir = path.join(tmpDir, 'codex');
+      writeCodexReviewFixture({ codexDir, sessionId: 'rev-codex-02', model: 'gpt-5', verdict: 'APPROVED' });
+      const codexRes = verifyHostReviewSession({ host: 'codex', sessionId: 'rev-codex-02', codexDir, dossierTs });
+      assert.deepEqual(codexRes, { ok: true, verifier: 'codex:rev-codex-02', model: 'gpt-5' });
+
+      const opencodeDir = path.join(tmpDir, 'opencode');
+      writeOpenCodeReviewFixture({ opencodeDir, sessionId: 'rev-oc-03', model: 'claude-opus-4-6', verdict: 'APROVADO' });
+      const ocRes = verifyHostReviewSession({ host: 'opencode', sessionId: 'rev-oc-03', opencodeDir, dossierTs });
+      assert.deepEqual(ocRes, { ok: true, verifier: 'opencode:rev-oc-03', model: 'claude-opus-4-6' });
+
+      const brainDir = path.join(tmpDir, 'brain');
+      writeSyntheticTranscript({
+        brainDir,
+        id: 'rev-ag-04',
+        fileName: 'transcript_full.jsonl',
+        steps: [
+          { source: 'SYSTEM', type: 'SYSTEM_MESSAGE', content: 'Leia scratch/review_prompt.md' },
+          { source: 'MODEL', type: 'PLANNER_RESPONSE', model: 'gemini-4-neon-high', tool_calls: [{ name: 'read_file', args: { Path: 'scratch/review_prompt.md' } }] },
+          { source: 'MODEL', type: 'GENERIC', content: 'Se houver defeito responda REPROVADO.' },
+          { source: 'MODEL', type: 'PLANNER_RESPONSE', model: 'gemini-4-neon-high', tool_calls: [{ name: 'send_message', args: { Message: JSON.stringify('Revisão concluída: APROVADO') } }] },
+        ],
+      });
+      const agRes = verifyHostReviewSession({ host: 'antigravity', sessionId: 'rev-ag-04', brainDir, dossierTs });
+      assert.deepEqual(agRes, { ok: true, verifier: 'antigravity:rev-ag-04', model: 'gemini-4-neon-high' });
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('rejeita modelos fast/mini (haiku, codex-mini, nano, flash-lite, flash) em todos os hosts (BDD-04b)', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-verify-fast-tier-'));
+    try {
+      const dossierTs = Date.now();
+      const claudeDir = path.join(tmpDir, 'claude');
+      writeClaudeReviewFixture({ claudeDir, sessionId: 'bad-haiku', model: 'claude-haiku-4-5' });
+      const haikuRes = verifyHostReviewSession({ host: 'claude', sessionId: 'bad-haiku', claudeDir, dossierTs });
+      assert.equal(haikuRes.ok, false);
+      assert.match(haikuRes.reason ?? '', /haiku/i);
+
+      const codexDir = path.join(tmpDir, 'codex');
+      writeCodexReviewFixture({ codexDir, sessionId: 'bad-mini', model: 'codex-mini-latest' });
+      const miniRes = verifyHostReviewSession({ host: 'codex', sessionId: 'bad-mini', codexDir, dossierTs });
+      assert.equal(miniRes.ok, false);
+      assert.match(miniRes.reason ?? '', /codex-mini/i);
+
+      const opencodeDir = path.join(tmpDir, 'opencode');
+      writeOpenCodeReviewFixture({ opencodeDir, sessionId: 'bad-nano', model: 'gpt-5-nano' });
+      const nanoRes = verifyHostReviewSession({ host: 'opencode', sessionId: 'bad-nano', opencodeDir, dossierTs });
+      assert.equal(nanoRes.ok, false);
+      assert.match(nanoRes.reason ?? '', /nano/i);
+
+      const brainDir = path.join(tmpDir, 'brain');
+      writeSyntheticTranscript({
+        brainDir,
+        id: 'bad-flash-lite',
+        steps: [{ source: 'MODEL', type: 'PLANNER_RESPONSE', model: 'gemini-2.5-flash_lite', content: 'Li scratch/review_prompt.md. APROVADO' }],
+      });
+      const liteRes = verifyHostReviewSession({ host: 'antigravity', sessionId: 'bad-flash-lite', brainDir, dossierTs });
+      assert.equal(liteRes.ok, false);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('rejeita mtime anterior ao dossiê, ausência de leitura de review_prompt.md, REPROVADO/REJECTED e path traversal (BDD-04b)', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-verify-edges-'));
+    try {
+      const dossierTs = Date.now();
+      const claudeDir = path.join(tmpDir, 'claude');
+      const codexDir = path.join(tmpDir, 'codex');
+      const opencodeDir = path.join(tmpDir, 'opencode');
+
+      const staleFile = writeClaudeReviewFixture({ claudeDir, sessionId: 'stale-claude', model: 'claude-sonnet-4-5' });
+      const staleDate = new Date(dossierTs - STALE_OFFSET_SEC * MS_PER_SECOND);
+      fs.utimesSync(staleFile, staleDate, staleDate);
+      const staleRes = verifyHostReviewSession({ host: 'claude', sessionId: 'stale-claude', claudeDir, dossierTs });
+      assert.equal(staleRes.ok, false);
+      assert.match(staleRes.reason ?? '', /anterior ao dossiê/i);
+
+      const skewFile = writeClaudeReviewFixture({ claudeDir, sessionId: 'skew-ok', model: 'claude-sonnet-4-5' });
+      const skewDate = new Date(dossierTs - SKEW_TOLERATED_OFFSET_SEC * MS_PER_SECOND);
+      fs.utimesSync(skewFile, skewDate, skewDate);
+      assert.equal(verifyHostReviewSession({ host: 'claude', sessionId: 'skew-ok', claudeDir, dossierTs }).ok, true);
+
+      writeClaudeReviewFixture({ claudeDir, sessionId: 'no-read-claude', model: 'claude-sonnet-4-5', readPrompt: false, verdict: 'APROVADO' });
+      const noReadRes = verifyHostReviewSession({ host: 'claude', sessionId: 'no-read-claude', claudeDir, dossierTs });
+      assert.equal(noReadRes.ok, false);
+      assert.match(noReadRes.reason ?? '', /review_prompt/i);
+
+      writeCodexReviewFixture({ codexDir, sessionId: 'rej-codex', model: 'gpt-5', verdict: 'REJECTED — missing test' });
+      assert.equal(verifyHostReviewSession({ host: 'codex', sessionId: 'rej-codex', codexDir, dossierTs }).ok, false);
+
+      writeOpenCodeReviewFixture({ opencodeDir, sessionId: 'ambig-oc', model: 'claude-sonnet-4-5', verdict: 'APROVADO em parte, mas REPROVADO no eixo 2' });
+      assert.equal(verifyHostReviewSession({ host: 'opencode', sessionId: 'ambig-oc', opencodeDir, dossierTs }).ok, false);
+
+      assert.equal(verifyHostReviewSession({ host: 'claude', sessionId: '../evil', claudeDir, dossierTs }).ok, false);
+      assert.equal(verifyHostReviewSession({ host: 'claude', sessionId: 'missing-id', claudeDir, dossierTs }).ok, false);
+      assert.equal(verifyHostReviewSession({ host: 'cursor', sessionId: 'any-id', dossierTs }).ok, false);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
 });
@@ -375,7 +549,6 @@ describe('Resolução de raiz 2 níveis & --render-report idempotente (GF-02, GF
       assert.match(afterFirst, /feat: segunda entrega/);
       assert.match(afterFirst, /feat: primeira entrega/);
 
-      // Execução via CLI uma segunda vez deve ser 100% idempotente
       const cliOut = execFileSync('node', [COMPARE_ROI_CLI, '--render-report', '--history-doc', historyDocPath, '--jsonl-path', jsonlPath, '--json'], {
         shell: false,
         encoding: 'utf8',
@@ -474,7 +647,6 @@ describe('aegis-commit.mjs — Commit Cirúrgico Único + FinOps Pré-Commit (BD
         RangeError,
       );
 
-      // Host não suportado (cursor) degrada graciosamente e conclui commit sem erro
       fs.writeFileSync(path.join(repoDir, 'cursor-ok.txt'), 'ok\n', 'utf8');
       const cursorRes = await runAegisCommit({ repoRoot: repoDir, message: 'chore: cursor host', files: ['cursor-ok.txt'], host: 'cursor', noAutoSync: true });
       assert.equal(cursorRes.committed, true);
@@ -485,7 +657,7 @@ describe('aegis-commit.mjs — Commit Cirúrgico Único + FinOps Pré-Commit (BD
     }
   });
 
-  it('runPostCommitFinOpsRecorder sem amend:true grava apenas JSONL sem modificar docs/FINOPS_HISTORY.md nem reescrever HEAD', async () => {
+  it('runPostCommitFinOpsRecorder grava apenas JSONL sem modificar docs/FINOPS_HISTORY.md nem reescrever HEAD', async () => {
     const repoDir = initTempGitRepo('aegis-post-no-amend-');
     const brainDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-post-brain-'));
     try {

@@ -5,7 +5,7 @@ description: Protocolo EGM (Elephant-Goldfish Model) para Revisão Adversarial c
 
 # 🐘🐠 Padrão EGM (Elephant-Goldfish Model) — Revisão Adversarial
 
-Separa o agente executor com contexto acumulado (**🐘 Elephant**) do subagente auditor em contexto frio (**🐠 Goldfish**), com suporte Multi-OS (`node .agents/scripts/review.mjs`) e Multi-Host (`Antigravity`, `Claude Code`, `OpenAI Codex CLI`).
+Separa o agente executor com contexto acumulado (**🐘 Elephant**) do subagente auditor em contexto frio (**🐠 Goldfish**), com suporte Multi-OS (`node .agents/scripts/review.mjs`) e Multi-Host (`Antigravity`, `Claude Code`, `OpenAI Codex CLI`, `OpenCode`, `Cursor`/`Kiro`/`Copilot`).
 
 ## 🚦 1. Matriz de 3 Tiers de Cerimônia (`blast-radius.mjs`)
 
@@ -21,10 +21,10 @@ Calcule o tier no pré-voo via `node .agents/scripts/blast-radius.mjs <arquivos>
 
 ## 🤝 2. Despacho Multi-Host & Tiers Abstratos de Modelo
 
-| Portão | Tier | **Antigravity** | **Claude Code** | **OpenAI Codex CLI** |
+| Portão | Tier | **Antigravity** | **Claude Code** | **OpenAI Codex CLI / OpenCode** |
 | :--- | :---: | :--- | :--- | :--- |
-| **1º Portão (`PLAN`)** | `reasoning` *(fallback `default`)* | `invoke_subagent(TypeName: "research", Model: "inherit", Role: "Goldfish Cold Spec Auditor")` | `.claude/agents/goldfish-auditor.md` (`Task`/`Agent`) | `codex exec --sandbox read-only "Audite implementation_plan.md (Portão 1)"` |
-| **2º Portão (`REVIEW`)** | `reasoning` *(fallback `default`)* | `invoke_subagent(TypeName: "research", Model: "inherit", Role: "Revisor Tecnico Senior - EGM Goldfish")` lendo `scratch/review_prompt.md` | `.claude/agents/goldfish-auditor.md` lendo `scratch/review_prompt.md` | `codex exec --sandbox read-only "Leia scratch/review_prompt.md e emita APROVADO ou REPROVADO"` |
+| **1º Portão (`PLAN`)** | `reasoning` *(fallback `default`)* | `invoke_subagent(TypeName: "research", Model: "inherit", Role: "Goldfish Cold Spec Auditor")` | `.claude/agents/goldfish-auditor.md` (`Task`/`Agent`) | `codex exec --sandbox read-only "Audite implementation_plan.md (Portão 1)"` / `@goldfish-auditor` (`OpenCode`) |
+| **2º Portão (`REVIEW`)** | `reasoning` *(fallback `default`)* | `invoke_subagent(TypeName: "research", Model: "inherit", Role: "Revisor Tecnico Senior - EGM Goldfish")` lendo `scratch/review_prompt.md` | `.claude/agents/goldfish-auditor.md` lendo `scratch/review_prompt.md` | `codex exec --sandbox read-only "Leia scratch/review_prompt.md e emita APROVADO ou REPROVADO"` / `@goldfish-auditor` |
 
 - O auditor 🐠 Goldfish roda em **`reasoning`** (ou **`default`** quando equivalente) e **NUNCA** em **`fast`**.
 
@@ -60,12 +60,18 @@ node .agents/scripts/review.mjs --plan <caminho_plano> --files "<arq1>,<arq2>,..
 4. **Eixo 4 — Simulação Mental & Telemetria AST/CRAP:** leitura linha a linha cruzada com `scan-clean-code.mjs` (`CRAP < 10`), caçando bugs lógicos, *race conditions*, DOM/Strict Mode e casos de borda.
 
 ### Passo 3 — Carimbo Criptográfico (`--verify-goldfish`) & Resolução
-Gerar `scratch/review_prompt.md` não libera commit. Após `APROVADO`, grave `goldfishApprovedAt`:
+Gerar `scratch/review_prompt.md` não libera commit. Após `APROVADO`, grave `goldfishApprovedAt` de forma síncrona validando o transcript real da sessão Multi-IDE:
 ```bash
-node .agents/scripts/review.mjs --verify-goldfish <subagent-conversation-id>
-# Claude Code / Codex CLI:
-node .agents/scripts/review.mjs --verify-goldfish --verdict-file scratch/goldfish_verdict.md
+# Antigravity (ou auto-descoberta em claude/codex/opencode se ausente no brainDir):
+node .agents/scripts/review.mjs --verify-goldfish <session-id>
+# Claude Code / Codex CLI / OpenCode explícito:
+node .agents/scripts/review.mjs --verify-goldfish <session-id> --host claude
+node .agents/scripts/review.mjs --verify-goldfish <session-id> --host codex
+node .agents/scripts/review.mjs --verify-goldfish <session-id> --host opencode
+# Fallback externo blindado (Cursor / Kiro / Copilot — FORA de scratch/ + SHA-256 >= 16 hex de scratch/review_prompt.md):
+node .agents/scripts/review.mjs --verify-goldfish --verdict-file /tmp/goldfish_verdict.md
 ```
+> **Anti-Autoaprovação (`BDD-08b`):** caminhos dentro de `scratch/` (como `scratch/goldfish_verdict.md`) ou sem o SHA-256 exato de `scratch/review_prompt.md` são **bloqueados**.
 Se reprovado:
 - **`✅ ACCEPT & FIX via TDD`:** teste falhando (RED) → correção (GREEN) → re-rodar `review.mjs` e re-submeter.
 - **`🛡️ CONTEST WITH EVIDENCE`:** se o Goldfish contradizer decisão explícita do usuário/roadmap, apresente a evidência formal sem desfazer o requisito aprovado.

@@ -12,7 +12,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const LIVING_DOC_PATHS = ['docs/PRD.md', 'docs/ARCHITECTURE.md', 'docs/DIRETRIZES_DOMINIO.md'];
-const EXTRA_ACERVO_CANDIDATES = ['README.md', 'README.pt-BR.md'];
+const LIVING_DOC_SET = new Set(LIVING_DOC_PATHS);
+const README_DOC_RE = /^README.*\.md$/i;
 
 const BYTES_PER_KB = 1024;
 const MAX_ADVISORY_DOC_BYTES = 25 * BYTES_PER_KB;
@@ -21,7 +22,6 @@ const MIN_PROD_FILES_FOR_STALE_WARN = 2;
 const STATUS_LINE_RE = /^\s*(\?\?|[MADRCU?!]{1,2})\s+(.+)$/;
 const MD_LINK_RE = /!?\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g;
 const SKIP_SCHEME_RE = /^(?:https?:|mailto:|mdc:|conversation:|data:|javascript:|tel:|file:)/i;
-const EXEMPT_PREFIX_RE = /^(?:scratch|workspace|\.git)\//i;
 
 const APPEND_HEADING_PATTERNS = [
   /^#{2,3}\s+(?:Atualiza[cç][aã]o|Atualiza[cç][oõ]es|Changelog)\b/i,
@@ -107,11 +107,17 @@ function resolveGitTouchedSet(repoRoot, explicitTouched) {
   }
 }
 
-function isTargetGitIgnored(repoRoot, relTarget) {
-  if (EXEMPT_PREFIX_RE.test(relTarget)) return true;
+function matchesGitignoreRule(relTarget, rawRule) {
+  const normRule = rawRule.replace(/^\.\//, '').replace(/^\/+/, '').replace(/\/+$/, '');
+  if (!normRule) return false;
+  return relTarget === normRule || relTarget.startsWith(`${normRule}/`);
+}
+
+function isPathGitIgnored(repoRoot, relTarget) {
+  const cleanRel = relTarget.replace(/\\/g, '/').replace(/^\.\//, '');
   if (fs.existsSync(path.join(repoRoot, '.git'))) {
     try {
-      execFileSync('git', ['check-ignore', '-q', '--', relTarget], { cwd: repoRoot, stdio: 'ignore', shell: false });
+      execFileSync('git', ['check-ignore', '-q', '--', cleanRel], { cwd: repoRoot, stdio: 'ignore', shell: false });
       return true;
     } catch {
       return false;
@@ -119,8 +125,11 @@ function isTargetGitIgnored(repoRoot, relTarget) {
   }
   const gitignorePath = path.join(repoRoot, '.gitignore');
   if (!fs.existsSync(gitignorePath)) return false;
-  const rules = fs.readFileSync(gitignorePath, 'utf8').split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
-  return rules.some((rule) => relTarget === rule.replace(/\/+$/, '') || relTarget.startsWith(`${rule.replace(/\/+$/, '')}/`));
+  const rules = fs.readFileSync(gitignorePath, 'utf8')
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line && !line.startsWith('#') && !line.startsWith('!'));
+  return rules.some((rule) => matchesGitignoreRule(cleanRel, rule));
 }
 
 function resolveCandidateLinkTarget(repoRoot, docRelPath, rawTarget) {
@@ -135,9 +144,25 @@ function resolveCandidateLinkTarget(repoRoot, docRelPath, rawTarget) {
   return { resolvedAbs, relTarget };
 }
 
+function evaluateMarkdownLink({ repoRoot, docRelPath, docIsGitIgnored, rawLink, lineNum }) {
+  const targetInfo = resolveCandidateLinkTarget(repoRoot, docRelPath, rawLink);
+  if (!targetInfo) return null;
+  if (isPathGitIgnored(repoRoot, targetInfo.relTarget)) {
+    if (docIsGitIgnored) return null;
+    const remediation = `Remova o link "${rawLink}" em ${docRelPath}:${lineNum} ou retire "${targetInfo.relTarget}" do .gitignore para evitar 404 no GitHub.`;
+    const reason = `Link documental aponta para alvo gitignored (404 no GitHub): "${targetInfo.relTarget}" em ${docRelPath}:${lineNum}. → Como corrigir: ${remediation}`;
+    return { file: docRelPath, line: lineNum, heading: rawLink, reason, remediation };
+  }
+  if (fs.existsSync(targetInfo.resolvedAbs)) return null;
+  const remediation = `Atualize o link "${rawLink}" em ${docRelPath}:${lineNum} para um caminho existente ou remova a referência órfã.`;
+  const reason = `Link documental quebrado para "${targetInfo.relTarget}" em ${docRelPath}:${lineNum}. → Como corrigir: ${remediation}`;
+  return { file: docRelPath, line: lineNum, heading: rawLink, reason, remediation };
+}
+
 function scanMarkdownLinksInDoc({ repoRoot, docRelPath, content, isTouched }) {
   const violations = [];
   const warnings = [];
+  const docIsGitIgnored = isPathGitIgnored(repoRoot, docRelPath);
   const lines = content.split(/\r?\n/);
   let inFence = false;
   for (let idx = 0; idx < lines.length; idx += 1) {
@@ -149,12 +174,10 @@ function scanMarkdownLinksInDoc({ repoRoot, docRelPath, content, isTouched }) {
     if (inFence) continue;
     const withoutInlineCode = rawLine.replace(/`[^`]*`/g, '');
     for (const match of withoutInlineCode.matchAll(MD_LINK_RE)) {
-      const targetInfo = resolveCandidateLinkTarget(repoRoot, docRelPath, match[1]);
-      if (!targetInfo || fs.existsSync(targetInfo.resolvedAbs) || isTargetGitIgnored(repoRoot, targetInfo.relTarget)) continue;
-      const remediation = `Atualize o link "${match[1]}" em ${docRelPath}:${idx + 1} para um caminho existente ou remova a referência órfã.`;
-      const reason = `Link documental quebrado para "${targetInfo.relTarget}" em ${docRelPath}:${idx + 1}. → Como corrigir: ${remediation}`;
-      if (isTouched) violations.push({ file: docRelPath, line: idx + 1, heading: match[1], reason, remediation });
-      else warnings.push(reason);
+      const finding = evaluateMarkdownLink({ repoRoot, docRelPath, docIsGitIgnored, rawLink: match[1], lineNum: idx + 1 });
+      if (!finding) continue;
+      if (isTouched) violations.push(finding);
+      else warnings.push(finding.reason);
     }
   }
   return { violations, warnings };
@@ -258,6 +281,23 @@ function auditSingleLivingDoc({ repoRoot, relPath, touchedSet, checkedFiles, vio
   if (warn) warnings.push(warn);
 }
 
+function collectExtraAcervoDocs(repoRoot) {
+  const docs = [];
+  if (fs.existsSync(repoRoot)) {
+    for (const entry of fs.readdirSync(repoRoot, { withFileTypes: true })) {
+      if (entry.isFile() && README_DOC_RE.test(entry.name)) docs.push(entry.name);
+    }
+  }
+  const docsDir = path.join(repoRoot, 'docs');
+  if (fs.existsSync(docsDir) && fs.statSync(docsDir).isDirectory()) {
+    for (const entry of fs.readdirSync(docsDir, { withFileTypes: true })) {
+      const rel = `docs/${entry.name}`;
+      if (entry.isFile() && entry.name.endsWith('.md') && !LIVING_DOC_SET.has(rel)) docs.push(rel);
+    }
+  }
+  return docs.sort();
+}
+
 /**
  * Audita a Tríade Viva contra append cronológico (bloqueante), Doc-Gardening 0-token de links Markdown e staleness de diagramas.
  * @param {string} repoRoot
@@ -272,7 +312,7 @@ export function checkLivingDocsHealth(repoRoot, options = {}) {
   for (const relPath of LIVING_DOC_PATHS) {
     auditSingleLivingDoc({ repoRoot, relPath, touchedSet, checkedFiles, violations, warnings });
   }
-  for (const extraRel of EXTRA_ACERVO_CANDIDATES) {
+  for (const extraRel of collectExtraAcervoDocs(repoRoot)) {
     const absExtra = path.join(repoRoot, extraRel);
     if (!fs.existsSync(absExtra)) continue;
     const linkRes = scanMarkdownLinksInDoc({

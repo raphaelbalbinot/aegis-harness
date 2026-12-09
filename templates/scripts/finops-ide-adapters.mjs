@@ -1,11 +1,10 @@
 #!/usr/bin/env node
 // @ts-check
 /**
- * scripts/finops-ide-adapters.mjs — Adaptadores Multi-IDE para Telemetria FinOps (GF-07b)
+ * scripts/finops-ide-adapters.mjs — Leitor Canônico 0-Token de Sessões Multi-IDE (GF-02, GF-07b, BDD-04, BDD-04b)
  *
- * Suporta Antigravity, Claude Code, Codex CLI e OpenCode (best-effort) com degradação
- * graciosa para hosts não suportados (Cursor, Copilot, Kiro, etc.), normalizando passos
- * para o contrato consumido por `aggregateStepsIntoBuckets`.
+ * Centraliza descoberta, parsing FinOps e verificação síncrona de revisão Goldfish
+ * para Antigravity, Claude Code, Codex CLI e OpenCode sem dependências externas.
  */
 
 import fs from 'node:fs';
@@ -15,8 +14,15 @@ import path from 'node:path';
 export const SUPPORTED_TELEMETRY_HOSTS = Object.freeze(['antigravity', 'claude', 'codex', 'opencode']);
 
 const CLOCK_SKEW_MS = 2000;
+const DEFAULT_REVIEW_CLOCK_SKEW_MS = 5000;
 const CONVERSATION_ID_REGEX = /^[0-9a-zA-Z_-]+$/;
+const SAFE_SESSION_LOOKUP_REGEX = /^[A-Za-z0-9._-]+$/;
 const SAFE_ID_CHARS_REGEX = /[^0-9a-zA-Z_-]+/g;
+const UUID_SUBAGENT_REGEX = /\\*"conversationId\\*"\s*:\s*\\*"([0-9a-f-]{8,64})\\*"/gi;
+const FAST_REVIEW_MODEL_REGEX = /(?:^|[^a-z0-9])(?:flash|haiku|mini|nano|lite)(?=$|[^a-z0-9])/i;
+const APPROVED_VERDICT_REGEX = /\b(?:APROVADO|APPROVED)\b/i;
+const REJECTED_VERDICT_REGEX = /\b(?:REPROVADO|REJECTED)\b/i;
+const REVIEW_PROMPT_REGEX = /review_prompt/i;
 const ENV_HOST_RULES = Object.freeze([
   { keys: ['AEGIS_FINOPS_BRAIN_DIR', 'ANTIGRAVITY_AGENT'], host: 'antigravity' },
   { keys: ['CLAUDE_CODE', 'CLAUDE_CONFIG_DIR', 'CLAUDECODE'], host: 'claude' },
@@ -31,17 +37,18 @@ function normalizeHostName(rawHost) {
   return String(rawHost ?? '').trim().toLowerCase();
 }
 
+function resolveEnvDir(envVarName, fallbackPath) {
+  const rawEnv = process.env[envVarName];
+  return rawEnv ? path.resolve(rawEnv) : fallbackPath;
+}
+
 function resolveDefaultHostDirs(options = {}) {
   const home = os.homedir();
   return {
-    brainDir: options.brainDir
-      ?? (process.env.AEGIS_FINOPS_BRAIN_DIR ? path.resolve(process.env.AEGIS_FINOPS_BRAIN_DIR) : path.join(home, '.gemini', 'antigravity', 'brain')),
-    claudeDir: options.claudeDir
-      ?? (process.env.AEGIS_FINOPS_CLAUDE_DIR ? path.resolve(process.env.AEGIS_FINOPS_CLAUDE_DIR) : path.join(home, '.claude')),
-    codexDir: options.codexDir
-      ?? (process.env.AEGIS_FINOPS_CODEX_DIR ? path.resolve(process.env.AEGIS_FINOPS_CODEX_DIR) : path.join(home, '.codex')),
-    opencodeDir: options.opencodeDir
-      ?? (process.env.AEGIS_FINOPS_OPENCODE_DIR ? path.resolve(process.env.AEGIS_FINOPS_OPENCODE_DIR) : path.join(home, '.local', 'share', 'opencode')),
+    brainDir: options.brainDir ?? resolveEnvDir('AEGIS_FINOPS_BRAIN_DIR', path.join(home, '.gemini', 'antigravity', 'brain')),
+    claudeDir: options.claudeDir ?? resolveEnvDir('AEGIS_FINOPS_CLAUDE_DIR', path.join(home, '.claude')),
+    codexDir: options.codexDir ?? resolveEnvDir('AEGIS_FINOPS_CODEX_DIR', path.join(home, '.codex')),
+    opencodeDir: options.opencodeDir ?? resolveEnvDir('AEGIS_FINOPS_OPENCODE_DIR', path.join(home, '.local', 'share', 'opencode')),
   };
 }
 
@@ -73,8 +80,7 @@ export function detectTelemetryHost(options = {}) {
   if (options.codexDir) return 'codex';
   if (options.opencodeDir) return 'opencode';
   const envHost = detectHostFromEnv();
-  if (envHost) return envHost;
-  return detectHostFromFilesystem(resolveDefaultHostDirs(options));
+  return envHost ? envHost : detectHostFromFilesystem(resolveDefaultHostDirs(options));
 }
 
 function normalizePathForMatch(rawPath) {
@@ -90,12 +96,67 @@ function normalizePathForMatch(rawPath) {
 export function buildRepoPathPatterns(repoRoot) {
   if (!repoRoot) return [];
   const candidates = new Set([normalizePathForMatch(path.resolve(repoRoot))]);
-  try { candidates.add(normalizePathForMatch(fs.realpathSync(repoRoot))); } catch { /* ignore unresolvable symlink */ }
-  try { candidates.add(normalizePathForMatch(fs.realpathSync.native(repoRoot))); } catch { /* ignore native realpath error */ }
+  try { candidates.add(normalizePathForMatch(fs.realpathSync(repoRoot))); } catch { /* symlink ausente */ }
+  try { candidates.add(normalizePathForMatch(fs.realpathSync.native(repoRoot))); } catch { /* realpath nativo indisponível */ }
   const flags = process.platform === 'win32' ? 'i' : '';
   return Array.from(candidates)
     .filter(Boolean)
     .map((candidate) => new RegExp(`${candidate.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=$|[/\\\\"'\\s,)\\]};])`, flags));
+}
+
+/**
+ * Resolve e valida o caminho do `transcript.jsonl` (ou `transcript_full.jsonl`) de uma conversa Antigravity.
+ * @param {string} brainDir
+ * @param {string} conversationId
+ * @param {{ preferFull?: boolean }} [options]
+ * @returns {string}
+ */
+export function resolveAntigravityTranscriptPath(brainDir, conversationId, options = {}) {
+  const rawId = String(conversationId ?? '');
+  const safeId = path.basename(rawId);
+  if (!safeId || safeId !== rawId || safeId.includes('..') || !SAFE_SESSION_LOOKUP_REGEX.test(safeId)) {
+    throw new RangeError(`conversationId inválido: recebido ${JSON.stringify(conversationId)}, esperado [A-Za-z0-9._-]+`);
+  }
+  const logsDir = path.join(brainDir, safeId, '.system_generated', 'logs');
+  const fullTranscript = path.join(logsDir, 'transcript_full.jsonl');
+  if (options.preferFull && fs.existsSync(fullTranscript)) return fullTranscript;
+  return path.join(logsDir, 'transcript.jsonl');
+}
+
+/**
+ * Lê e faz parse seguro das linhas JSON de um arquivo `.jsonl` local.
+ * @param {string} transcriptPath
+ * @returns {Array<Record<string, any>>}
+ */
+export function parseTranscriptLines(transcriptPath) {
+  if (!transcriptPath || !fs.existsSync(transcriptPath)) return [];
+  try {
+    return fs.readFileSync(transcriptPath, 'utf8')
+      .split(/\r?\n/)
+      .filter(Boolean)
+      .map((line) => {
+        try { return JSON.parse(line); } catch { return null; }
+      })
+      .filter((entry) => Boolean(entry) && typeof entry === 'object');
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Extrai IDs de conversas de subagentes filhos referenciados nos passos de uma sessão.
+ * @param {Array<Record<string, any>>} steps
+ * @returns {string[]}
+ */
+export function extractChildConversationIds(steps) {
+  const discovered = new Set();
+  for (const step of steps) {
+    const serialized = JSON.stringify(step ?? '');
+    for (const match of serialized.matchAll(UUID_SUBAGENT_REGEX)) {
+      if (match[1] && CONVERSATION_ID_REGEX.test(match[1])) discovered.add(match[1]);
+    }
+  }
+  return Array.from(discovered);
 }
 
 function fileMatchesRepoPatterns(filePath, patterns) {
@@ -110,7 +171,17 @@ function fileMatchesRepoPatterns(filePath, patterns) {
 
 function toSafeSessionId(prefix, rawSegment) {
   const cleaned = String(rawSegment ?? '').replace(SAFE_ID_CHARS_REGEX, '_').replace(/^_+|_+$/g, '');
-  return `${prefix}_${cleaned || 'session'}`;
+  return `${prefix}_${cleaned ? cleaned : 'session'}`;
+}
+
+function appendDirectoryEntries({ currentDir, extensions, stack, collected }) {
+  let entries = [];
+  try { entries = fs.readdirSync(currentDir, { withFileTypes: true }); } catch { return; }
+  for (const entry of entries) {
+    const fullPath = path.join(currentDir, entry.name);
+    if (entry.isDirectory()) stack.push(fullPath);
+    else if (extensions.some((ext) => entry.name.endsWith(ext))) collected.push(fullPath);
+  }
 }
 
 function collectFilesRecursively(baseDir, extensions) {
@@ -119,14 +190,7 @@ function collectFilesRecursively(baseDir, extensions) {
   const stack = [baseDir];
   while (stack.length > 0) {
     const currentDir = stack.pop();
-    if (!currentDir) continue;
-    let entries = [];
-    try { entries = fs.readdirSync(currentDir, { withFileTypes: true }); } catch { continue; }
-    for (const entry of entries) {
-      const fullPath = path.join(currentDir, entry.name);
-      if (entry.isDirectory()) { stack.push(fullPath); continue; }
-      if (extensions.some((ext) => entry.name.endsWith(ext))) collected.push(fullPath);
-    }
+    if (currentDir) appendDirectoryEntries({ currentDir, extensions, stack, collected });
   }
   return collected;
 }
@@ -140,7 +204,7 @@ function discoverAntigravitySessions({ brainDir, patterns, effectiveCutoff, know
   const conversations = [];
   for (const entry of fs.readdirSync(brainDir)) {
     if (!CONVERSATION_ID_REGEX.test(entry)) continue;
-    const filePath = path.join(brainDir, path.basename(entry), '.system_generated', 'logs', 'transcript.jsonl');
+    const filePath = resolveAntigravityTranscriptPath(brainDir, entry);
     const mtimeMs = getFileMtimeMs(filePath);
     if (mtimeMs < effectiveCutoff) continue;
     if (knownSet.has(entry) || fileMatchesRepoPatterns(filePath, patterns)) {
@@ -164,6 +228,21 @@ function claudeSlugMatchesRepo(slug, repoSlugs) {
   return repoSlugs.some((candidate) => normalizedSlug === candidate || normalizedSlug.endsWith(`-${candidate}`));
 }
 
+function collectClaudeSlugSessions({ slugEntry, projectsDir, repoSlugs, patterns, effectiveCutoff, knownSet }) {
+  const slugDir = path.join(projectsDir, slugEntry.name);
+  const slugMatched = claudeSlugMatchesRepo(slugEntry.name, repoSlugs);
+  const sessions = [];
+  for (const filePath of collectFilesRecursively(slugDir, ['.jsonl'])) {
+    const mtimeMs = getFileMtimeMs(filePath);
+    if (mtimeMs < effectiveCutoff) continue;
+    const sessionId = toSafeSessionId('claude', `${slugEntry.name}_${path.basename(filePath, '.jsonl')}`);
+    if (knownSet.has(sessionId) || slugMatched || fileMatchesRepoPatterns(filePath, patterns)) {
+      sessions.push({ id: sessionId, filePath, mtimeMs, host: 'claude' });
+    }
+  }
+  return sessions;
+}
+
 function discoverClaudeSessions({ claudeDir, repoRoot, patterns, effectiveCutoff, knownSet }) {
   const projectsDir = path.join(claudeDir, 'projects');
   if (!fs.existsSync(projectsDir)) return [];
@@ -171,16 +250,7 @@ function discoverClaudeSessions({ claudeDir, repoRoot, patterns, effectiveCutoff
   const conversations = [];
   for (const slugEntry of fs.readdirSync(projectsDir, { withFileTypes: true })) {
     if (!slugEntry.isDirectory()) continue;
-    const slugDir = path.join(projectsDir, slugEntry.name);
-    const slugMatched = claudeSlugMatchesRepo(slugEntry.name, repoSlugs);
-    for (const filePath of collectFilesRecursively(slugDir, ['.jsonl'])) {
-      const mtimeMs = getFileMtimeMs(filePath);
-      if (mtimeMs < effectiveCutoff) continue;
-      const sessionId = toSafeSessionId('claude', `${slugEntry.name}_${path.basename(filePath, '.jsonl')}`);
-      if (knownSet.has(sessionId) || slugMatched || fileMatchesRepoPatterns(filePath, patterns)) {
-        conversations.push({ id: sessionId, filePath, mtimeMs, host: 'claude' });
-      }
-    }
+    conversations.push(...collectClaudeSlugSessions({ slugEntry, projectsDir, repoSlugs, patterns, effectiveCutoff, knownSet }));
   }
   return conversations;
 }
@@ -201,7 +271,6 @@ function discoverGenericFiles({ baseDir, host, extensions, patterns, effectiveCu
 
 /**
  * Descobre sessões do IDE ativo filtrando por mtime e vínculo com `repoRoot`.
- * Retorna `{ supported: false, host, reason: 'host-unsupported', conversations: [] }` para hosts não suportados.
  * @param {{ host?: string; brainDir?: string; claudeDir?: string; codexDir?: string; opencodeDir?: string; repoRoot?: string; cutoffMs?: number; knownIds?: string[] }} [options]
  */
 export function discoverIdeSessions(options = {}) {
@@ -225,21 +294,6 @@ export function discoverIdeSessions(options = {}) {
   return { supported: true, host, conversations };
 }
 
-function readJsonlRecordsSafe(filePath) {
-  if (!filePath || !fs.existsSync(filePath)) return [];
-  try {
-    return fs.readFileSync(filePath, 'utf8')
-      .split(/\r?\n/)
-      .filter(Boolean)
-      .map((line) => {
-        try { return JSON.parse(line); } catch { return null; }
-      })
-      .filter((entry) => entry && typeof entry === 'object');
-  } catch {
-    return [];
-  }
-}
-
 function normalizeAntigravityStep(entry) {
   return {
     ...entry,
@@ -261,27 +315,21 @@ function normalizeClaudeEntry(entry) {
   const outputTokens = Number(usage.output_tokens ?? 0);
   if (!model && inputTokens === 0 && cacheReadTokens === 0 && outputTokens === 0) return null;
   return {
-    type: 'PLANNER_RESPONSE',
-    model,
-    input_tokens: inputTokens,
-    cache_read_tokens: cacheReadTokens,
-    output_tokens: outputTokens,
-    timestamp: String(entry.timestamp ?? entry.created_at ?? ''),
+    type: 'PLANNER_RESPONSE', model, input_tokens: inputTokens, cache_read_tokens: cacheReadTokens,
+    output_tokens: outputTokens, timestamp: String(entry.timestamp ?? entry.created_at ?? ''),
     phase: typeof entry.phase === 'string' ? entry.phase : 'BUILD',
   };
 }
 
+function hasCodexTokenFields(candidate) {
+  if (!candidate || typeof candidate !== 'object') return false;
+  return candidate.input_tokens !== undefined || candidate.output_tokens !== undefined || candidate.cached_input_tokens !== undefined;
+}
+
 function extractCodexUsageBlock(entry) {
   const payload = entry?.payload;
-  const candidates = [
-    payload?.info?.last_token_usage,
-    payload?.info?.total_token_usage,
-    payload?.usage,
-    entry?.token_count,
-    entry?.usage,
-  ];
-  return candidates.find((candidate) => candidate && typeof candidate === 'object'
-    && (candidate.input_tokens !== undefined || candidate.output_tokens !== undefined || candidate.cached_input_tokens !== undefined)) ?? null;
+  const candidates = [payload?.info?.last_token_usage, payload?.info?.total_token_usage, payload?.usage, entry?.token_count, entry?.usage];
+  return candidates.find(hasCodexTokenFields) ?? null;
 }
 
 function parseCodexRecords(records) {
@@ -293,8 +341,7 @@ function parseCodexRecords(records) {
     const usage = extractCodexUsageBlock(entry);
     if (!usage) continue;
     steps.push({
-      type: 'PLANNER_RESPONSE',
-      model: candidateModel || activeModel,
+      type: 'PLANNER_RESPONSE', model: candidateModel ? candidateModel : activeModel,
       input_tokens: Number(usage.input_tokens ?? 0),
       cache_read_tokens: Number(usage.cached_input_tokens ?? usage.cache_read_tokens ?? 0),
       output_tokens: Number(usage.output_tokens ?? 0),
@@ -311,6 +358,11 @@ function extractOpenCodeTimestamp(item) {
   return Number.isFinite(created) && created > 0 ? new Date(created).toISOString() : '';
 }
 
+function resolveOpenCodeModelField(item) {
+  const nested = typeof item?.model === 'object' ? (item.model?.modelID ?? item.model?.id) : item?.model;
+  return String(item?.modelID ?? nested ?? item?.modelName ?? item?.info?.modelID ?? '').trim();
+}
+
 function normalizeOpenCodeRecord(item) {
   if (!item || typeof item !== 'object') return null;
   const tokens = item.tokens && typeof item.tokens === 'object' ? item.tokens : null;
@@ -319,52 +371,84 @@ function normalizeOpenCodeRecord(item) {
   const inputTokens = Number(tokens?.input ?? usage?.input_tokens ?? 0) + Number(tokens?.cache?.write ?? usage?.cache_creation_input_tokens ?? 0);
   const cacheReadTokens = Number(tokens?.cache?.read ?? usage?.cache_read_tokens ?? usage?.cache_read_input_tokens ?? 0);
   const outputTokens = Number(tokens?.output ?? usage?.output_tokens ?? 0);
-  const model = String(item.modelID ?? item.model ?? item.modelName ?? '').trim();
+  const model = resolveOpenCodeModelField(item);
   if (!model && inputTokens === 0 && cacheReadTokens === 0 && outputTokens === 0) return null;
   return {
-    type: 'PLANNER_RESPONSE',
-    model,
-    input_tokens: inputTokens,
-    cache_read_tokens: cacheReadTokens,
-    output_tokens: outputTokens,
-    timestamp: extractOpenCodeTimestamp(item),
+    type: 'PLANNER_RESPONSE', model, input_tokens: inputTokens, cache_read_tokens: cacheReadTokens,
+    output_tokens: outputTokens, timestamp: extractOpenCodeTimestamp(item),
     phase: typeof item.phase === 'string' ? item.phase : 'BUILD',
   };
 }
 
-function extractOpenCodeItems(parsed) {
+function resolveOpenCodeRawItems(parsed) {
   if (Array.isArray(parsed)) return parsed;
-  if (Array.isArray(parsed?.messages)) return parsed.messages;
-  if (Array.isArray(parsed?.steps)) return parsed.steps;
+  if (Array.isArray(parsed.messages)) return parsed.messages;
+  if (Array.isArray(parsed.steps)) return parsed.steps;
   return [parsed];
 }
 
-function parseOpenCodeFile(filePath) {
+function extractOpenCodeItems(parsed) {
+  if (!parsed || typeof parsed !== 'object') return [];
+  const inheritedModel = resolveOpenCodeModelField(parsed);
+  return resolveOpenCodeRawItems(parsed)
+    .filter((item) => Boolean(item) && typeof item === 'object')
+    .map((item) => (inheritedModel && !resolveOpenCodeModelField(item) ? { ...item, modelID: inheritedModel } : item));
+}
+
+function readOpenCodeRecords(filePath) {
   if (!filePath || !fs.existsSync(filePath)) return [];
-  if (filePath.endsWith('.jsonl')) {
-    return readJsonlRecordsSafe(filePath).map(normalizeOpenCodeRecord).filter(Boolean);
-  }
+  if (filePath.endsWith('.jsonl')) return parseTranscriptLines(filePath);
   try {
-    const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
-    return extractOpenCodeItems(parsed).map(normalizeOpenCodeRecord).filter(Boolean);
+    return extractOpenCodeItems(JSON.parse(fs.readFileSync(filePath, 'utf8')));
   } catch {
     return [];
   }
 }
 
-function resolveSessionFilePath(opts, host) {
-  if (opts.filePath) return opts.filePath;
-  if (host === 'antigravity' && opts.sessionId) {
-    const dirs = resolveDefaultHostDirs(opts);
-    return path.join(dirs.brainDir, path.basename(opts.sessionId), '.system_generated', 'logs', 'transcript.jsonl');
+function scoreSessionFileMatch({ filePath, baseDir, host, sessionId }) {
+  const stem = path.basename(filePath).replace(/\.(jsonl|json)$/i, '');
+  if (stem === sessionId) return 3;
+  const relNoExt = path.relative(baseDir, filePath).replace(/\.(jsonl|json)$/i, '');
+  if (toSafeSessionId(host, relNoExt) === sessionId || path.basename(filePath).includes(sessionId)) return 2;
+  return relNoExt.split(path.sep).includes(sessionId) ? 1 : 0;
+}
+
+function findMatchingSessionFiles({ baseDir, host, extensions, sessionId }) {
+  return collectFilesRecursively(baseDir, extensions)
+    .map((filePath) => ({ filePath, score: scoreSessionFileMatch({ filePath, baseDir, host, sessionId }), mtimeMs: getFileMtimeMs(filePath) }))
+    .filter((candidate) => candidate.score > 0 && candidate.mtimeMs >= 0)
+    .sort((a, b) => (b.score !== a.score ? b.score - a.score : b.mtimeMs - a.mtimeMs));
+}
+
+function resolveSessionFilesByHost({ host, sessionId, dirs, preferFull = false }) {
+  if (host === 'antigravity') {
+    const resolved = resolveAntigravityTranscriptPath(dirs.brainDir, sessionId, { preferFull });
+    return fs.existsSync(resolved) ? [resolved] : [];
   }
-  return '';
+  const searchSpec = {
+    claude: { baseDir: path.join(dirs.claudeDir, 'projects'), extensions: ['.jsonl'] },
+    codex: { baseDir: path.join(dirs.codexDir, 'sessions'), extensions: ['.jsonl'] },
+    opencode: { baseDir: path.join(dirs.opencodeDir, 'storage'), extensions: ['.json', '.jsonl'] },
+  }[host];
+  if (!searchSpec) return [];
+  const matches = findMatchingSessionFiles({ ...searchSpec, host, sessionId });
+  if (matches.length === 0) return [];
+  if (host === 'opencode' && matches[0].score === 1) {
+    return matches.filter((m) => m.score === 1).sort((a, b) => a.mtimeMs - b.mtimeMs).map((m) => m.filePath);
+  }
+  return [matches[0].filePath];
+}
+
+function resolveSingleSessionPath(opts, host) {
+  if (opts.filePath) return opts.filePath;
+  if (!opts.sessionId || !SAFE_SESSION_LOOKUP_REGEX.test(opts.sessionId) || opts.sessionId.includes('..')) return '';
+  const files = resolveSessionFilesByHost({ host, sessionId: opts.sessionId, dirs: resolveDefaultHostDirs(opts) });
+  return files[0] ?? '';
 }
 
 /**
  * Faz parse dos passos de uma sessão de IDE e normaliza para o contrato de `aggregateStepsIntoBuckets`.
- * Aceita `parseIdeSessionSteps({ host, filePath, sessionId, brainDir })` ou `parseIdeSessionSteps(filePath, { host })`.
- * @param {string | { host?: string; filePath?: string; sessionId?: string; brainDir?: string }} input
+ * @param {string | { host?: string; filePath?: string; sessionId?: string; brainDir?: string; claudeDir?: string; codexDir?: string; opencodeDir?: string }} input
  * @param {{ host?: string }} [extraOptions]
  * @returns {Array<Record<string, any>>}
  */
@@ -372,11 +456,170 @@ export function parseIdeSessionSteps(input, extraOptions = {}) {
   const opts = typeof input === 'string' ? { ...extraOptions, filePath: input } : (input ?? {});
   const host = detectTelemetryHost(opts);
   if (!SUPPORTED_TELEMETRY_HOSTS.includes(host)) return [];
-  const resolvedPath = resolveSessionFilePath(opts, host);
+  const resolvedPath = resolveSingleSessionPath(opts, host);
   if (!resolvedPath) return [];
-  if (host === 'antigravity') return readJsonlRecordsSafe(resolvedPath).map(normalizeAntigravityStep);
-  if (host === 'claude') return readJsonlRecordsSafe(resolvedPath).map(normalizeClaudeEntry).filter(Boolean);
-  if (host === 'codex') return parseCodexRecords(readJsonlRecordsSafe(resolvedPath));
-  if (host === 'opencode') return parseOpenCodeFile(resolvedPath);
-  return [];
+  if (host === 'antigravity') return parseTranscriptLines(resolvedPath).map(normalizeAntigravityStep);
+  if (host === 'claude') return parseTranscriptLines(resolvedPath).map(normalizeClaudeEntry).filter(Boolean);
+  if (host === 'codex') return parseCodexRecords(parseTranscriptLines(resolvedPath));
+  return readOpenCodeRecords(resolvedPath).map(normalizeOpenCodeRecord).filter(Boolean);
+}
+
+function parseTimestampMs(rawTs) {
+  if (typeof rawTs === 'number') return Number.isFinite(rawTs) ? rawTs : 0;
+  const parsed = Date.parse(String(rawTs ?? ''));
+  return Number.isNaN(parsed) ? 0 : parsed;
+}
+
+function hasToolResultBlock(entry) {
+  const rawBlocks = entry?.message?.content ?? entry?.content;
+  const blocks = Array.isArray(rawBlocks) ? rawBlocks : [];
+  return blocks.some((block) => block?.type === 'tool_result' || block?.type === 'tool_use');
+}
+
+function isPurePromptRecord(entry) {
+  if (entry?.source === 'SYSTEM' || entry?.type === 'SYSTEM_MESSAGE' || entry?.type === 'USER_INPUT') return true;
+  const role = String(entry?.role ?? entry?.message?.role ?? entry?.info?.role ?? entry?.payload?.role ?? '').toLowerCase();
+  if (role === 'system') return true;
+  return (role === 'user' || entry?.type === 'user') && !hasToolResultBlock(entry);
+}
+
+function recordConfirmsReviewPromptRead(entry) {
+  if (isPurePromptRecord(entry)) return false;
+  if (Array.isArray(entry?.tool_calls)) {
+    const nonSendCalls = entry.tool_calls.filter((call) => String(call?.name ?? '') !== 'send_message');
+    if (REVIEW_PROMPT_REGEX.test(JSON.stringify(nonSendCalls))) return true;
+    const withoutToolCalls = { ...entry, tool_calls: undefined };
+    return REVIEW_PROMPT_REGEX.test(JSON.stringify(withoutToolCalls));
+  }
+  return REVIEW_PROMPT_REGEX.test(JSON.stringify(entry));
+}
+
+function extractRecordModel(entry) {
+  const openCodeModel = resolveOpenCodeModelField(entry);
+  if (openCodeModel) return openCodeModel;
+  return String(entry?.message?.model ?? entry?.payload?.model ?? entry?.payload?.info?.model ?? '').trim();
+}
+
+function decodeSendMessageArg(rawMessage) {
+  const text = String(rawMessage ?? '');
+  try {
+    const parsed = JSON.parse(text);
+    return typeof parsed === 'string' ? parsed : text;
+  } catch {
+    return text;
+  }
+}
+
+function extractSendMessageVerdict(toolCalls) {
+  if (!Array.isArray(toolCalls)) return '';
+  let lastMessage = '';
+  for (const call of toolCalls) {
+    if (String(call?.name ?? '') !== 'send_message') continue;
+    const decoded = decodeSendMessageArg(call?.args?.Message ?? call?.args?.message ?? '');
+    if (decoded.trim()) lastMessage = decoded;
+  }
+  return lastMessage;
+}
+
+function extractTextFromBlocks(rawContent) {
+  if (typeof rawContent === 'string') return rawContent;
+  if (!Array.isArray(rawContent)) return '';
+  return rawContent
+    .filter((part) => !part?.type || part.type === 'text' || part.type === 'output_text')
+    .map((part) => String(part?.text ?? part?.content ?? ''))
+    .filter(Boolean)
+    .join('\n');
+}
+
+function isNonAssistantEntry(entry, role) {
+  const skipTypes = new Set(['SYSTEM_MESSAGE', 'USER_INPUT', 'GENERIC', 'TOOL_RESULT', 'tool_result', 'turn_context']);
+  if (entry?.source === 'SYSTEM' || skipTypes.has(String(entry?.type ?? ''))) return true;
+  if (role === 'user' || role === 'system' || role === 'tool') return true;
+  const payloadType = String(entry?.payload?.type ?? '');
+  return payloadType === 'token_count' || payloadType === 'function_call' || payloadType === 'function_call_output';
+}
+
+function isAssistantRecord(entry, role) {
+  if (role === 'assistant' || entry?.type === 'assistant' || entry?.type === 'PLANNER_RESPONSE' || entry?.source === 'MODEL') return true;
+  if (entry?.payload?.type === 'agent_message') return true;
+  return Boolean(entry?.modelID || entry?.tokens);
+}
+
+function extractAssistantText(entry) {
+  const role = String(entry?.role ?? entry?.message?.role ?? entry?.info?.role ?? entry?.payload?.role ?? '').toLowerCase();
+  if (isNonAssistantEntry(entry, role) || !isAssistantRecord(entry, role)) return '';
+  const candidates = [
+    extractTextFromBlocks(entry?.message?.content),
+    extractTextFromBlocks(entry?.payload?.content),
+    typeof entry?.payload?.message === 'string' ? entry.payload.message : '',
+    extractTextFromBlocks(entry?.parts),
+    extractTextFromBlocks(entry?.content),
+    typeof entry?.text === 'string' ? entry.text : '',
+  ];
+  return candidates.find((text) => text.trim().length > 0) ?? '';
+}
+
+function inspectSessionRecords(records) {
+  let readDossier = false;
+  let lastModel = '';
+  let lastAssistantText = '';
+  let lastSendMessage = '';
+  for (const entry of records) {
+    const model = extractRecordModel(entry);
+    if (model) lastModel = model;
+    if (recordConfirmsReviewPromptRead(entry)) readDossier = true;
+    const sendMsg = extractSendMessageVerdict(entry?.tool_calls);
+    if (sendMsg) lastSendMessage = sendMsg;
+    const assistantText = extractAssistantText(entry);
+    if (assistantText) lastAssistantText = assistantText;
+  }
+  return { readDossier, lastModel, verdictText: lastSendMessage ? lastSendMessage : lastAssistantText };
+}
+
+function hasCleanApprovedVerdict(verdictText) {
+  const normalized = String(verdictText ?? '');
+  return APPROVED_VERDICT_REGEX.test(normalized) && !REJECTED_VERDICT_REGEX.test(normalized);
+}
+
+function loadRecordsForReviewFiles(host, sessionFiles) {
+  if (host === 'opencode') return sessionFiles.flatMap((filePath) => readOpenCodeRecords(filePath));
+  return sessionFiles.flatMap((filePath) => parseTranscriptLines(filePath));
+}
+
+function evaluateReviewInspection({ host, sessionId, inspection }) {
+  if (!inspection.readDossier) return { ok: false, reason: `Sessão ${host}:${sessionId} não leu scratch/review_prompt.md.` };
+  if (!inspection.lastModel) return { ok: false, reason: `Modelo não identificado na sessão ${host}:${sessionId}.` };
+  if (FAST_REVIEW_MODEL_REGEX.test(inspection.lastModel)) {
+    return { ok: false, reason: `2º Goldfish bloqueado em modelo rápido/mini (${inspection.lastModel}).` };
+  }
+  if (!hasCleanApprovedVerdict(inspection.verdictText)) {
+    return { ok: false, reason: `Veredito final de ${host}:${sessionId} não contém APROVADO/APPROVED limpo (ou contém REPROVADO/REJECTED).` };
+  }
+  return { ok: true, verifier: `${host}:${sessionId}`, model: inspection.lastModel };
+}
+
+/**
+ * Verifica de forma 100% síncrona e 0-token uma sessão de revisão Goldfish em qualquer host suportado (BDD-04, BDD-04b, GF-02).
+ * @param {{ host?: string; sessionId?: string; rootDir?: string; dossierTs?: number | string; brainDir?: string; claudeDir?: string; codexDir?: string; opencodeDir?: string; clockSkewMs?: number }} [options]
+ * @returns {{ ok: boolean; verifier?: string; model?: string; reason?: string }}
+ */
+export function verifyHostReviewSession(options = {}) {
+  const host = normalizeHostName(options.host) || detectTelemetryHost(options);
+  if (!SUPPORTED_TELEMETRY_HOSTS.includes(host)) {
+    return { ok: false, reason: `Host não suportado para verificação Goldfish: ${host || 'desconhecido'}.` };
+  }
+  const sessionId = String(options.sessionId ?? '').trim();
+  if (!sessionId || !SAFE_SESSION_LOOKUP_REGEX.test(sessionId) || sessionId.includes('..')) {
+    return { ok: false, reason: `Identificador de sessão inválido (path traversal bloqueado): ${sessionId || '<vazio>'}.` };
+  }
+  const sessionFiles = resolveSessionFilesByHost({ host, sessionId, dirs: resolveDefaultHostDirs(options), preferFull: true });
+  if (sessionFiles.length === 0) return { ok: false, reason: `Sessão de revisão não encontrada para ${host}:${sessionId}.` };
+  const latestMtimeMs = Math.max(...sessionFiles.map((filePath) => getFileMtimeMs(filePath)));
+  const dossierMs = parseTimestampMs(options.dossierTs);
+  const skewMs = options.clockSkewMs ?? DEFAULT_REVIEW_CLOCK_SKEW_MS;
+  if (dossierMs > 0 && latestMtimeMs < dossierMs - skewMs) {
+    return { ok: false, reason: `Sessão ${host}:${sessionId} é anterior ao dossiê atual.` };
+  }
+  const inspection = inspectSessionRecords(loadRecordsForReviewFiles(host, sessionFiles));
+  return evaluateReviewInspection({ host, sessionId, inspection });
 }

@@ -1,13 +1,13 @@
 ---
 name: clean-code-audit
-description: Use ao auditar código contra 22 regras de Clean Code, AI-Friendly Engineering, Serverless Anti-Freeze e Engenharia Comportamental (SRP, funções/arquivos pequenos, tipagem forte, DRY, DI e testes comportamentais de domínio, aninhamento raso e CRAP < 10, erros com contexto, logging JSON, zero silent catch/magic numbers/ciclos/ternários aninhados). Gera Matriz Resumo (Quick Win, Local, Estrutural), Top 5 Hotspots e suporta modo incremental --changed.
+description: Use ao auditar código em 10 stacks (TS/JS, Python, Go, Rust, Java, Kotlin, C#, Dart, Swift, PHP) contra 22 regras de Clean Code, AI-Friendly Engineering e Engenharia Comportamental (SRP, funções/arquivos pequenos, tipagem, DRY, DI/testes de domínio, aninhamento raso e CRAP < 10, erros com contexto, logging JSON, zero silent catch/magic numbers/ciclos). Suporta perfis --profile general|serverless (cleanCodeProfile), Matriz Resumo, Top 5 Hotspots e --changed.
 ---
 
-# Clean Code, AI-Friendly & Serverless Audit (`clean-code-audit` — 22 Regras)
+# Clean Code, AI-Friendly & Polyglot Audit (`clean-code-audit` — 22 Regras, 10 Stacks)
 
 ## Visão Geral
 
-Esta skill realiza uma auditoria híbrida (estática/determinística + semântica pelo Agente) sobre um arquivo, diretório, diff (`--changed`) ou repositório completo, validando **22 Regras de Engenharia de Código Limpo, Amigável para IA, Testes Comportamentais e Resiliente em Nuvem Serverless (Cloud Run)**.
+Esta skill realiza uma auditoria híbrida (estática/determinística + semântica pelo Agente) sobre um arquivo, diretório, diff (`--changed` NUL-delimited compatível com caminhos UTF-8 acentuados) ou repositório completo em **10 stacks** (`.ts/.tsx/.js/.jsx/.mjs/.cjs`, `.py`, `.go`, `.rs`, `.java`, `.kt`, `.cs`, `.dart`, `.swift`, `.php`, além de `.rb`), validando **22 Regras de Engenharia de Código Limpo, Amigável para IA e Testes Comportamentais** sob dois perfis configuráveis (`general` padrão e `serverless`).
 
 > **Regra de Ouro (Modo Somente-Leitura por Padrão):** Esta skill opera estritamente em modo diagnóstico (**Somente-Leitura / Read-Only**). Nunca refatore nem edite os arquivos auditados automaticamente durante a auditoria; entregue primeiro a Matriz Resumo das 22 Regras, o Ranking Top 5 Hotspots, o Catálogo de Desvios com snippets sugeridos e o Plano de Ação em 3 Fases, aguardando autorização explícita do usuário.
 
@@ -41,11 +41,11 @@ Cada regra e desvio recebe um selo indicando o quão simples e seguro é corrigi
 12. **R12 — Logging estruturado:** Logs em formato JSON com campos nomeados (`event`, `context`, `error`). *(`🟢 Quick Win`)*
 13. **R13 — Proibição de Exceções Engolidas (*Silent Catch*):** Proibidos blocos `catch {}` vazios, `except: pass` ou re-throw que descarte a causa original (`{ cause: err }`). *(`🟢 Quick Win`)*
 14. **R14 — Zero Números/Strings Mágicas:** Literais numéricos em condicionais/fórmulas devem ser extraídos para constantes nomeadas com unidade (`MAX_RETRY_DELAY_MS`). *(`🟢 Quick Win`)*
-15. **R15 — Limite de Parâmetros (`≤ 3` posicionais) e Zero *Boolean Flags*:** Funções com 4+ parâmetros devem receber um objeto tipado de opções. *(`🟡 Local` / `🔴 Estrutural`)*
+15. **R15 — Limite de Parâmetros (`≤ 3` posicionais) e Zero *Boolean Flags*:** Funções com 4+ parâmetros posicionais devem receber um objeto/struct/dataclass de opções (receptores `self`/`&self`/`cls`/`this` em Python, Rust e C# e keyword-only após `*` são ignorados). *(`🟡 Local` / `🔴 Estrutural`)*
 16. **R16 — Imutabilidade de Parâmetros (*No Parameter Mutation*):** Proibido mutar diretamente propriedades ou arrays de parâmetros de entrada. *(`🟡 Refatoração Local`)*
-17. **R17 — Assincronismo Seguro & Anti-Freeze Serverless (Cloud Run):** Toda Promise deve ser aguardada com `await` antes da resposta HTTP (zero *fire-and-forget*) e é proibido usar `setTimeout`/`setInterval` soltos no servidor (componentes `"use client"` e testes são isentos). *(`🟡 Refatoração Local`)*
+17. **R17 — Assincronismo Seguro & Anti-Freeze Serverless (`--profile serverless`):** Toda Promise deve ser aguardada com `await` antes da resposta HTTP (zero *fire-and-forget*); no perfil `serverless`, `setTimeout`/`setInterval` soltos no servidor são bloqueados (isentos no perfil padrão `general`, componentes `"use client"` e testes). *(`🟡 Refatoração Local`)*
 18. **R18 — Fail-Fast & Zero Compatibilidade Zumbi / Código Morto:** Proibidos fallbacks de dual-schema legado (`a.word_count ?? a.wordCount`) ou `process.env.X || default`. *(`🟡 Refatoração Local`)*
-19. **R19 — Servidor 100% *Stateless* (Zero Estado Mutável em Memória Global):** Proibido manter `let state = ...`, `new Map()` ou caches mutáveis no escopo global de módulo em servidores Cloud Run (componentes `"use client"` e testes são isentos). *(`🔴 Estrutural`)*
+19. **R19 — Escopo de Módulo Sem Estado Mutável (`general` vs `serverless`):** Proibido manter `let state = ...` mutável global; no perfil `serverless`, coleções mutáveis de módulo (`new Map()`/`new Set()`) também são bloqueadas (permitidas no perfil padrão `general`, `"use client"` e testes). *(`🔴 Estrutural`)*
 20. **R20 — Validação de Schema na Fronteira (*Parse, Don't Validate*):** Proibido usar `JSON.parse(x) as Tipo` ou `req.json() as Tipo` sem validação de schema em runtime (Zod/Pydantic/TypeGuard). *(`🟡 Refatoração Local`)*
 21. **R21 — Zero Dependências Circulares (`A ↔ B`):** Proibidos ciclos diretos ou indiretos de importação entre módulos. *(`🔴 Estrutural`)*
 22. **R22 — Zero Ternários Aninhados e Condições Criptográficas:** Proibidos ternários aninhados (`a ? b : c ? d : e`, desconsiderando optional chaining `?.` e nullish coalescing `??`) e condicionais com ≥ 4 operadores lógicos inline sem constante booleana nomeada. *(`🟢 Quick Win`)*
@@ -66,15 +66,23 @@ Para evitar que a correção de uma regra faça surgir desvios colaterais em out
 
 ---
 
-## Como Executar o Scanner (`scan-clean-code.mjs`)
+## Motor Poliglota & Perfis (`scripts/scan-clean-code.mjs` + `scripts/clean-code-polyglot.mjs`)
 
-As regras AST declarativas e a rubrica detalhada das 22 regras residem em `references/ast-rules.yml` e `references/rules-rubric.md`.
+As regras AST declarativas e a rubrica detalhada das 22 regras residem em `references/ast-rules.yml` e `references/rules-rubric.md`, enquanto os motores determinísticos residem em `scripts/scan-clean-code.mjs` e `scripts/clean-code-polyglot.mjs`:
+
+- **10 Stacks Auditadas:** TypeScript/JavaScript (`.ts`, `.tsx`, `.js`, `.jsx`, `.mjs`, `.cjs`), Python (`.py` com `R9` CRAP e `R15`), Go (`.go`), Rust (`.rs`), Java (`.java`), Kotlin (`.kt`), C# (`.cs`), Dart (`.dart`), Swift (`.swift`) e PHP (`.php`), além de `.rb`.
+- **Perfis (`--profile general|serverless` ou `"cleanCodeProfile"` em `harness.config.json`):**
+  - `general` *(padrão)*: aplica integralmente 20/22 regras universais e flexibiliza apenas restrições exclusivas de *scale-to-zero* (`R17` `setTimeout`/`setInterval` e `R19` `new Map()`/`new Set()` em escopo de módulo).
+  - `serverless`: ativa 22/22 regras estritas para FaaS / Cloud Run (`--profile serverless` ou `"cleanCodeProfile": "serverless"`).
 
 ```bash
-# Auditar um diretório ou arquivo específico:
+# Auditar um diretório ou arquivo específico (perfil padrão general ou lido de harness.config.json):
 node .agents/skills/clean-code-audit/scripts/scan-clean-code.mjs <caminho> --markdown
 
-# Auditar APENAS os arquivos modificados no Git (--changed):
+# Auditar sob perfil estrito serverless:
+node .agents/skills/clean-code-audit/scripts/scan-clean-code.mjs <caminho> --profile serverless --enforce-zero-rules
+
+# Auditar APENAS os arquivos modificados no Git (--changed, UTF-8 seguro via -z -uall):
 node .agents/skills/clean-code-audit/scripts/scan-clean-code.mjs --changed
 
 # Saída em JSON para consumo programático:

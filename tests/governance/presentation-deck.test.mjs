@@ -80,4 +80,18 @@ describe('Apresentação Interativa Aegis (16 Slides Bilíngue Hallmark Kiln)', 
       }
     }
   });
+
+  it('Cenário 6: fidelidade estrutural v2.3.0 — runtime core, poliglotismo nas 10 stacks, Husky v8/v9, monorepos e Goldfish multi-IDE (BDD-10b)', () => {
+    const retired = [/review-context-signals\.mjs/i, /v2\.2\.0/i];
+    const required = [/v2\.3\.0/i, /aegis-runtime-core\.mjs/i, /blast-radius-polyglot/i, /goldfish-verifier\.mjs/i, /Husky v8\/v9/i, /packages\/\*/i, /146/];
+    for (const fileName of DECK_FILES) {
+      const html = fs.readFileSync(path.join(PRESENTATION_DIR, fileName), 'utf8');
+      for (const rx of retired) {
+        assert.doesNotMatch(html, rx, `${fileName} não deve manter referência obsoleta ${rx}`);
+      }
+      for (const rx of required) {
+        assert.match(html, rx, `${fileName} deve refletir recurso v2.3.0 ${rx}`);
+      }
+    }
+  });
 });
