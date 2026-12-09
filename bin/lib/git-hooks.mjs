@@ -302,7 +302,7 @@ function hasExistingPreCommitHook(targetDir) {
   return Boolean(hooksDir && fs.existsSync(path.join(hooksDir, 'pre-commit')));
 }
 
-function parsePorcelainZPaths(rawOutput) {
+function parsePorcelainZPaths(rawOutput, { unstagedOnly = false } = {}) {
   if (!rawOutput) return [];
   const tokens = rawOutput.split('\0');
   const seen = new Set();
@@ -311,9 +311,9 @@ function parsePorcelainZPaths(rawOutput) {
     if (entry.length < MIN_PORCELAIN_ENTRY_LEN) continue;
     const status = entry.slice(0, 2);
     const filePath = entry.slice(3);
-    if (filePath) seen.add(filePath);
+    if ((!unstagedOnly || status[1] !== ' ') && filePath) seen.add(filePath);
     if ((status.includes('R') || status.includes('C')) && tokens[i + 1]) {
-      seen.add(tokens[i + 1]);
+      if (!unstagedOnly) seen.add(tokens[i + 1]);
       i += 1;
     }
   }
@@ -369,6 +369,17 @@ function formatCommitFailureDetail(rawError) {
   return lines.slice(0, MAX_COMMIT_ERROR_LINES).join(' | ') || 'erro desconhecido no git commit';
 }
 
+function stageUnstagedPaths(targetDir, unstagedPaths, print) {
+  if (unstagedPaths.length === 0) return { ok: true, error: '' };
+  const addRes = runGitSafe(targetDir, ['add', '-A', '--pathspec-from-file=-', '--pathspec-file-nul'], {
+    input: `${unstagedPaths.join('\0')}\0`,
+  });
+  if (!addRes.ok) {
+    print(`⚠️  [Aegis --commit] Falha ao preparar staging: ${formatCommitFailureDetail(addRes.error)}`);
+  }
+  return addRes;
+}
+
 function commitBootstrapChanges({ targetDir, mode, displayVersion, print }) {
   const status = runGitSafe(targetDir, ['status', '--porcelain=v1', '-z', '-uall']);
   if (!status.ok) return { committed: false, reason: status.error };
@@ -377,9 +388,7 @@ function commitBootstrapChanges({ targetDir, mode, displayVersion, print }) {
     print('ℹ️  [Aegis --commit] Nenhuma alteração rastreável para commitar.');
     return { committed: false, reason: 'no_changes' };
   }
-  const addRes = runGitSafe(targetDir, ['add', '--pathspec-from-file=-', '--pathspec-file-nul'], {
-    input: `${paths.join('\0')}\0`,
-  });
+  const addRes = stageUnstagedPaths(targetDir, parsePorcelainZPaths(status.stdout, { unstagedOnly: true }), print);
   if (!addRes.ok) return { committed: false, reason: addRes.error };
   const verb = mode === 'upgrade' ? 'upgrade' : 'install';
   const msg = `chore(aegis): ${verb} Aegis Harness v${displayVersion}`;

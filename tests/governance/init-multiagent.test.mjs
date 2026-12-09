@@ -635,9 +635,13 @@ describe('Aegis Harness v2.2 — Multi-Agent & Multi-OS Bootstrapper (Fatia 6)',
       }, null, 2), 'utf8');
       fs.mkdirSync(path.join(tmpRoot, '.agent'), { recursive: true });
       fs.writeFileSync(path.join(tmpRoot, '.agent', 'hooks.json'), '{"aegis-governance-guard":{"enabled":true}}', 'utf8');
-      gitExec(tmpRoot, ['add', 'AGENTS.md', 'harness.config.json', '.agent/hooks.json']);
+      const retiredSkillMd = path.join(tmpRoot, '.agents', 'skills', 'archify', 'SKILL.md');
+      fs.mkdirSync(path.dirname(retiredSkillMd), { recursive: true });
+      fs.writeFileSync(retiredSkillMd, '# archify\n', 'utf8');
+      gitExec(tmpRoot, ['add', 'AGENTS.md', 'harness.config.json', '.agent/hooks.json', '.agents/skills/archify/SKILL.md']);
       gitExec(tmpRoot, ['commit', '--no-verify', '-m', 'chore: simulate legacy state']);
-      // Simula upgrade prévio sem --commit (árvore dirty apenas em artefatos Aegis)
+      // Simula upgrade prévio interrompido com deleção já staged (`D `) + arquivo unstaged
+      gitExec(tmpRoot, ['rm', '.agents/skills/archify/SKILL.md']);
       fs.writeFileSync(path.join(tmpRoot, '.agents', 'hooks.json'), '{"aegis-governance-guard":{"enabled":true}}\n', 'utf8');
 
       // 3. Executa --upgrade --with-finops --commit (retoma upgrade Aegis-only dirty, commita .githooks/ e passa pelo pre-commit!)
