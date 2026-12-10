@@ -3,6 +3,16 @@
 /tests/
 /docs/
 /.hallmark/
+/.agents/
+/.claude/
+/.cursor/
+/.opencode/
+/.kiro/
+/AGENTS.md
+/CLAUDE.md
+/harness.config.json
+/workspace/
+/scripts/dogfood-skills.mjs
 /.git/
 *.log
 .env

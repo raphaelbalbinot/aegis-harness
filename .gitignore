@@ -8,5 +8,6 @@ scratch/
 __pycache__/
 *.pyc
 .hallmark/
+.agents/skills/
 docs/FINOPS_HISTORY.md
 docs/TCC_AEGIS_HARNESS_ABNT.md

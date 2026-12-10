@@ -536,12 +536,16 @@ describe('aegis-hook-guard.mjs — Guardrail Determinístico Nativo (GF-01, GF-0
     assert.match(skillText, /Requer decisão humana/);
   });
 
-  it('Cenário 12: Dogfooding — harness.config.json, package.json e .git/hooks/pre-commit ativos na raiz', () => {
+  it('Cenário 12: Dogfooding — harness.config.json, package.json e .git/hooks/pre-commit ativos na raiz', async () => {
     const cfgPath = path.join(REPO_ROOT, 'harness.config.json');
     assert.ok(fs.existsSync(cfgPath), 'harness.config.json deve existir na raiz do aegis-harness');
-    const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+    const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8').replace(/^\uFEFF/, ''));
     assert.equal(cfg.autoSyncStacks, false, 'autoSyncStacks deve ser false na raiz do próprio harness');
-    assert.ok(Array.isArray(cfg.gates) && cfg.gates.length >= 2, 'Deve definir os gates de Clean Code e testes');
+    assert.ok(Array.isArray(cfg.gates) && cfg.gates.length >= 5, 'Deve definir os gates de Test Naming, Architecture Boundaries, Dead Code, Clean Code e testes');
+    const gateCmds = cfg.gates.map((g) => String(g.command ?? ''));
+    assert.ok(gateCmds.some((c) => c.includes('check-test-naming-governance.mjs')), 'Deve ativar check-test-naming-governance.mjs na raiz');
+    assert.ok(gateCmds.some((c) => c.includes('check-architecture-boundaries.mjs')), 'Deve ativar check-architecture-boundaries.mjs na raiz');
+    assert.ok(gateCmds.some((c) => c.includes('check-dead-code.mjs')), 'Deve ativar check-dead-code.mjs na raiz');
     const allowedStarts = new Set(['node', 'npm', 'npx', 'python', 'pytest']);
     for (const gate of cfg.gates) {
       const bin = String(gate.command ?? '').trim().split(/\s+/)[0];
@@ -549,9 +553,40 @@ describe('aegis-hook-guard.mjs — Guardrail Determinístico Nativo (GF-01, GF-0
     }
     const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
     assert.match(String(pkg.scripts?.precommit ?? ''), /audit-verify\.mjs/);
+    assert.match(String(pkg.scripts?.['dogfood:skills'] ?? ''), /dogfood-skills\.mjs/);
     const hookPath = path.join(REPO_ROOT, '.git', 'hooks', 'pre-commit');
     if (fs.existsSync(hookPath)) {
       assert.match(fs.readFileSync(hookPath, 'utf8'), /aegis-hook-guard\.mjs --pre-commit/);
+    }
+    // Dogfooding 100%: constituição, rules (< 22 KB), hooks multi-IDE e exclusão no .gitignore/.npmignore (GF-01..GF-03)
+    for (const rel of ['AGENTS.md', 'CLAUDE.md', '.agents/hooks.json', '.claude/settings.json', '.cursor/hooks.json', '.kiro/steering/aegis.md', '.opencode/plugins/aegis-hook-guard.mjs']) {
+      assert.ok(fs.existsSync(path.join(REPO_ROOT, rel)), `Dogfooding 100%: ${rel} deve existir na raiz`);
+    }
+    assert.equal(checkRuleFilesBudget(REPO_ROOT).ok, true, 'Orçamento de AGENTS.md + .agents/rules/ na raiz deve respeitar < 22 KB');
+    const rootHooks = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, '.agents', 'hooks.json'), 'utf8'));
+    const hookCmd = String(rootHooks['aegis-governance-guard']?.PreToolUse?.[0]?.hooks?.[0]?.command ?? '');
+    assert.equal(hookCmd, 'node ../templates/scripts/aegis-hook-guard.mjs', 'GF-02: .agents/hooks.json deve usar caminho relativo ao cwd .agents/');
+    const [hookBin, ...hookArgs] = hookCmd.split(/\s+/);
+    const hookExec = spawnSync(hookBin === 'node' ? process.execPath : hookBin, hookArgs, {
+      cwd: path.join(REPO_ROOT, '.agents'),
+      shell: false,
+      input: JSON.stringify({ cwd: REPO_ROOT, toolCall: { name: 'run_command', args: { CommandLine: 'git status' } } }),
+      encoding: 'utf8',
+    });
+    assert.equal(hookExec.status, 0, `GF-02: .agents/hooks.json deve executar com sucesso a partir de cwd=.agents/: ${hookExec.stderr}`);
+    assert.deepEqual(JSON.parse(hookExec.stdout.trim()), { decision: 'allow' }, 'GF-02: hook na raiz deve retornar {"decision":"allow"} para git status');
+    const { AegisHookGuardPlugin } = await import('../../.opencode/plugins/aegis-hook-guard.mjs');
+    const openCodePlugin = await AegisHookGuardPlugin({ directory: REPO_ROOT });
+    assert.equal(typeof openCodePlugin['tool.execute.before'], 'function', 'GF-03: plugin OpenCode deve resolver templates/scripts/aegis-hook-guard.mjs em runtime');
+    assert.match(fs.readFileSync(path.join(REPO_ROOT, '.gitignore'), 'utf8'), /^\.agents\/skills\/$/m, 'GF-01: .agents/skills/ deve estar no .gitignore');
+    assert.match(fs.readFileSync(path.join(REPO_ROOT, '.npmignore'), 'utf8'), /^\/\.agents\/$/m, 'GF-01: /.agents/ deve estar no .npmignore para não duplicar tarball');
+    const { hydrateDogfoodSkills } = await import('../../scripts/dogfood-skills.mjs');
+    const tmpSkills = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-dogfood-skills-'));
+    try {
+      const hydrated = hydrateDogfoodSkills({ harnessRoot: REPO_ROOT, targetSkillsDir: tmpSkills, print: () => {} });
+      assert.equal(hydrated.hubs.length, 15, 'GF-03/BDD-02: hydrateDogfoodSkills deve consolidar os 15 Hub-Skills offline');
+    } finally {
+      fs.rmSync(tmpSkills, { recursive: true, force: true });
     }
   });
 

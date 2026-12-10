@@ -1,7 +1,26 @@
 {
   "language": "javascript",
   "autoSyncStacks": false,
+  "testDomains": ["tests/governance/"],
+  "architectureBoundaries": {
+    "sourceDirs": ["bin", "templates/scripts"]
+  },
+  "deadCode": {
+    "sourceDirs": ["bin", "templates/scripts"]
+  },
   "gates": [
+    {
+      "name": "Test Naming Governance",
+      "command": "node templates/scripts/check-test-naming-governance.mjs"
+    },
+    {
+      "name": "Architecture Boundaries (Zero-Deps)",
+      "command": "node templates/scripts/check-architecture-boundaries.mjs"
+    },
+    {
+      "name": "Dead Code & Orphans (Zero-Deps)",
+      "command": "node templates/scripts/check-dead-code.mjs"
+    },
     {
       "name": "Clean Code 22 Rules Scan",
       "command": "node skills/sovereign/clean-code-audit/scripts/scan-clean-code.mjs --changed --enforce-zero-rules"
