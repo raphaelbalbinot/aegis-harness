@@ -159,11 +159,89 @@ export function extractChildConversationIds(steps) {
   return Array.from(discovered);
 }
 
-function fileMatchesRepoPatterns(filePath, patterns) {
+const ABS_PATH_TOKEN_RE = /(?:[A-Za-z]:\/[^\s"'`<>|*?()[\]{},;]+|\/(?:Users|home|tmp|private|root|app|code|projects|builds|workspace|workspaces|srv|opt|var|mnt|Volumes)\/[^\s"'`<>|*?()[\]{},;]+)/g;
+const IGNORED_PATH_SEGMENTS_RE = /(?:\/\.gemini\/|\/node_modules\/|\/\.git(?:\/|$))/i;
+
+/**
+ * Canonicaliza um caminho físico (realpath/8.3/symlink) para comparação estável multi-OS.
+ * @param {string} rawPath
+ * @returns {string}
+ */
+function canonicalizePathForMatch(rawPath) {
+  const resolved = path.resolve(rawPath);
+  try {
+    if (typeof fs.realpathSync.native === 'function') return normalizePathForMatch(fs.realpathSync.native(resolved));
+    return normalizePathForMatch(fs.realpathSync(resolved));
+  } catch {
+    return normalizePathForMatch(resolved);
+  }
+}
+
+/**
+ * Localiza a raiz `.git` mais próxima de um caminho absoluto com memoização por diretório.
+ * @param {string} rawAbsPath
+ * @param {Map<string, string>} cache
+ * @returns {string}
+ */
+function findNearestGitRoot(rawAbsPath, cache) {
+  let cursor = rawAbsPath.replace(/\/+$/, '');
+  if (/\.[A-Za-z0-9]{1,8}$/.test(path.basename(cursor)) && !fs.existsSync(path.join(cursor, '.git'))) {
+    cursor = path.dirname(cursor);
+  }
+  const visited = [];
+  while (cursor && cursor !== path.dirname(cursor)) {
+    const key = normalizePathForMatch(cursor);
+    if (cache.has(key)) {
+      const found = cache.get(key) ?? '';
+      for (const v of visited) cache.set(v, found);
+      return found;
+    }
+    visited.push(key);
+    if (fs.existsSync(path.join(cursor, '.git'))) {
+      const canonicalRoot = canonicalizePathForMatch(cursor);
+      for (const v of visited) cache.set(v, canonicalRoot);
+      return canonicalRoot;
+    }
+    cursor = path.dirname(cursor);
+  }
+  for (const v of visited) cache.set(v, '');
+  return '';
+}
+
+/**
+ * Verifica se `repoRoot` é o repositório dominante referenciado no transcript (evita vazamento cross-repo).
+ * @param {string} normalizedText
+ * @param {string} repoRoot
+ * @returns {boolean}
+ */
+function isDominantRepoInTranscript(normalizedText, repoRoot) {
+  if (!repoRoot) return true;
+  const targetNorm = canonicalizePathForMatch(repoRoot);
+  /** @type {Map<string, string>} */
+  const gitRootCache = new Map();
+  /** @type {Map<string, number>} */
+  const repoCounts = new Map();
+  for (const match of normalizedText.matchAll(ABS_PATH_TOKEN_RE)) {
+    const token = match[0];
+    if (IGNORED_PATH_SEGMENTS_RE.test(token)) continue;
+    const rootKey = findNearestGitRoot(token, gitRootCache);
+    if (rootKey) repoCounts.set(rootKey, (repoCounts.get(rootKey) ?? 0) + 1);
+  }
+  if (repoCounts.size <= 1) return true;
+  const targetCount = repoCounts.get(targetNorm) ?? 0;
+  let topOtherCount = 0;
+  for (const [rootKey, count] of repoCounts.entries()) {
+    if (rootKey !== targetNorm && count > topOtherCount) topOtherCount = count;
+  }
+  return targetCount >= topOtherCount;
+}
+
+function fileMatchesRepoPatterns(filePath, patterns, repoRoot = '') {
   if (patterns.length === 0) return true;
   try {
     const normalized = fs.readFileSync(filePath, 'utf8').replace(/\\+/g, '/');
-    return patterns.some((pattern) => pattern.test(normalized));
+    if (!patterns.some((pattern) => pattern.test(normalized))) return false;
+    return isDominantRepoInTranscript(normalized, repoRoot);
   } catch {
     return false;
   }
@@ -199,7 +277,7 @@ function getFileMtimeMs(filePath) {
   try { return fs.statSync(filePath).mtimeMs; } catch { return -1; }
 }
 
-function discoverAntigravitySessions({ brainDir, patterns, effectiveCutoff, knownSet }) {
+function discoverAntigravitySessions({ brainDir, patterns, effectiveCutoff, knownSet, repoRoot = '' }) {
   if (!fs.existsSync(brainDir)) return [];
   const conversations = [];
   for (const entry of fs.readdirSync(brainDir)) {
@@ -207,7 +285,7 @@ function discoverAntigravitySessions({ brainDir, patterns, effectiveCutoff, know
     const filePath = resolveAntigravityTranscriptPath(brainDir, entry);
     const mtimeMs = getFileMtimeMs(filePath);
     if (mtimeMs < effectiveCutoff) continue;
-    if (knownSet.has(entry) || fileMatchesRepoPatterns(filePath, patterns)) {
+    if (knownSet.has(entry) || fileMatchesRepoPatterns(filePath, patterns, repoRoot)) {
       conversations.push({ id: entry, filePath, mtimeMs, host: 'antigravity' });
     }
   }
@@ -228,7 +306,7 @@ function claudeSlugMatchesRepo(slug, repoSlugs) {
   return repoSlugs.some((candidate) => normalizedSlug === candidate || normalizedSlug.endsWith(`-${candidate}`));
 }
 
-function collectClaudeSlugSessions({ slugEntry, projectsDir, repoSlugs, patterns, effectiveCutoff, knownSet }) {
+function collectClaudeSlugSessions({ slugEntry, projectsDir, repoSlugs, patterns, effectiveCutoff, knownSet, repoRoot = '' }) {
   const slugDir = path.join(projectsDir, slugEntry.name);
   const slugMatched = claudeSlugMatchesRepo(slugEntry.name, repoSlugs);
   const sessions = [];
@@ -236,7 +314,7 @@ function collectClaudeSlugSessions({ slugEntry, projectsDir, repoSlugs, patterns
     const mtimeMs = getFileMtimeMs(filePath);
     if (mtimeMs < effectiveCutoff) continue;
     const sessionId = toSafeSessionId('claude', `${slugEntry.name}_${path.basename(filePath, '.jsonl')}`);
-    if (knownSet.has(sessionId) || slugMatched || fileMatchesRepoPatterns(filePath, patterns)) {
+    if (knownSet.has(sessionId) || slugMatched || fileMatchesRepoPatterns(filePath, patterns, repoRoot)) {
       sessions.push({ id: sessionId, filePath, mtimeMs, host: 'claude' });
     }
   }
@@ -250,19 +328,19 @@ function discoverClaudeSessions({ claudeDir, repoRoot, patterns, effectiveCutoff
   const conversations = [];
   for (const slugEntry of fs.readdirSync(projectsDir, { withFileTypes: true })) {
     if (!slugEntry.isDirectory()) continue;
-    conversations.push(...collectClaudeSlugSessions({ slugEntry, projectsDir, repoSlugs, patterns, effectiveCutoff, knownSet }));
+    conversations.push(...collectClaudeSlugSessions({ slugEntry, projectsDir, repoSlugs, patterns, effectiveCutoff, knownSet, repoRoot }));
   }
   return conversations;
 }
 
-function discoverGenericFiles({ baseDir, host, extensions, patterns, effectiveCutoff, knownSet }) {
+function discoverGenericFiles({ baseDir, host, extensions, patterns, effectiveCutoff, knownSet, repoRoot = '' }) {
   const conversations = [];
   for (const filePath of collectFilesRecursively(baseDir, extensions)) {
     const mtimeMs = getFileMtimeMs(filePath);
     if (mtimeMs < effectiveCutoff) continue;
     const relNoExt = path.relative(baseDir, filePath).replace(/\.(jsonl|json)$/i, '');
     const sessionId = toSafeSessionId(host, relNoExt);
-    if (knownSet.has(sessionId) || fileMatchesRepoPatterns(filePath, patterns)) {
+    if (knownSet.has(sessionId) || fileMatchesRepoPatterns(filePath, patterns, repoRoot)) {
       conversations.push({ id: sessionId, filePath, mtimeMs, host });
     }
   }

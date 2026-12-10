@@ -414,4 +414,41 @@ describe('FinOps Post-Commit Watermark Auto-Recorder & Zero-Amend Integrity (GF-
     assert.equal(Object.prototype.hasOwnProperty.call(state.watermarks, 'constructor'), false);
     assert.equal(state.watermarks['valid-id'].lastStepIndex, 7);
   });
+
+  it('discoverProjectConversations isola sessões cross-repo quando outro repositório domina o transcript', () => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-cross-repo-finops-'));
+    const repoA = path.join(tmpRoot, 'repo-owner');
+    const repoB = path.join(tmpRoot, 'repo-target');
+    const brainDir = path.join(tmpRoot, 'brain');
+    createdDirs.push(tmpRoot);
+    fs.mkdirSync(path.join(repoA, '.git'), { recursive: true });
+    fs.mkdirSync(path.join(repoB, '.git'), { recursive: true });
+    const convA = path.join(brainDir, 'conv-owner', '.system_generated', 'logs');
+    const convB = path.join(brainDir, 'conv-target', '.system_generated', 'logs');
+    fs.mkdirSync(convA, { recursive: true });
+    fs.mkdirSync(convB, { recursive: true });
+
+    const normA = repoA.replace(/\\/g, '/');
+    const normB = repoB.replace(/\\/g, '/');
+    // Conversa aberta no repoA (5 referências) que apenas rodou um comando mencionando repoB (1 referência)
+    fs.writeFileSync(
+      path.join(convA, 'transcript.jsonl'),
+      [
+        JSON.stringify({ step_index: 1, content: `Editing ${normA}/src/a.ts ${normA}/src/b.ts ${normA}/src/c.ts ${normA}/src/d.ts ${normA}/src/e.ts` }),
+        JSON.stringify({ step_index: 2, content: `npx aegis --upgrade --target ${normB}` }),
+      ].join('\n'),
+      'utf8',
+    );
+    // Conversa própria do repoB
+    fs.writeFileSync(
+      path.join(convB, 'transcript.jsonl'),
+      JSON.stringify({ step_index: 1, content: `Editing ${normB}/src/index.ts` }),
+      'utf8',
+    );
+
+    const forB = discoverProjectConversations({ brainDir, repoRoot: repoB, cutoffMs: 0, knownIds: [] });
+    assert.deepEqual(forB.map((c) => c.conversationId ?? c.id ?? c), ['conv-target'], 'Sessão dominada por repoA não pode vazar custos para repoB');
+    const forA = discoverProjectConversations({ brainDir, repoRoot: repoA, cutoffMs: 0, knownIds: [] });
+    assert.deepEqual(forA.map((c) => c.conversationId ?? c.id ?? c), ['conv-owner'], 'Sessão dominada por repoA deve permanecer atribuída a repoA');
+  });
 });

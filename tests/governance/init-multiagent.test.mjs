@@ -635,7 +635,11 @@ describe('Aegis Harness v2.2 — Multi-Agent & Multi-OS Bootstrapper (Fatia 6)',
         harness: 'aegis-harness',
         version: '2.1.0',
         customFlag: true,
-        gates: [{ name: 'AST', command: 'npx -p @ast-grep/cli ast-grep scan' }, { name: 'Lock', command: 'node .agent/scripts/check-lockfile-sync.mjs' }],
+        gates: [
+          { name: 'AST', command: 'npx -p @ast-grep/cli ast-grep scan' },
+          { name: 'Lock', command: 'node .agent/scripts/check-lockfile-sync.mjs' },
+          { name: 'TS Backend', command: 'npx tsc --noEmit -p backend/tsconfig.json' },
+        ],
       }, null, 2), 'utf8');
       fs.mkdirSync(path.join(tmpRoot, '.agent'), { recursive: true });
       fs.writeFileSync(path.join(tmpRoot, '.agent', 'hooks.json'), '{"aegis-governance-guard":{"enabled":true}}', 'utf8');
@@ -664,6 +668,7 @@ describe('Aegis Harness v2.2 — Multi-Agent & Multi-OS Bootstrapper (Fatia 6)',
       assert.equal(upgradedCfg.customFlag, true);
       assert.equal(upgradedCfg.gates[0].command, 'npx ast-grep scan');
       assert.equal(upgradedCfg.gates[1].command, 'node .agents/scripts/check-lockfile-sync.mjs');
+      assert.equal(upgradedCfg.gates[2].command, 'npx tsc --noEmit --project backend/tsconfig.json');
     } finally {
       fs.rmSync(tmpRoot, { recursive: true, force: true });
     }

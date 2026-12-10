@@ -367,7 +367,7 @@ function buildSubdirJsProfile(dirPath, relPrefix) {
   const frameworks = JS_FRAMEWORK_LABELS.filter(([dep]) => Boolean(deps[dep])).map(([, label]) => label);
   const summary = frameworks.length > 0 ? frameworks.join(', ') : language.toUpperCase();
   const gates = [
-    ...(hasTs ? [{ name: `TypeScript Typecheck (${relPrefix})`, command: `npx tsc --noEmit -p ${relPrefix}/tsconfig.json` }] : []),
+    ...(hasTs ? [{ name: `TypeScript Typecheck (${relPrefix})`, command: `npx tsc --noEmit --project ${relPrefix}/tsconfig.json` }] : []),
     { name: `Frontend/Node Tests (${relPrefix})`, command: `npm --prefix ${relPrefix} test` },
   ];
   return { language, stackSummary: `${summary} (${relPrefix})`, gates };
@@ -704,7 +704,8 @@ function migrateLegacyGateCommand(command, agentDirName, managedNames) {
     .replace(/\bpython3?\s+(?:scripts|\.agents?\/scripts)\/check-test-naming-governance\.py\b/g, `node ${scriptsPrefix}/check-test-naming-governance.mjs`)
     .replace(/\bpython3?\s+(?:scripts|\.agents?\/scripts)\/check-lockfile-sync\.py\b/g, `node ${scriptsPrefix}/check-lockfile-sync.mjs`)
     .replace(/\b(python3?)\s+(?:scripts|\.agents?\/scripts)\/(check-[a-z0-9-]+\.py)\b/g, `$1 ${scriptsPrefix}/$2`)
-    .replace(/\bnpx\s+-p\s+@ast-grep\/cli\s+ast-grep\s+scan\b/g, 'npx ast-grep scan');
+    .replace(/\bnpx\s+-p\s+@ast-grep\/cli\s+ast-grep\s+scan\b/g, 'npx ast-grep scan')
+    .replace(/\bnpx\s+tsc\s+--noEmit\s+-p\s+/g, 'npx tsc --noEmit --project ');
   updated = updated.replace(/\bnode\s+(?:scripts|\.agents?\/scripts)\/([A-Za-z0-9._-]+\.mjs)\b/g, (full, scriptName) => (
     managedNames.has(scriptName) ? `node ${scriptsPrefix}/${scriptName}` : full
   ));
