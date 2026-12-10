@@ -28,6 +28,7 @@ import {
 import {
   detectCustomRuleOverlaps,
   diffMarkdownSections,
+  installFinopsPricingCatalog,
   resolveUpgradeDiffInteractive,
   writeUpgradeDiffReport,
 } from './lib/upgrade-diff.mjs';
@@ -585,12 +586,12 @@ function installTriadDocs(targetDir, stack, { force, withFinops }) {
   }
 }
 
-function installDocsAndConfigs(targetDir, stack, { force = false, forceHooks = force, withFinops = false, agentDirName = undefined } = {}) {
+function installDocsAndConfigs(targetDir, stack, { force = false, upgrade = false, forceHooks = force, withFinops = false, agentDirName = undefined } = {}) {
   const cfgDir = path.join(HARNESS_ROOT, 'templates', 'configs');
   const resolvedAgentDir = agentDirName ?? resolveAgentDirName(targetDir);
   const agentDir = path.join(targetDir, resolvedAgentDir);
   installExternalToolConfigs(targetDir, { force });
-  if (withFinops) copyFileIfAllowed(path.join(cfgDir, 'finops-pricing.json'), path.join(targetDir, 'configs', 'finops-pricing.json'), forceHooks);
+  if (withFinops) installFinopsPricingCatalog(path.join(cfgDir, 'finops-pricing.json'), path.join(targetDir, 'configs', 'finops-pricing.json'), { force, upgrade });
   copyFileIfAllowed(path.join(cfgDir, 'mcp-servers.template.json'), path.join(agentDir, 'mcp-servers.template.json'), force);
   writeHookConfigFile(path.join(HARNESS_ROOT, 'templates', 'hooks.template.json'), path.join(agentDir, 'hooks.json'), { force: forceHooks, agentDirName: resolvedAgentDir });
   copyDirRecursive(path.join(HARNESS_ROOT, 'templates', 'github'), path.join(targetDir, '.github'), { force });
@@ -875,7 +876,7 @@ async function installCoreArtifacts({ opts, stack, agentHost, agentDirName, forc
     cleanupLegacyRootScripts(opts.target);
     cleanupRetiredManagedScripts(opts.target, agentDirName);
   }
-  installDocsAndConfigs(opts.target, stack, { force: opts.force, forceHooks: forceMotor, withFinops: Boolean(opts.withFinops), agentDirName });
+  installDocsAndConfigs(opts.target, stack, { force: opts.force, upgrade: opts.upgrade, forceHooks: forceMotor, withFinops: Boolean(opts.withFinops), agentDirName });
   await installModularRules(opts.target, { force: opts.force, upgrade: opts.upgrade, interactive: opts.interactive, diffs: upgradeDiffs });
   const explicitAgentHost = opts.agent !== 'auto' ? agentHost : '';
   await writeHarnessAndConstitution(opts.target, stack, { force: opts.force, upgrade: opts.upgrade, interactive: opts.interactive, agentHost, explicitAgentHost, agentDirName, diffs: upgradeDiffs });

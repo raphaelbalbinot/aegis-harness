@@ -1,8 +1,15 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import {
+  installFinopsPricingCatalog,
+  mergeFinopsPricingCatalog,
+} from '../../bin/lib/upgrade-diff.mjs';
+import { syncDetectedStacksToConfig } from '../../templates/scripts/audit-verify.mjs';
 import {
   aggregateStepsIntoBuckets,
   computeIssueFinOpsMarkdown,
@@ -197,6 +204,214 @@ describe('FinOps Pricing Engine — Catálogo Aberto, Multi-Provedor, Self-Hoste
       assert.equal(resolvedAmazon.outRate, 1.2);
     } finally {
       if (prevOffline !== undefined) process.env.AEGIS_FINOPS_OFFLINE = prevOffline;
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('BDD-01: mergeFinopsPricingCatalog preserva modelos/aliases locais quando local.updatedAt >= template.updatedAt (GF-01, GF-02)', () => {
+    const template = {
+      schemaVersion: 1,
+      updatedAt: '2026-12-09',
+      sources: ['source-template'],
+      aliases: { 'shared-alias': 'tpl-target', 'tpl-alias': 'model-from-template' },
+      models: {
+        'gemini-3-flash': { provider: 'google', locked: true, rates: { input: 0.5, cacheRead: 0.05, output: 3.0 } },
+        'model-from-template': { provider: 'google', locked: true, rates: { input: 0.2, cacheRead: 0.02, output: 1.0 } },
+      },
+    };
+    const newerLocal = {
+      schemaVersion: 1,
+      updatedAt: '2026-12-10',
+      sources: ['source-local'],
+      aliases: { 'shared-alias': 'local-target', 'my-alias': 'local-decision-1' },
+      models: {
+        'gemini-3-flash': { provider: 'google', locked: true, rates: { input: 0.4, cacheRead: 0.04, output: 2.5 } },
+        'local-decision-1': { provider: 'google', locked: true, rates: { input: 0.1, cacheRead: 0.005, output: 0 } },
+      },
+    };
+
+    const mergedNewer = mergeFinopsPricingCatalog(newerLocal, template);
+    assert.equal(mergedNewer.updatedAt, '2026-12-10');
+    assert.equal(mergedNewer.models['local-decision-1'].rates.input, 0.1);
+    assert.equal(mergedNewer.models['gemini-3-flash'].rates.input, 0.4);
+    assert.equal(mergedNewer.models['model-from-template'].rates.input, 0.2);
+    assert.equal(mergedNewer.aliases['shared-alias'], 'local-target');
+    assert.equal(mergedNewer.aliases['my-alias'], 'local-decision-1');
+    assert.equal(mergedNewer.aliases['tpl-alias'], 'model-from-template');
+    assert.deepEqual(mergedNewer.sources, ['source-local', 'source-template']);
+
+    const tiedLocal = { ...newerLocal, updatedAt: '2026-12-09' };
+    const mergedTie = mergeFinopsPricingCatalog(tiedLocal, template);
+    assert.equal(mergedTie.updatedAt, '2026-12-09');
+    assert.equal(mergedTie.models['gemini-3-flash'].rates.input, 0.4);
+    assert.equal(mergedTie.aliases['shared-alias'], 'local-target');
+  });
+
+  it('BDD-02: mergeFinopsPricingCatalog atualiza chaves compartilhadas (inclusive locked: true) quando template.updatedAt > local.updatedAt preservando extras locais (GF-01, GF-02)', () => {
+    const olderLocal = {
+      schemaVersion: 1,
+      updatedAt: '2026-12-01',
+      aliases: { 'shared-alias': 'old-target', 'local-alias': 'local-custom-llm' },
+      models: {
+        'gemini-3-flash': { provider: 'google', locked: true, rates: { input: 0.9, cacheRead: 0.09, output: 5.0 } },
+        'local-custom-llm': { provider: 'custom', rates: { input: 0.3, cacheRead: 0.03, output: 1.2 } },
+      },
+    };
+    const template = {
+      schemaVersion: 1,
+      updatedAt: '2026-12-09',
+      aliases: { 'shared-alias': 'new-target' },
+      models: {
+        'gemini-3-flash': { provider: 'google', locked: true, rates: { input: 0.5, cacheRead: 0.05, output: 3.0 } },
+      },
+    };
+
+    const merged = mergeFinopsPricingCatalog(olderLocal, template);
+    assert.equal(merged.updatedAt, '2026-12-09');
+    assert.equal(merged.models['gemini-3-flash'].rates.input, 0.5);
+    assert.equal(merged.models['local-custom-llm'].rates.input, 0.3);
+    assert.equal(merged.aliases['shared-alias'], 'new-target');
+    assert.equal(merged.aliases['local-alias'], 'local-custom-llm');
+
+    const invalidDateLocal = { ...olderLocal, updatedAt: 'not-a-date' };
+    const mergedInvalid = mergeFinopsPricingCatalog(invalidDateLocal, template);
+    assert.equal(mergedInvalid.updatedAt, '2026-12-09');
+    assert.equal(mergedInvalid.models['gemini-3-flash'].rates.input, 0.5);
+  });
+
+  it('BDD-03: installFinopsPricingCatalog protege contra JSON inválido/não-objeto, Prototype Pollution, no-op sem --upgrade e idempotência BOM/CRLF (GF-02, GF-03)', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-finops-bdd03-'));
+    try {
+      const srcFile = path.join(tmpDir, 'template.json');
+      const tplPayload = {
+        schemaVersion: 1,
+        updatedAt: '2026-12-09',
+        sources: ['tpl'],
+        aliases: { 'tpl-a': 'm1' },
+        models: { m1: { provider: 'google', locked: true, rates: { input: 0.5, cacheRead: 0.05, output: 2.0 } } },
+      };
+      fs.writeFileSync(srcFile, `${JSON.stringify(tplPayload, null, 2)}\n`, 'utf8');
+
+      const invalidDest = path.join(tmpDir, 'invalid', 'finops-pricing.json');
+      fs.mkdirSync(path.dirname(invalidDest), { recursive: true });
+      fs.writeFileSync(invalidDest, '{ invalid json', 'utf8');
+      installFinopsPricingCatalog(srcFile, invalidDest, { force: false, upgrade: true });
+      assert.equal(fs.readFileSync(invalidDest, 'utf8'), '{ invalid json');
+
+      const arrayDest = path.join(tmpDir, 'array', 'finops-pricing.json');
+      fs.mkdirSync(path.dirname(arrayDest), { recursive: true });
+      fs.writeFileSync(arrayDest, '[]\n', 'utf8');
+      installFinopsPricingCatalog(srcFile, arrayDest, { force: false, upgrade: true });
+      assert.equal(fs.readFileSync(arrayDest, 'utf8'), '[]\n');
+
+      const protoLocal = JSON.parse('{"updatedAt":"2026-12-10","aliases":{"__proto__":"bad","ok":"m1"},"models":{"constructor":{"rates":{"input":1}},"local-m":{"rates":{"input":0.2}}}}');
+      const mergedProto = mergeFinopsPricingCatalog(protoLocal, tplPayload);
+      assert.equal(Object.prototype.hasOwnProperty.call(mergedProto.aliases, '__proto__'), false);
+      assert.equal(Object.prototype.hasOwnProperty.call(mergedProto.models, 'constructor'), false);
+      assert.equal(mergedProto.models['local-m'].rates.input, 0.2);
+
+      const noopDest = path.join(tmpDir, 'noop', 'finops-pricing.json');
+      fs.mkdirSync(path.dirname(noopDest), { recursive: true });
+      fs.writeFileSync(noopDest, '{"updatedAt":"2026-12-01","models":{}}\n', 'utf8');
+      installFinopsPricingCatalog(srcFile, noopDest, { force: false, upgrade: false });
+      assert.equal(fs.readFileSync(noopDest, 'utf8'), '{"updatedAt":"2026-12-01","models":{}}\n');
+
+      const bomDest = path.join(tmpDir, 'bom', 'finops-pricing.json');
+      fs.mkdirSync(path.dirname(bomDest), { recursive: true });
+      fs.writeFileSync(bomDest, `\uFEFF${JSON.stringify(tplPayload, null, 2).replace(/\n/g, '\r\n')}\r\n`, 'utf8');
+      const changedFirst = installFinopsPricingCatalog(srcFile, bomDest, { force: false, upgrade: true });
+      assert.equal(changedFirst, false);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('BDD-04: costura CLI (--upgrade --with-finops vs --force --with-finops) preserva modelos locais e resolve famílias Google 3.8, 4 e Nano Banana 3 (GF-04, GF-06)', () => {
+    const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+    const initScript = path.join(repoRoot, 'bin', 'init-harness.mjs');
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-finops-upgrade-'));
+    try {
+      fs.writeFileSync(path.join(tmpDir, 'package.json'), JSON.stringify({ name: 'finops-upgrade-cli', version: '1.0.0' }));
+      const pricingDest = path.join(tmpDir, 'configs', 'finops-pricing.json');
+      fs.mkdirSync(path.dirname(pricingDest), { recursive: true });
+      fs.writeFileSync(
+        pricingDest,
+        JSON.stringify({
+          schemaVersion: 1,
+          updatedAt: '2026-12-10',
+          aliases: { 'heldora-alias': 'heldora-custom-model' },
+          models: {
+            'heldora-custom-model': { provider: 'google', modality: 'text', billingMode: 'token', tierLabel: 'Custom', locked: true, rates: { input: 0.25, cacheRead: 0.02, output: 1.0 } },
+          },
+        }, null, 2),
+        'utf8',
+      );
+
+      execFileSync(
+        process.execPath,
+        [initScript, '--target', tmpDir, '--upgrade', '--with-finops', '--offline', '--skip-skills', '--skip-global-duplicates'],
+        { stdio: 'ignore' },
+      );
+
+      const upgraded = JSON.parse(fs.readFileSync(pricingDest, 'utf8'));
+      assert.ok(upgraded.models['heldora-custom-model'], 'Modelo customizado local deve ser preservado no --upgrade');
+      assert.equal(upgraded.aliases['nano-banana-3'], 'gemini-nano-banana-3');
+
+      const requiredModels = [
+        'gemini-decision-1',
+        'gemini-2.0-flash',
+        'gemini-nano-banana-3',
+        'nano-banana-3',
+        'gemini-3.1-flash-lite-image',
+        'gemini-3.8-flash',
+        'gemini-3.8-flash-tts',
+        'gemini-3.8-flash-lite-tts',
+        'gemini-4-carbon',
+        'gemini-4-argon',
+        'gemini-4-neon',
+        'gemini-4-hydrogen',
+      ];
+      for (const modelId of requiredModels) {
+        const resolved = resolveModelPricing(modelId, { rootDir: tmpDir, referenceDate: '2026-12-09' });
+        assert.equal(resolved.matched, true, `Modelo Google esperado no catálogo mesclado: ${modelId}`);
+      }
+
+      execFileSync(
+        process.execPath,
+        [initScript, '--target', tmpDir, '--force', '--with-finops', '--offline', '--skip-skills', '--skip-global-duplicates'],
+        { stdio: 'ignore' },
+      );
+      const forced = JSON.parse(fs.readFileSync(pricingDest, 'utf8'));
+      assert.equal(forced.models['heldora-custom-model'], undefined, '--force deve sobrescrever com snapshot exato do template');
+      assert.ok(forced.models['gemini-decision-1'], 'Template atualizado deve conter gemini-decision-1');
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('BDD-05: syncDetectedStacksToConfig reconhece comando equivalente com flags extras (-- --maxWorkers=4) sem duplicar gate', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-autosync-prefix-'));
+    try {
+      const frontendDir = path.join(tmpDir, 'frontend');
+      fs.mkdirSync(frontendDir, { recursive: true });
+      fs.writeFileSync(path.join(frontendDir, 'package.json'), JSON.stringify({ name: 'fe', scripts: { test: 'vitest run' } }));
+      const configPath = path.join(tmpDir, 'harness.config.json');
+      fs.writeFileSync(
+        configPath,
+        JSON.stringify({
+          harness: 'aegis-harness',
+          gates: [
+            { name: 'Frontend/Node Tests (frontend)', command: 'npm --prefix frontend test -- --maxWorkers=4' },
+          ],
+        }, null, 2),
+        'utf8',
+      );
+
+      const added = syncDetectedStacksToConfig(tmpDir, configPath);
+      assert.deepEqual(added, []);
+      const afterCfg = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+      assert.equal(afterCfg.gates.length, 1);
+    } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });

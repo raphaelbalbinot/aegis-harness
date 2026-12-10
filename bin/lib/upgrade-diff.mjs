@@ -7,6 +7,8 @@ import { writeTextResilient } from './skill-sync.mjs';
 const HEADING_RE = /^(#{2,3})\s+(.+)$/;
 const TOPIC_RE = /^(?:(?:#{2,3})\s+(.+)|(?:(?:\d+\.|[-*])\s+\*\*([^*]+)\*\*))/;
 const CODE_FENCE_RE = /^\s*```/;
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const MIN_WORD_LENGTH = 4;
 const MIN_TOPIC_WORDS = 2;
 const MIN_SHARED_WORDS = 2;
@@ -230,4 +232,92 @@ export async function resolveUpgradeDiffInteractive({ targetPath, relPath, local
   } finally {
     rl.close();
   }
+}
+
+function isPlainObject(value) {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+function isIsoDate(value) {
+  return typeof value === 'string' && ISO_DATE_RE.test(value);
+}
+
+function readJsonCatalogSafe(filePath) {
+  try {
+    const raw = fs.readFileSync(filePath, 'utf8').replace(/^\uFEFF/, '');
+    const parsed = JSON.parse(raw);
+    return isPlainObject(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function mergeSafeRecord(existingMap, templateMap, templateIsNewer) {
+  const primary = templateIsNewer ? existingMap : templateMap;
+  const override = templateIsNewer ? templateMap : existingMap;
+  const result = {};
+  for (const source of [primary, override]) {
+    if (!isPlainObject(source)) continue;
+    for (const [key, val] of Object.entries(source)) {
+      if (!FORBIDDEN_KEYS.has(key)) result[key] = val;
+    }
+  }
+  return result;
+}
+
+function mergeUniqueStrings(first, second) {
+  const seen = new Set();
+  for (const list of [first, second]) {
+    if (!Array.isArray(list)) continue;
+    for (const item of list) {
+      if (typeof item === 'string' && item.trim()) seen.add(item);
+    }
+  }
+  return Array.from(seen);
+}
+
+/**
+ * Mescla de forma não-destrutiva o catálogo `finops-pricing.json` local com o template do Aegis.
+ * Preserva 100% dos modelos/aliases extras do projeto e usa `updatedAt` ISO para chaves compartilhadas.
+ * @param {Record<string, any>} existingCatalog
+ * @param {Record<string, any>} templateCatalog
+ */
+export function mergeFinopsPricingCatalog(existingCatalog, templateCatalog) {
+  const local = isPlainObject(existingCatalog) ? existingCatalog : {};
+  const tpl = isPlainObject(templateCatalog) ? templateCatalog : {};
+  const localDate = local.updatedAt;
+  const tplDate = tpl.updatedAt;
+  const templateIsNewer = isIsoDate(tplDate) && (!isIsoDate(localDate) || tplDate > localDate);
+  const updatedAt = templateIsNewer ? tplDate : (localDate ?? tplDate ?? '');
+  const merged = mergeSafeRecord(local, tpl, false);
+  merged.updatedAt = updatedAt;
+  merged.sources = mergeUniqueStrings(local.sources, tpl.sources);
+  merged.aliases = mergeSafeRecord(local.aliases, tpl.aliases, templateIsNewer);
+  merged.models = mergeSafeRecord(local.models, tpl.models, templateIsNewer);
+  return merged;
+}
+
+/**
+ * Instala ou atualiza `configs/finops-pricing.json` de forma não-destrutiva em `--upgrade` (sobrescreve apenas com `--force`).
+ * @param {string} srcFile
+ * @param {string} destFile
+ * @param {{ force?: boolean; upgrade?: boolean }} [options]
+ * @returns {boolean}
+ */
+export function installFinopsPricingCatalog(srcFile, destFile, { force = false, upgrade = false } = {}) {
+  if (!fs.existsSync(srcFile)) return false;
+  if (!fs.existsSync(destFile) || force) {
+    fs.mkdirSync(path.dirname(destFile), { recursive: true });
+    writeTextResilient(destFile, fs.readFileSync(srcFile, 'utf8'));
+    return true;
+  }
+  if (!upgrade) return false;
+  const existing = readJsonCatalogSafe(destFile);
+  const template = readJsonCatalogSafe(srcFile);
+  if (!existing || !template) return false;
+  const mergedText = `${JSON.stringify(mergeFinopsPricingCatalog(existing, template), null, 2)}\n`;
+  const currentNormalized = fs.readFileSync(destFile, 'utf8').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
+  if (currentNormalized === mergedText) return false;
+  writeTextResilient(destFile, mergedText);
+  return true;
 }

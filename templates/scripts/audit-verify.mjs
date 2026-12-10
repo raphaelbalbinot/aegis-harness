@@ -591,7 +591,7 @@ export function syncDetectedStacksToConfig(repoRoot, configPath) {
   if (config.autoSyncStacks === false) return [];
   const existing = Array.isArray(config.gates) ? config.gates : [];
   const existingCmds = existing.map((g) => (typeof g?.command === 'string' ? g.command.trim() : ''));
-  const hasEquivalentGate = (cmd) => existingCmds.some((e) => e === cmd || Boolean(AUTOSYNC_TOOL_EQUIV[cmd]?.test(e)));
+  const hasEquivalentGate = (cmd) => existingCmds.some((e) => e === cmd || e.startsWith(`${cmd} `) || Boolean(AUTOSYNC_TOOL_EQUIV[cmd]?.test(e)));
   const discovered = [...detectManifestGatesInDir(repoRoot, '')];
   for (const relSub of collectAutoSyncCandidateRelDirs(repoRoot)) {
     discovered.push(...detectManifestGatesInDir(path.join(repoRoot, relSub), relSub));
