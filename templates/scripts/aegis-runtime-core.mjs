@@ -289,7 +289,7 @@ export function writeJsonAtomic(filePath, payload, options = {}) {
 export function readJsonSafe(filePath, fallback = null) {
   if (!fs.existsSync(filePath)) return fallback;
   try {
-    return JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    return JSON.parse(fs.readFileSync(filePath, 'utf8').replace(/^\uFEFF/, ''));
   } catch (err) {
     if (process.env.AEGIS_DEBUG === '1') {
       process.stderr.write(`${JSON.stringify({ event: 'json_read_warn', filePath, error: String(err) })}\n`);

@@ -33,7 +33,7 @@ function readBoundaryConfig(rootDir) {
   const cfgPath = path.join(rootDir, 'harness.config.json');
   if (!fs.existsSync(cfgPath)) return defaults;
   try {
-    const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+    const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8').replace(/^\uFEFF/, ''));
     const raw = cfg?.architectureBoundaries;
     if (!raw || typeof raw !== 'object') return defaults;
     const pureLayers = Array.isArray(raw.pureLayers) ? raw.pureLayers.map(String) : DEFAULT_PURE_LAYERS;

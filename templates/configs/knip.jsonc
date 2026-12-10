@@ -3,7 +3,11 @@
   "ignore": [
     "scripts/**",
     ".agents/**",
-    ".agent/**"
+    ".agent/**",
+    ".opencode/**"
+  ],
+  "ignoreDependencies": [
+    "@ast-grep/cli"
   ],
   "ignoreBinaries": [
     "where.exe"

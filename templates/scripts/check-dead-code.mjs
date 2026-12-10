@@ -25,7 +25,7 @@ function readDeadCodeConfig(rootDir) {
   const cfgPath = path.join(rootDir, 'harness.config.json');
   if (!fs.existsSync(cfgPath)) return defaults;
   try {
-    const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+    const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8').replace(/^\uFEFF/, ''));
     const raw = cfg?.deadCode;
     if (!raw || typeof raw !== 'object') return defaults;
     return {
@@ -92,7 +92,7 @@ function readPackageEntrypoints(rootDir) {
   const pkgPath = path.join(rootDir, 'package.json');
   if (!fs.existsSync(pkgPath)) return entries;
   try {
-    const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
+    const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8').replace(/^\uFEFF/, ''));
     const addRel = (val) => {
       if (typeof val === 'string') entries.add(path.resolve(rootDir, val));
     };

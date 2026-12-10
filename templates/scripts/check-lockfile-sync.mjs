@@ -78,7 +78,7 @@ function collectWorkspaceErrors(rootDir, workspaces, lockPackages) {
     ...workspaces.map((ws) => ({ key: ws, dir: path.join(rootDir, ws), label: `workspace ${ws}` })),
   ];
   for (const pkgSpec of entries) {
-    const pkgJson = JSON.parse(fs.readFileSync(path.join(pkgSpec.dir, 'package.json'), 'utf8'));
+    const pkgJson = JSON.parse(fs.readFileSync(path.join(pkgSpec.dir, 'package.json'), 'utf8').replace(/^\uFEFF/, ''));
     const lockEntry = lockPackages[pkgSpec.key] ?? null;
     if (!lockEntry) {
       errors.push(`Workspace "${pkgSpec.key}" ausente em package-lock.json.`);
@@ -159,7 +159,7 @@ function validateAlternativeJsLock(rootDir, rootPkgPath, altLockName) {
   if (isStaleLockfile(rootPkgPath, altLockPath)) {
     return [`[LOCKFILE] ${altLockName} desatualizado em relação a package.json.`];
   }
-  const rootPkg = JSON.parse(fs.readFileSync(rootPkgPath, 'utf8'));
+  const rootPkg = JSON.parse(fs.readFileSync(rootPkgPath, 'utf8').replace(/^\uFEFF/, ''));
   const workspaces = expandWorkspacePatterns(rootDir, rootPkg.workspaces);
   return workspaces
     .filter((ws) => isStaleLockfile(path.join(rootDir, ws, 'package.json'), altLockPath))
@@ -175,8 +175,8 @@ function collectJsLockErrors(rootDir, rootPkgPath) {
     }
     return { errors: presentAlts.flatMap((alt) => validateAlternativeJsLock(rootDir, rootPkgPath, alt)), lockfile: presentAlts[0] };
   }
-  const rootPkg = JSON.parse(fs.readFileSync(rootPkgPath, 'utf8'));
-  const lockfile = JSON.parse(fs.readFileSync(npmLockPath, 'utf8'));
+  const rootPkg = JSON.parse(fs.readFileSync(rootPkgPath, 'utf8').replace(/^\uFEFF/, ''));
+  const lockfile = JSON.parse(fs.readFileSync(npmLockPath, 'utf8').replace(/^\uFEFF/, ''));
   const workspaces = expandWorkspacePatterns(rootDir, rootPkg.workspaces);
   return { errors: collectWorkspaceErrors(rootDir, workspaces, lockfile.packages ?? {}), lockfile: 'package-lock.json' };
 }

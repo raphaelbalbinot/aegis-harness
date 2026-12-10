@@ -60,31 +60,47 @@ function sanitizeBranchName(branch) {
   return cleaned;
 }
 
+const GIT_MAX_ATTEMPTS = 3;
+const GIT_RETRY_DELAY_MS = 150;
+const SLEEP_INT32_BYTES = 4;
+
+function execGitWithRetry(args, options) {
+  for (let attempt = 1; attempt <= GIT_MAX_ATTEMPTS; attempt += 1) {
+    try {
+      return execFileSync('git', args, options);
+    } catch (err) {
+      if (attempt === GIT_MAX_ATTEMPTS) throw err;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(SLEEP_INT32_BYTES)), 0, 0, attempt * GIT_RETRY_DELAY_MS);
+    }
+  }
+  return '';
+}
+
 function resolveRemoteHeadSha(repoUrl, branch) {
   const ref = `refs/heads/${sanitizeBranchName(branch)}`;
-  const output = execFileSync(
-    'git',
+  const output = String(execGitWithRetry(
     ['ls-remote', '--', repoUrl, ref],
     { encoding: 'utf8', timeout: GIT_TIMEOUT_MS, shell: false },
-  ).trim();
+  )).trim();
   const firstLine = output.split(/\r?\n/)[0] ?? '';
   const sha = firstLine.split(/\s+/)[0] ?? '';
   return /^[0-9a-f]{40}$/i.test(sha) ? sha.toLowerCase() : '';
 }
 
 function cloneUpstreamToTemp(upstream) {
-  const tempCloneDir = fs.mkdtempSync(path.join(os.tmpdir(), `aegis-sync-${upstream.id}-`));
-  try {
-    execFileSync(
-      'git',
-      ['clone', '--depth', '1', '--branch', sanitizeBranchName(upstream.branch), '--', upstream.repo, tempCloneDir],
-      { stdio: 'ignore', timeout: GIT_TIMEOUT_MS, shell: false },
-    );
-    return tempCloneDir;
-  } catch (err) {
-    cleanupTempDir(tempCloneDir);
-    throw err;
+  const args = ['clone', '--depth', '1', '--branch', sanitizeBranchName(upstream.branch), '--', upstream.repo];
+  for (let attempt = 1; attempt <= GIT_MAX_ATTEMPTS; attempt += 1) {
+    const tempCloneDir = fs.mkdtempSync(path.join(os.tmpdir(), `aegis-sync-${upstream.id}-`));
+    try {
+      execFileSync('git', [...args, tempCloneDir], { stdio: 'ignore', timeout: GIT_TIMEOUT_MS, shell: false });
+      return tempCloneDir;
+    } catch (err) {
+      cleanupTempDir(tempCloneDir);
+      if (attempt === GIT_MAX_ATTEMPTS) throw err;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(SLEEP_INT32_BYTES)), 0, 0, attempt * GIT_RETRY_DELAY_MS);
+    }
   }
+  throw new Error(`Falha ao clonar ${upstream.id}`);
 }
 
 function stageUpstreamSkills(upstream, tempCloneDir, stageRoot) {

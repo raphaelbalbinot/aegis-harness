@@ -6,6 +6,9 @@ import os from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { consolidateSkillHubs, copyTemplateScripts, detectAllProjectStacks, detectProjectStack, formatOptionalToolsHint, installGitPreCommitHook } from '../../bin/init-harness.mjs';
+import { readJsonSafe } from '../../templates/scripts/aegis-runtime-core.mjs';
+import { syncDetectedStacksToConfig } from '../../templates/scripts/audit-verify.mjs';
+import { checkJsDeadCode } from '../../templates/scripts/check-dead-code.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -631,7 +634,7 @@ describe('Aegis Harness v2.2 — Multi-Agent & Multi-OS Bootstrapper (Fatia 6)',
       // 2. Simula estado legado antes do upgrade + core.hooksPath = .githooks + upgrade anterior interrompido (apenas arquivos Aegis dirty)
       gitExec(tmpRoot, ['config', 'core.hooksPath', '.githooks']);
       fs.writeFileSync(path.join(tmpRoot, 'AGENTS.md'), '# Minha Constituição Customizada\n\n## Seção Própria\nRegra local.\n', 'utf8');
-      fs.writeFileSync(path.join(tmpRoot, 'harness.config.json'), JSON.stringify({
+      fs.writeFileSync(path.join(tmpRoot, 'harness.config.json'), `\uFEFF${JSON.stringify({
         harness: 'aegis-harness',
         version: '2.1.0',
         customFlag: true,
@@ -640,7 +643,7 @@ describe('Aegis Harness v2.2 — Multi-Agent & Multi-OS Bootstrapper (Fatia 6)',
           { name: 'Lock', command: 'node .agent/scripts/check-lockfile-sync.mjs' },
           { name: 'TS Backend', command: 'npx tsc --noEmit -p backend/tsconfig.json' },
         ],
-      }, null, 2), 'utf8');
+      }, null, 2)}`, 'utf8');
       fs.mkdirSync(path.join(tmpRoot, '.agent'), { recursive: true });
       fs.writeFileSync(path.join(tmpRoot, '.agent', 'hooks.json'), '{"aegis-governance-guard":{"enabled":true}}', 'utf8');
       const retiredSkillMd = path.join(tmpRoot, '.agents', 'skills', 'archify', 'SKILL.md');
@@ -669,6 +672,15 @@ describe('Aegis Harness v2.2 — Multi-Agent & Multi-OS Bootstrapper (Fatia 6)',
       assert.equal(upgradedCfg.gates[0].command, 'npx ast-grep scan');
       assert.equal(upgradedCfg.gates[1].command, 'node .agents/scripts/check-lockfile-sync.mjs');
       assert.equal(upgradedCfg.gates[2].command, 'npx tsc --noEmit --project backend/tsconfig.json');
+      // Valida tolerância direta a UTF-8 BOM (\uFEFF do PowerShell 5.1) em package.json e harness.config.json (GF-02)
+      const bomPkgPath = path.join(tmpRoot, 'package.json');
+      const bomCfgPath = path.join(tmpRoot, 'harness.config.json');
+      fs.writeFileSync(bomPkgPath, `\uFEFF${JSON.stringify({ name: 'bom-app', scripts: { test: 'node --test' } })}`, 'utf8');
+      fs.writeFileSync(bomCfgPath, `\uFEFF${fs.readFileSync(bomCfgPath, 'utf8')}`, 'utf8');
+      assert.equal(readJsonSafe(bomCfgPath, null)?.version, '2.3.0', 'readJsonSafe deve aceitar UTF-8 BOM');
+      assert.equal(detectProjectStack(tmpRoot).language, 'javascript', 'detectProjectStack deve aceitar package.json com UTF-8 BOM');
+      assert.ok(Array.isArray(syncDetectedStacksToConfig(tmpRoot, bomCfgPath)), 'syncDetectedStacksToConfig deve aceitar harness.config.json/package.json com UTF-8 BOM');
+      assert.equal(checkJsDeadCode(tmpRoot).ok, true, 'checkJsDeadCode deve aceitar package.json/harness.config.json com UTF-8 BOM');
     } finally {
       fs.rmSync(tmpRoot, { recursive: true, force: true });
     }

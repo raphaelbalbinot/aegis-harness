@@ -69,7 +69,7 @@ function loadGateCache(repoRoot) {
   const cachePath = resolveGitCachePath(repoRoot);
   if (!cachePath || !fs.existsSync(cachePath)) return { cachePath, entries: {} };
   try {
-    const parsed = JSON.parse(fs.readFileSync(cachePath, 'utf8'));
+    const parsed = JSON.parse(fs.readFileSync(cachePath, 'utf8').replace(/^\uFEFF/, ''));
     return { cachePath, entries: parsed && typeof parsed === 'object' ? parsed : {} };
   } catch {
     return { cachePath, entries: {} };
@@ -163,7 +163,7 @@ function loadBaselineFile(repoRoot) {
   const baselinePath = path.join(repoRoot, '.aegis-baseline.json');
   if (!fs.existsSync(baselinePath)) return { baselinePath, entries: {} };
   try {
-    const parsed = JSON.parse(fs.readFileSync(baselinePath, 'utf8'));
+    const parsed = JSON.parse(fs.readFileSync(baselinePath, 'utf8').replace(/^\uFEFF/, ''));
     return { baselinePath, entries: parsed?.gates && typeof parsed.gates === 'object' ? parsed.gates : {} };
   } catch (err) {
     process.stderr.write(`[WARN] Falha ao ler .aegis-baseline.json: ${err.message}\n`);
@@ -488,7 +488,7 @@ function detectJsAndPyGates(dirPath, relPrefix, suffix) {
   const pkgPath = path.join(dirPath, 'package.json');
   if (fs.existsSync(pkgPath)) {
     try {
-      const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
+      const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8').replace(/^\uFEFF/, ''));
       if (pkg.scripts?.test) {
         const cmd = relPrefix ? `npm --prefix ${relPrefix} test` : 'npm test';
         gates.push({ name: `Automated Test Suite${suffix}`, command: cmd });
@@ -547,7 +547,7 @@ function readRootWorkspacePatterns(repoRoot) {
   const pkgPath = path.join(repoRoot, 'package.json');
   if (!fs.existsSync(pkgPath)) return [];
   try {
-    const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
+    const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8').replace(/^\uFEFF/, ''));
     const raw = Array.isArray(pkg?.workspaces) ? pkg.workspaces : pkg?.workspaces?.packages;
     return Array.isArray(raw) ? raw.filter((item) => typeof item === 'string') : [];
   } catch {
@@ -587,7 +587,7 @@ function collectAutoSyncCandidateRelDirs(repoRoot) {
  */
 export function syncDetectedStacksToConfig(repoRoot, configPath) {
   if (!fs.existsSync(configPath)) return [];
-  const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+  const config = JSON.parse(fs.readFileSync(configPath, 'utf8').replace(/^\uFEFF/, ''));
   if (config.autoSyncStacks === false) return [];
   const existing = Array.isArray(config.gates) ? config.gates : [];
   const existingCmds = existing.map((g) => (typeof g?.command === 'string' ? g.command.trim() : ''));
@@ -617,7 +617,7 @@ function loadVerifiedConfig(repoRoot) {
   if (addedGates.length > 0) {
     process.stdout.write(`${JSON.stringify({ event: 'stack_autosync_added', added: addedGates.map((g) => g.command) })}\n`);
   }
-  const config = JSON.parse(fs.readFileSync(configPath, 'utf-8'));
+  const config = JSON.parse(fs.readFileSync(configPath, 'utf-8').replace(/^\uFEFF/, ''));
   const gates = Array.isArray(config.gates) ? config.gates : [];
   if (gates.length === 0) process.exit(1);
   return { config, gates };

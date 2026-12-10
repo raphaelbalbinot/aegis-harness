@@ -173,7 +173,7 @@ function readProjectDeps(targetDir) {
   const pkgPath = path.join(targetDir, 'package.json');
   if (!fs.existsSync(pkgPath)) return {};
   try {
-    const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
+    const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8').replace(/^\uFEFF/, ''));
     return { ...(pkg.dependencies ?? {}), ...(pkg.devDependencies ?? {}) };
   } catch {
     return {};
@@ -198,7 +198,7 @@ function discoverTestDomains(targetDir) {
 
 function buildJsStackProfile(targetDir, hasFile, { scriptsPrefix = '.agents/scripts' } = {}) {
   const language = hasFile('tsconfig.json') ? 'typescript' : 'javascript';
-  const pkg = JSON.parse(fs.readFileSync(path.join(targetDir, 'package.json'), 'utf8'));
+  const pkg = JSON.parse(fs.readFileSync(path.join(targetDir, 'package.json'), 'utf8').replace(/^\uFEFF/, ''));
   const deps = { ...(pkg.dependencies ?? {}), ...(pkg.devDependencies ?? {}) };
   const frameworks = JS_FRAMEWORK_LABELS.filter(([dep]) => Boolean(deps[dep])).map(([, label]) => label);
   const deadCodeGate = deps.knip
@@ -308,7 +308,7 @@ function readPackageWorkspaceGlobs(targetDir) {
   const pkgPath = path.join(targetDir, 'package.json');
   if (!fs.existsSync(pkgPath)) return [];
   try {
-    const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
+    const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8').replace(/^\uFEFF/, ''));
     if (Array.isArray(pkg.workspaces)) return pkg.workspaces.map(String);
     if (Array.isArray(pkg.workspaces?.packages)) return pkg.workspaces.packages.map(String);
   } catch {
@@ -362,7 +362,7 @@ function expandWorkspaceCandidateDirs(targetDir) {
 function buildSubdirJsProfile(dirPath, relPrefix) {
   const hasTs = fs.existsSync(path.join(dirPath, 'tsconfig.json'));
   const language = hasTs ? 'typescript' : 'javascript';
-  const pkg = JSON.parse(fs.readFileSync(path.join(dirPath, 'package.json'), 'utf8'));
+  const pkg = JSON.parse(fs.readFileSync(path.join(dirPath, 'package.json'), 'utf8').replace(/^\uFEFF/, ''));
   const deps = { ...(pkg.dependencies ?? {}), ...(pkg.devDependencies ?? {}) };
   const frameworks = JS_FRAMEWORK_LABELS.filter(([dep]) => Boolean(deps[dep])).map(([, label]) => label);
   const summary = frameworks.length > 0 ? frameworks.join(', ') : language.toUpperCase();
@@ -763,7 +763,7 @@ function reconcileJsSensorGates(gates, stackGates) {
 
 function backfillMissingGatesOnUpgrade(cfgPath, stack, { agentDirName = '.agents', explicitAgentHost = '' } = {}) {
   try {
-    const existing = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+    const existing = JSON.parse(fs.readFileSync(cfgPath, 'utf8').replace(/^\uFEFF/, ''));
     if (!existing || typeof existing !== 'object') return;
     const managedNames = getManagedScriptNames();
     const rawGates = Array.isArray(existing.gates) && existing.gates.length > 0 ? existing.gates : stack.gates;

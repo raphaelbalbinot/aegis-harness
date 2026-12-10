@@ -260,7 +260,7 @@ function extractRawMutationRunner(repoRoot, overrideRunner) {
     const configPath = path.join(repoRoot, 'harness.config.json');
     if (!fs.existsSync(configPath)) return null;
     try {
-      const parsed = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+      const parsed = JSON.parse(fs.readFileSync(configPath, 'utf8').replace(/^\uFEFF/, ''));
       raw = parsed?.mutationRunner;
     } catch {
       return null;
@@ -295,7 +295,7 @@ function resolveVenvPythonRunner(repoRoot, chosenRel) {
 function readJsRunnerFromPkg(pkgPath) {
   if (!fs.existsSync(pkgPath)) return '';
   try {
-    const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
+    const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8').replace(/^\uFEFF/, ''));
     const allDeps = { ...(pkg.dependencies ?? {}), ...(pkg.devDependencies ?? {}) };
     const testScript = String(pkg.scripts?.test ?? '');
     if (allDeps.vitest || /\bvitest\b/i.test(testScript)) return 'vitest';
@@ -644,7 +644,7 @@ function readMutationCache(gitDir, cacheKey) {
   const cachePath = path.join(gitDir, 'aegis-mutation-cache.json');
   if (!fs.existsSync(cachePath)) return null;
   try {
-    const parsed = JSON.parse(fs.readFileSync(cachePath, 'utf8'));
+    const parsed = JSON.parse(fs.readFileSync(cachePath, 'utf8').replace(/^\uFEFF/, ''));
     if (parsed?.key === cacheKey && parsed?.result) return parsed.result;
   } catch {
     return null;
