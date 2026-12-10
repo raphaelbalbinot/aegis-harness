@@ -5,6 +5,7 @@ title: "fix(escopo): "
 labels: ["bug"]
 assignees: []
 ---
+<!-- aegis:managed — NÃO edite; crie templates próprios em .github/ISSUE_TEMPLATE/ se necessário -->
 
 ## 🔍 Contexto, Sintoma e Causa Raiz
 

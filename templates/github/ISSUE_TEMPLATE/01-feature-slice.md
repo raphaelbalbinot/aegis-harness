@@ -5,6 +5,7 @@ title: "feat(escopo): "
 labels: ["enhancement"]
 assignees: []
 ---
+<!-- aegis:managed — NÃO edite; crie templates próprios em .github/ISSUE_TEMPLATE/ se necessário -->
 
 ## 🎯 Objetivo
 

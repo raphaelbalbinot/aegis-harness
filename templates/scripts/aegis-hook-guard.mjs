@@ -38,6 +38,10 @@ const DRAFT_HEADER_LINES = 5;
 const MIN_CONFIDENCE_PCT = 95;
 const MIN_MULTI_SLICE_COUNT = 2;
 const MIN_DAG_SLICES_FOR_BDD_CHECK = 3;
+const MANAGED_HEADER_READ_BYTES = 2048;
+const MANAGED_MARKER_RE = /^(?:\uFEFF)?\s*(?:<!--\s*aegis:managed\b|#\s*aegis:managed\b)/im;
+const MANAGED_SURFACE_RE = /^(?:AGENTS\.md|CLAUDE\.md|\.agents?\/rules\/[^/]+\.md|\.github\/ISSUE_TEMPLATE\/.+|\.kiro\/steering\/[^/]+\.md)$/i;
+const INLINE_MANAGED_CANDIDATE_RE = /[A-Za-z0-9_./\\:-]*(?:AGENTS\.md|CLAUDE\.md|\.agents?[/\\]rules[/\\][^\s"'`();,]+|\.github[/\\]ISSUE_TEMPLATE[/\\][^\s"'`();,]+|\.kiro[/\\]steering[/\\][^\s"'`();,]+)/gi;
 
 export const MAX_RULE_FILE_BYTES = RULE_BUDGET_KB * BYTES_PER_KB;
 
@@ -553,11 +557,59 @@ function evaluatePlanSubmission(normReq) {
   return buildAllowDecision();
 }
 
+function isAegisSourceRepository(repoRoot) {
+  if (!fs.existsSync(path.join(repoRoot, 'bin', 'init-harness.mjs'))) return false;
+  if (!fs.existsSync(path.join(repoRoot, 'templates', 'AGENTS.template.md'))) return false;
+  return readJsonSafe(path.join(repoRoot, 'package.json'), null)?.name === 'aegis-harness';
+}
+
+function readFileHeaderBytes(absFile, maxBytes = MANAGED_HEADER_READ_BYTES) {
+  const fd = fs.openSync(absFile, 'r');
+  try {
+    const buf = Buffer.alloc(maxBytes);
+    const bytesRead = fs.readSync(fd, buf, 0, maxBytes, 0);
+    return buf.subarray(0, bytesRead).toString('utf8');
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+function isManagedAegisFile({ filePath, repoRoot, cwd = repoRoot }) {
+  if (!filePath || process.env.AEGIS_ALLOW_GUARDRAIL_EDIT === '1') return false;
+  if (isAegisSourceRepository(repoRoot) || isInsideRepoTemplatesDir(filePath, repoRoot)) return false;
+  const absRoot = resolveCanonicalTarget(process.cwd(), repoRoot);
+  const absTarget = resolveCanonicalTarget(cwd, filePath);
+  const relPosix = path.relative(absRoot, absTarget).replace(/\\/g, '/');
+  if (!relPosix || relPosix.startsWith('..') || path.isAbsolute(relPosix)) return false;
+  if (!MANAGED_SURFACE_RE.test(relPosix)) return false;
+  try {
+    if (!fs.existsSync(absTarget) || !fs.statSync(absTarget).isFile()) return false;
+    return MANAGED_MARKER_RE.test(readFileHeaderBytes(absTarget));
+  } catch {
+    return false;
+  }
+}
+
+function buildManagedFileDenyMessage(targetPath) {
+  return `Proteção Aegis Managed: "${targetPath}" contém o marcador aegis:managed e é gerenciado pelo Aegis Harness. Grave customizações do projeto ou /learn em .agents/rules/project-<tema>.md.`;
+}
+
+function findManagedTargetInInlineEval(rawCommand, repoRoot, cwd) {
+  for (const match of rawCommand.matchAll(INLINE_MANAGED_CANDIDATE_RE)) {
+    const candidate = match[0];
+    if (isManagedAegisFile({ filePath: candidate, repoRoot, cwd })) return candidate;
+  }
+  return '';
+}
+
 function evaluateWriteGuard(normReq) {
   if (!normReq.filePath) return null;
   const repoRoot = resolveRepoRoot(normReq.cwd);
   if (isProtectedGuardrailPath(normReq.filePath, repoRoot)) {
     return buildDenyDecision(`Proteção de Guardrail (F-07): edição autônoma bloqueada em ${normReq.filePath}.`);
+  }
+  if (isManagedAegisFile({ filePath: normReq.filePath, repoRoot, cwd: normReq.cwd })) {
+    return buildDenyDecision(buildManagedFileDenyMessage(normReq.filePath));
   }
   const normPath = normReq.filePath.replace(/\\/g, '/');
   if (normPath === 'implementation_plan.md' || normPath.endsWith('/implementation_plan.md')) {
@@ -599,69 +651,69 @@ function consumeShellOperator(cmd, idx, prevChar) {
   return null;
 }
 
+function advanceShellToken({ cleaned, idx, state }) {
+  const ch = cleaned[idx];
+  if (ch === '"' || ch === "'") {
+    const span = readShellQuoteSpan(cleaned, idx);
+    return { nextIdx: span.nextIdx, state: { buf: state.buf + span.text, hasWord: true }, emitted: [] };
+  }
+  if (ch === ' ' || ch === '\t') {
+    const emitted = state.hasWord ? [{ kind: /** @type {const} */ ('word'), value: state.buf }] : [];
+    return { nextIdx: idx + 1, state: { buf: '', hasWord: false }, emitted };
+  }
+  const op = consumeShellOperator(cleaned, idx, idx > 0 ? cleaned[idx - 1] : '');
+  if (op) {
+    const isFdPrefix = op.kind === 'redirect' && /^(?:\d+|\*)$/.test(state.buf);
+    const emitted = [];
+    if (state.hasWord && !isFdPrefix) emitted.push({ kind: /** @type {const} */ ('word'), value: state.buf });
+    emitted.push({ kind: op.kind, value: ch });
+    return { nextIdx: idx + op.step, state: { buf: '', hasWord: false }, emitted };
+  }
+  return { nextIdx: idx + 1, state: { buf: state.buf + ch, hasWord: true }, emitted: [] };
+}
+
 function tokenizeShellCommand(rawCommand) {
   const cleaned = rawCommand.replace(/\d*>&(?:\d+|-)/g, ' ').replace(/&>\s*(?:\/dev\/null|NUL|\$null)\b/gi, ' ');
   /** @type {Array<{ kind: 'word' | 'redirect' | 'sep'; value: string }>} */
   const tokens = [];
-  let buf = '';
-  let hasWord = false;
+  let state = { buf: '', hasWord: false };
   let idx = 0;
   while (idx < cleaned.length) {
-    const ch = cleaned[idx];
-    if (ch === '"' || ch === "'") {
-      const span = readShellQuoteSpan(cleaned, idx);
-      buf += span.text;
-      hasWord = true;
-      idx = span.nextIdx;
-      continue;
-    }
-    if (ch === ' ' || ch === '\t') {
-      if (hasWord) tokens.push({ kind: 'word', value: buf });
-      buf = '';
-      hasWord = false;
-      idx += 1;
-      continue;
-    }
-    const op = consumeShellOperator(cleaned, idx, idx > 0 ? cleaned[idx - 1] : '');
-    if (op) {
-      const isFdPrefix = op.kind === 'redirect' && /^(?:\d+|\*)$/.test(buf);
-      if (hasWord && !isFdPrefix) tokens.push({ kind: 'word', value: buf });
-      tokens.push({ kind: op.kind, value: ch });
-      buf = '';
-      hasWord = false;
-      idx += op.step;
-      continue;
-    }
-    buf += ch;
-    hasWord = true;
-    idx += 1;
+    const step = advanceShellToken({ cleaned, idx, state });
+    tokens.push(...step.emitted);
+    idx = step.nextIdx;
+    state = step.state;
   }
-  if (hasWord) tokens.push({ kind: 'word', value: buf });
+  if (state.hasWord) tokens.push({ kind: 'word', value: state.buf });
   return tokens;
+}
+
+function consumeRedirectToken(tokens, idx) {
+  const nextTok = tokens[idx + 1];
+  if (!nextTok || nextTok.kind !== 'word') return { nextIdx: idx, redirect: '' };
+  const redirect = NULL_REDIRECT_SINKS.has(nextTok.value.toLowerCase()) ? '' : nextTok.value;
+  return { nextIdx: idx + 1, redirect };
 }
 
 function splitTokensIntoSegments(tokens) {
   /** @type {Array<{ words: string[]; redirects: string[] }>} */
   const segments = [];
   let current = { words: [], redirects: [] };
+  const hasContent = (seg) => seg.words.length > 0 || seg.redirects.length > 0;
   for (let idx = 0; idx < tokens.length; idx += 1) {
     const tok = tokens[idx];
     if (tok.kind === 'sep') {
-      if (current.words.length > 0 || current.redirects.length > 0) segments.push(current);
+      if (hasContent(current)) segments.push(current);
       current = { words: [], redirects: [] };
-      continue;
+    } else if (tok.kind === 'redirect') {
+      const res = consumeRedirectToken(tokens, idx);
+      if (res.redirect) current.redirects.push(res.redirect);
+      idx = res.nextIdx;
+    } else {
+      current.words.push(tok.value);
     }
-    if (tok.kind === 'redirect') {
-      const nextTok = tokens[idx + 1];
-      if (nextTok && nextTok.kind === 'word') {
-        if (!NULL_REDIRECT_SINKS.has(nextTok.value.toLowerCase())) current.redirects.push(nextTok.value);
-        idx += 1;
-      }
-      continue;
-    }
-    current.words.push(tok.value);
   }
-  if (current.words.length > 0 || current.redirects.length > 0) segments.push(current);
+  if (hasContent(current)) segments.push(current);
   return segments;
 }
 
@@ -749,7 +801,17 @@ function commandMentionsGuardrailOutsideTemplates(rawCommand, repoRoot) {
   return false;
 }
 
-function evaluateParsedShellSegments(segments, rawCommand, repoRoot) {
+function evaluateManagedShellTargets({ writeTargets, hasInlineEval, rawCommand, repoRoot, cwd }) {
+  const hitManaged = writeTargets.find((target) => isManagedAegisFile({ filePath: target, repoRoot, cwd }));
+  if (hitManaged) return buildDenyDecision(buildManagedFileDenyMessage(hitManaged));
+  if (hasInlineEval) {
+    const inlineManaged = findManagedTargetInInlineEval(rawCommand, repoRoot, cwd);
+    if (inlineManaged) return buildDenyDecision(buildManagedFileDenyMessage(inlineManaged));
+  }
+  return null;
+}
+
+function evaluateParsedShellSegments({ segments, rawCommand, repoRoot, cwd }) {
   const writeTargets = segments.flatMap((seg) => [...seg.redirects, ...extractCommandMutationTargets(seg.words)]);
   const hasInlineEval = segments.some((seg) => isInlineEvalSegment(seg.words));
   const hitProtectedTarget = writeTargets.find((target) => isProtectedGuardrailPath(target, repoRoot));
@@ -759,6 +821,8 @@ function evaluateParsedShellSegments(segments, rawCommand, repoRoot) {
   if (hasInlineEval && commandMentionsGuardrailOutsideTemplates(rawCommand, repoRoot)) {
     return buildDenyDecision('Proteção de Guardrail (F-07): avaliação inline referenciando guardrail protegido bloqueada.');
   }
+  const managedDecision = evaluateManagedShellTargets({ writeTargets, hasInlineEval, rawCommand, repoRoot, cwd });
+  if (managedDecision) return managedDecision;
   if (hasValidPlanAuthorization(repoRoot)) return null;
   if (hasInlineEval) {
     return buildDenyDecision('BUILD bloqueado (Plan-Before-Code Gate): execução inline (node -e / python -c) bloqueada antes de validar implementation_plan.md.');
@@ -783,7 +847,7 @@ function evaluateShellCommandGuard(rawCommand, cwd) {
     if (innerDecision) return innerDecision;
   }
   const segments = splitTokensIntoSegments(tokenizeShellCommand(rawCommand));
-  return evaluateParsedShellSegments(segments, rawCommand, repoRoot);
+  return evaluateParsedShellSegments({ segments, rawCommand, repoRoot, cwd });
 }
 
 function isGitCommitCommand(rawCommand) {

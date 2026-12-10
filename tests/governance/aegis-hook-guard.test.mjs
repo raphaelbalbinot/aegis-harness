@@ -1215,4 +1215,74 @@ describe('aegis-hook-guard.mjs — Guardrail Determinístico Nativo (GF-01, GF-0
       fs.rmSync(tmpRepo, { recursive: true, force: true });
     }
   });
+
+  it('Cenário 24: PreToolUse protege arquivos aegis:managed (AGENTS.md, rules, ISSUE_TEMPLATE) em repos consumidores e isenta project-*.md e repo aegis-harness (BDD-01..03)', () => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-managed-guard-'));
+    try {
+      const consumerRepo = path.join(tmpRoot, 'consumer-app');
+      fs.mkdirSync(consumerRepo, { recursive: true });
+      execFileSync('git', ['init'], { cwd: consumerRepo, stdio: 'ignore' });
+      fs.mkdirSync(path.join(consumerRepo, '.agents', 'rules'), { recursive: true });
+      fs.mkdirSync(path.join(consumerRepo, '.github', 'ISSUE_TEMPLATE'), { recursive: true });
+      fs.mkdirSync(path.join(consumerRepo, '.github', 'workflows'), { recursive: true });
+      fs.mkdirSync(path.join(consumerRepo, 'packages', 'web'), { recursive: true });
+      fs.mkdirSync(path.join(consumerRepo, 'docs'), { recursive: true });
+
+      fs.writeFileSync(path.join(consumerRepo, 'AGENTS.md'), '<!-- aegis:managed -->\n# AGENTS\n', 'utf8');
+      fs.writeFileSync(path.join(consumerRepo, '.agents', 'rules', 'issue-workflow.md'), '---\ntrigger: model_decision\n---\n<!-- aegis:managed -->\n# Rules\n', 'utf8');
+      fs.writeFileSync(path.join(consumerRepo, '.agents', 'rules', 'project-custom.md'), '# Regras locais do projeto\n', 'utf8');
+      fs.writeFileSync(path.join(consumerRepo, '.github', 'ISSUE_TEMPLATE', '01-feature-slice.md'), '---\nname: feat\n---\n<!-- aegis:managed -->\n', 'utf8');
+      fs.writeFileSync(path.join(consumerRepo, '.github', 'ISSUE_TEMPLATE', 'config.yml'), '# aegis:managed\nblank_issues_enabled: false\n', 'utf8');
+      fs.writeFileSync(path.join(consumerRepo, '.github', 'workflows', 'audit.yml'), 'name: CI\n', 'utf8');
+      fs.writeFileSync(path.join(consumerRepo, 'docs', 'notes.md'), 'Documentando o marcador `<!-- aegis:managed -->` em prosa.\n', 'utf8');
+      recordGateStamp(consumerRepo, 'planValidatedAt');
+
+      // 1. Bloqueia write_file / edit_file em arquivos gerenciados
+      for (const relTarget of ['AGENTS.md', '.agents/rules/issue-workflow.md', '.github/ISSUE_TEMPLATE/01-feature-slice.md', '.github/ISSUE_TEMPLATE/config.yml']) {
+        const res = evaluatePreToolUseHook({
+          cwd: consumerRepo,
+          toolCall: { name: 'edit_file', args: { Path: path.join(consumerRepo, relTarget), Target: 'a', Replacement: 'b' } },
+        });
+        assert.equal(res.decision, 'deny', `Deve bloquear edição em arquivo gerenciado: ${relTarget}`);
+        assert.match(res.reason ?? '', /project-<tema>\.md/, 'Deve orientar gravação em .agents/rules/project-<tema>.md');
+      }
+
+      // 2. Bloqueia redirecionamento shell relativo (de subdiretório cwd), rm e node -e pós-plano (GF-02, GF-05)
+      const denySubdirRedirect = evaluatePreToolUseHook({
+        cwd: path.join(consumerRepo, 'packages', 'web'),
+        toolCall: { name: 'run_command', args: { CommandLine: 'echo x > ../../AGENTS.md' } },
+      });
+      assert.equal(denySubdirRedirect.decision, 'deny', 'GF-05: redirecionamento relativo a partir de subdiretório deve ser bloqueado');
+
+      const denyRm = evaluatePreToolUseHook({
+        cwd: consumerRepo,
+        toolCall: { name: 'run_command', args: { CommandLine: 'rm .agents/rules/issue-workflow.md' } },
+      });
+      assert.equal(denyRm.decision, 'deny', 'Deve bloquear rm em rule gerenciada');
+
+      const denyInline = evaluatePreToolUseHook({
+        cwd: consumerRepo,
+        toolCall: { name: 'run_command', args: { CommandLine: 'node -e "require(\'fs\').writeFileSync(\'AGENTS.md\', \'hack\')"' } },
+      });
+      assert.equal(denyInline.decision, 'deny', 'GF-02: node -e pós-plano referenciando AGENTS.md gerenciado deve ser bloqueado');
+
+      // 3. Libera project-*.md, workflow CI sem marcador e docs/ que citam o marcador em prosa (GF-01)
+      for (const allowedRel of ['.agents/rules/project-custom.md', '.github/workflows/audit.yml', 'docs/notes.md']) {
+        const ok = evaluatePreToolUseHook({
+          cwd: consumerRepo,
+          toolCall: { name: 'write_file', args: { Path: path.join(consumerRepo, allowedRel), Content: '# ok\n' } },
+        });
+        assert.equal(ok.decision, 'allow', `Deve liberar arquivo não-gerenciado: ${allowedRel}`);
+      }
+
+      // 4. Isenção total no próprio repositório aegis-harness (dono dos arquivos)
+      const aegisOwnRes = evaluatePreToolUseHook({
+        cwd: REPO_ROOT,
+        toolCall: { name: 'edit_file', args: { Path: path.join(REPO_ROOT, 'AGENTS.md'), Target: 'a', Replacement: 'b' } },
+      });
+      assert.equal(aegisOwnRes.decision, 'allow', 'Repositório-fonte aegis-harness deve poder editar seus próprios arquivos gerenciados');
+    } finally {
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  });
 });
