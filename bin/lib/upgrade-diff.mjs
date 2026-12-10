@@ -5,28 +5,51 @@ import readline from 'node:readline/promises';
 import { writeTextResilient } from './skill-sync.mjs';
 
 const HEADING_RE = /^(#{2,3})\s+(.+)$/;
-const TOPIC_RE = /^(?:(?:#{2,3})\s+(.+)|(?:\s*(?:\d+\.|[-*])\s+\*\*([^*]+)\*\*))/;
-const STOP_WORDS = new Set(['para', 'como', 'pelo', 'pela', 'entre', 'sobre', 'regra', 'regras', 'projeto', 'modulo', 'arquivo', 'arquivos', 'sempre', 'nunca', 'antes', 'depois']);
+const TOPIC_RE = /^(?:(?:#{2,3})\s+(.+)|(?:(?:\d+\.|[-*])\s+\*\*([^*]+)\*\*))/;
+const CODE_FENCE_RE = /^\s*```/;
+const MIN_WORD_LENGTH = 4;
+const MIN_TOPIC_WORDS = 2;
+const MIN_SHARED_WORDS = 2;
+const STRONG_SHARED_WORDS = 3;
+const MIN_OVERLAP_RATIO = 0.5;
+const STOP_WORDS = new Set([
+  'para', 'como', 'pelo', 'pela', 'entre', 'sobre', 'regra', 'regras',
+  'projeto', 'modulo', 'arquivo', 'arquivos', 'sempre', 'nunca', 'antes', 'depois',
+  'verify', 'review', 'plan', 'build', 'ship', 'define', 'gate', 'gates',
+  'skill', 'skills', 'goldfish', 'fase', 'fases',
+]);
 
 function extractRuleTopics(content) {
   const topics = [];
-  for (const line of String(content ?? '').split(/\r?\n/)) {
+  const lines = String(content ?? '').replace(/^\uFEFF/, '').split(/\r?\n/);
+  let inCodeFence = false;
+  for (const line of lines) {
+    if (CODE_FENCE_RE.test(line)) {
+      inCodeFence = !inCodeFence;
+      continue;
+    }
+    if (inCodeFence) continue;
     const match = TOPIC_RE.exec(line);
     const raw = (match?.[1] ?? match?.[2] ?? '').trim();
     if (!raw) continue;
-    const words = normalizeHeading(raw).split(' ').filter((w) => w.length >= 4 && !STOP_WORDS.has(w));
-    if (words.length >= 2) topics.push({ label: raw.replace(/:$/, ''), words: new Set(words) });
+    const wordSet = new Set(
+      normalizeHeading(raw)
+        .split(' ')
+        .filter((w) => w.length >= MIN_WORD_LENGTH && !STOP_WORDS.has(w)),
+    );
+    if (wordSet.size >= MIN_TOPIC_WORDS) topics.push({ label: raw.replace(/:$/, ''), words: wordSet });
   }
   return topics;
 }
 
 function hasTopicOverlap(wordsA, wordsB) {
+  const minSize = Math.min(wordsA.size, wordsB.size);
+  if (minSize === 0) return false;
   let shared = 0;
   for (const w of wordsA) {
     if (wordsB.has(w)) shared++;
-    if (shared >= 2) return true;
   }
-  return false;
+  return shared >= STRONG_SHARED_WORDS || (shared >= MIN_SHARED_WORDS && shared / minSize >= MIN_OVERLAP_RATIO);
 }
 
 function findManagedTopicMatch(cTopic, managed) {
@@ -43,10 +66,15 @@ function findManagedTopicMatch(cTopic, managed) {
  * @returns {Array<{ customFile: string; managedFile: string; customTopic: string; managedTopic: string }>}
  */
 export function detectCustomRuleOverlaps(rulesDir) {
-  if (!fs.existsSync(rulesDir)) return [];
+  if (!fs.existsSync(rulesDir) || !fs.statSync(rulesDir).isDirectory()) return [];
   const managed = [];
   const custom = [];
-  for (const name of fs.readdirSync(rulesDir).filter((f) => f.endsWith('.md'))) {
+  const mdFiles = fs
+    .readdirSync(rulesDir, { withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name.endsWith('.md'))
+    .map((entry) => entry.name)
+    .sort((a, b) => a.localeCompare(b));
+  for (const name of mdFiles) {
     const content = fs.readFileSync(path.join(rulesDir, name), 'utf8');
     const entry = { name, topics: extractRuleTopics(content) };
     if (/<!--\s*aegis:managed\b/i.test(content)) managed.push(entry);
@@ -63,7 +91,12 @@ export function detectCustomRuleOverlaps(rulesDir) {
 }
 
 function normalizeHeading(raw) {
-  return raw.toLowerCase().replace(/[^a-z0-9\u00c0-\u00ff]+/gi, ' ').trim();
+  return String(raw ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
 }
 
 /**
