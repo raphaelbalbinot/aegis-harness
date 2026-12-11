@@ -18,7 +18,7 @@ import {
   diagnoseParallelIssueBlocker,
 } from './aegis-hook-guard.mjs';
 import { discoverWorkspaceDirs } from './aegis-project-topology.mjs';
-import { isOptionalModuleEnabled } from './aegis-modules.mjs';
+import { isOptionalModuleEnabled, resolveEnforcementMode } from './aegis-modules.mjs';
 import {
   listPorcelainEntries,
   recordGateStamp,
@@ -113,11 +113,16 @@ function runGateCommand(command, cwd) {
   return execFileSync(bin, finalArgs, { cwd, shell: false, timeout: TIMEOUT_MS, stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', maxBuffer: MAX_GATE_BUFFER });
 }
 
-function reportGateFailure(err, currentIssueId) {
+function reportGateFailure(err, currentIssueId, { cwd = process.cwd(), warnMode = false } = {}) {
   const errObj = /** @type {any} */ (err);
   const combined = `${errObj.stdout ?? ''}\n${errObj.stderr ?? ''}\n${errObj.message ?? ''}`;
+  const isUnsafeCommand = errObj?.cause === 'unsafe_command';
+  if (warnMode && !isUnsafeCommand) {
+    process.stderr.write(`[WARN] [aegis enforcement=warn] Gate falhou sem bloquear:\n${combined}\n`);
+    return;
+  }
   process.stderr.write(`${combined}\n`);
-  const diag = diagnoseParallelIssueBlocker(process.cwd(), combined, currentIssueId);
+  const diag = diagnoseParallelIssueBlocker(cwd, combined, currentIssueId);
   if (diag.blockedByParallelIssue) process.stderr.write(`\n${diag.banner}\n`);
   process.exit(1);
 }
@@ -198,24 +203,7 @@ function collectPendingGates({ gates, cwd, useCache, cacheEntries }) {
   return pending;
 }
 
-async function processGates(gates, currentIssueId, options = {}) {
-  const parallel = options.parallel !== false;
-  const useCache = options.useCache !== false;
-  const cwd = options.repoRoot ?? process.cwd();
-  const config = options.config ?? {};
-  const baselineEntries = loadBaselineFile(cwd).entries;
-  const cacheState = loadGateCache(cwd);
-  const pending = collectPendingGates({ gates, cwd, useCache, cacheEntries: cacheState.entries });
-  if (pending.length === 0) return { perfWarnings: [] };
-
-  const shared = {
-    cacheState,
-    cwd,
-    config,
-    saveCache: saveGateCache,
-    canAcceptByBaseline: (p) => canAcceptByBaseline({ ...p, baselineEntries }),
-    onFailure: (err) => reportGateFailure(err, currentIssueId),
-  };
+async function executePartitionedWaves(pending, shared, parallel) {
   const { staticWave, testWave } = partitionGateWaves(pending);
   const perfWarnings = [];
   if (staticWave.length > 0) {
@@ -225,7 +213,31 @@ async function processGates(gates, currentIssueId, options = {}) {
   if (testWave.length > 0) {
     perfWarnings.push(...await runWaveSerial({ ...shared, waveGates: testWave, waveLabel: 'Onda 2 (testes)' }));
   }
-  return { perfWarnings };
+  return perfWarnings;
+}
+
+async function processGates(gates, currentIssueId, options = {}) {
+  const parallel = options.parallel !== false;
+  const useCache = options.useCache !== false;
+  const warnMode = options.warnMode === true;
+  const cwd = options.repoRoot ?? process.cwd();
+  const config = options.config ?? {};
+  const baselineEntries = loadBaselineFile(cwd).entries;
+  const cacheState = loadGateCache(cwd);
+  const pending = collectPendingGates({ gates, cwd, useCache, cacheEntries: cacheState.entries });
+  if (pending.length === 0) return { perfWarnings: [], warnFailures: 0 };
+
+  let warnFailures = 0;
+  const shared = {
+    cacheState, cwd, config, warnMode, saveCache: saveGateCache,
+    canAcceptByBaseline: (p) => canAcceptByBaseline({ ...p, baselineEntries }),
+    onFailure: (err) => {
+      if (warnMode && err?.cause !== 'unsafe_command') warnFailures += 1;
+      reportGateFailure(err, currentIssueId, { cwd, warnMode });
+    },
+  };
+  const perfWarnings = await executePartitionedWaves(pending, shared, parallel);
+  return { perfWarnings, warnFailures };
 }
 
 function isAegisSourceRepository(rootDir) {
@@ -505,8 +517,9 @@ function loadVerifiedConfig(repoRoot) {
   return { config, gates };
 }
 
-function failWithRemediationList(eventName, violations) {
-  process.stderr.write(`${JSON.stringify({ event: eventName, count: violations.length })}\n`);
+function emitRemediationList(eventName, violations, { warnMode = false } = {}) {
+  const prefix = warnMode ? '[WARN] [aegis enforcement=warn] ' : '';
+  process.stderr.write(`${prefix}${JSON.stringify({ event: eventName, count: violations.length, ...(warnMode ? { enforcement: 'warn' } : {}) })}\n`);
   for (const v of violations) {
     const loc = v.line ? `${v.file}:${v.line}` : v.file;
     const msg = v.message ?? v.reason ?? 'Violação detectada';
@@ -515,7 +528,15 @@ function failWithRemediationList(eventName, violations) {
       process.stderr.write(`    → Como corrigir: ${v.remediation}\n`);
     }
   }
-  process.exit(1);
+  if (!warnMode) process.exit(1);
+}
+
+function reportRuleBudgetFailure(ruleBudget, warnMode) {
+  const violations = (ruleBudget.violations ?? []).map((v) => ({
+    file: v.file,
+    message: `Arquivo excede teto de 22 KB (${v.size} bytes).`,
+  }));
+  emitRemediationList('rules_budget_exceeded', violations.length > 0 ? violations : [{ file: 'AGENTS.md', message: ruleBudget.error ?? 'Rule files exceed 22 KB budget' }], { warnMode });
 }
 
 function collectGitTouchedRelPaths(repoRoot) {
@@ -542,20 +563,39 @@ function runCrossCuttingSensors(repoRoot, config = {}) {
   };
 }
 
-function assertWave0Sensors(sensors) {
-  if (!sensors.ruleBudget.ok) process.exit(1);
-  if (!sensors.threatRes.ok) {
-    process.stderr.write(`${JSON.stringify({ event: 'threat_surface_failed', ...sensors.threatRes })}\n`);
-    process.exit(1);
+function assertWave0Sensors(sensors, { warnMode = false } = {}) {
+  let warnCount = 0;
+  if (!sensors.ruleBudget.ok) {
+    reportRuleBudgetFailure(sensors.ruleBudget, warnMode);
+    warnCount += 1;
   }
-  if (!sensors.livingDocsRes.ok) failWithRemediationList('living_docs_failed', sensors.livingDocsRes.violations);
-  if (!sensors.testIntegrityRes.ok) failWithRemediationList('test_integrity_failed', sensors.testIntegrityRes.violations);
-  if (!sensors.mcpRes.ok) failWithRemediationList('mcp_config_audit_failed', sensors.mcpRes.violations);
-  if (!sensors.hallmarkRes.ok) failWithRemediationList('hallmark_ui_failed', sensors.hallmarkRes.violations);
+  if (!sensors.threatRes.ok) {
+    const prefix = warnMode ? '[WARN] [aegis enforcement=warn] ' : '';
+    process.stderr.write(`${prefix}${JSON.stringify({ event: 'threat_surface_failed', ...sensors.threatRes })}\n`);
+    if (!warnMode) process.exit(1);
+    warnCount += 1;
+  }
+  const listChecks = [
+    ['living_docs_failed', sensors.livingDocsRes],
+    ['test_integrity_failed', sensors.testIntegrityRes],
+    ['mcp_config_audit_failed', sensors.mcpRes],
+    ['hallmark_ui_failed', sensors.hallmarkRes],
+  ];
+  for (const [eventName, res] of listChecks) {
+    if (!res.ok) {
+      emitRemediationList(String(eventName), res.violations, { warnMode });
+      warnCount += 1;
+    }
+  }
+  return warnCount;
 }
 
-function assertPostGateChecks({ repoRoot, sensors, mutationRes, perfWarnings = [] }) {
-  if (!mutationRes.ok) failWithRemediationList('differential_mutation_failed', mutationRes.violations);
+function assertPostGateChecks({ repoRoot, sensors, mutationRes, perfWarnings = [], warnMode = false, warnCount = 0 }) {
+  let totalWarnDeviations = warnCount;
+  if (!mutationRes.ok) {
+    emitRemediationList('differential_mutation_failed', mutationRes.violations, { warnMode });
+    totalWarnDeviations += 1;
+  }
 
   const allWarnings = [
     ...(sensors.livingDocsRes.warnings ?? []),
@@ -567,6 +607,10 @@ function assertPostGateChecks({ repoRoot, sensors, mutationRes, perfWarnings = [
   ];
   for (const warn of allWarnings) process.stderr.write(`[WARN] ${warn}\n`);
   if (sensors.skillsBudget.warn === true) process.stderr.write('[WARN] Limite de skills excedido\n');
+  if (warnMode && totalWarnDeviations > 0) {
+    process.stderr.write(`[WARN] [aegis enforcement=warn] ${totalWarnDeviations} desvio(s) reportado(s) sem bloquear (exit 0). Carimbo auditVerifyPassedAt não gravado.\n`);
+    return;
+  }
   recordGateStamp(repoRoot, 'auditVerifyPassedAt', { mcpConfigHashes: sensors.mcpRes.mcpConfigHashes });
 }
 
@@ -579,23 +623,25 @@ async function main() {
   const { config, gates } = loadVerifiedConfig(repoRoot);
   if (process.argv.includes('--baseline')) return runBaselineCapture(gates, repoRoot);
 
+  const warnMode = resolveEnforcementMode(config) === 'warn';
   // Onda 0 (Fail-Fast in-process < 1s): aborta antes de disparar gates externos se houver violação determinística
   const sensors = runCrossCuttingSensors(repoRoot, config);
-  assertWave0Sensors(sensors);
+  const wave0Warns = assertWave0Sensors(sensors, { warnMode });
 
   const issueArgIdx = process.argv.indexOf('--issue');
   const issueId = issueArgIdx >= 0 ? String(process.argv[issueArgIdx + 1] ?? '') : '';
   const gateOpts = {
     parallel: !process.argv.includes('--serial') && config.parallelGates !== false,
     useCache: !process.argv.includes('--no-cache') && config.gateCache !== false,
+    warnMode,
     repoRoot,
     config,
   };
-  const { perfWarnings } = await processGates(gates, issueId, gateOpts);
+  const { perfWarnings, warnFailures } = await processGates(gates, issueId, gateOpts);
   const mutationRes = isOptionalModuleEnabled(config, 'mutation')
     ? runDifferentialMutationCheck({ repoRoot })
     : SKIPPED_SENSOR_RESULT;
-  assertPostGateChecks({ repoRoot, sensors, mutationRes, perfWarnings });
+  assertPostGateChecks({ repoRoot, sensors, mutationRes, perfWarnings, warnMode, warnCount: wave0Warns + warnFailures });
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

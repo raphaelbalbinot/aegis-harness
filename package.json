@@ -17,6 +17,7 @@
     "dogfood:skills": "node scripts/dogfood-skills.mjs",
     "audit:clean-code": "node skills/sovereign/clean-code-audit/scripts/scan-clean-code.mjs --changed --enforce-zero-rules",
     "audit:verify": "node templates/scripts/audit-verify.mjs",
+    "doctor": "node templates/scripts/aegis-doctor.mjs",
     "precommit": "node templates/scripts/audit-verify.mjs"
   }
 }

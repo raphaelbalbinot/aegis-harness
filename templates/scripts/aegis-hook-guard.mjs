@@ -11,6 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { readEnforcementMode } from './aegis-modules.mjs';
 import {
   DELETED_BLOB_SHA,
   computeWorkspaceBlobMap,
@@ -59,6 +60,9 @@ const PROTECTED_GUARDRAIL_SUFFIXES = [
   'harness.config.json',
   'scripts/aegis-hook-guard.',
   'scripts/aegis-runtime-core.',
+  'scripts/aegis-modules.',
+  'scripts/aegis-doctor.',
+  'scripts/aegis-gate-runner.',
   'scripts/aegis-project-topology.',
   'scripts/audit-verify.',
   'scripts/review.',
@@ -282,6 +286,15 @@ function buildAllowDecision(host = 'antigravity') {
 
 function formatDecisionForHost(res, host) {
   return res.decision === 'deny' ? buildDenyDecision(res.reason ?? 'Bloqueado pelo Aegis Hook Guard.', host) : buildAllowDecision(host);
+}
+
+function softDenyOrWarn(repoRoot, reason, { continueOnWarn = false, warnEvent = '' } = {}) {
+  if (readEnforcementMode(repoRoot) !== 'warn') return buildDenyDecision(reason);
+  process.stderr.write(`[WARN] [aegis enforcement=warn] ${reason}\n`);
+  if (warnEvent) {
+    process.stderr.write(`${JSON.stringify({ event: warnEvent, enforcement: 'warn', reason })}\n`);
+  }
+  return continueOnWarn ? null : buildAllowDecision();
 }
 
 function normAntigravityPayload(payload) {
@@ -574,7 +587,7 @@ function evaluatePlanSubmission(normReq) {
     if (validation.ok) recordPlanStampIfGitRepo(normReq.cwd);
     return buildAllowDecision();
   }
-  if (!validation.ok) return buildDenyDecision(validation.reason);
+  if (!validation.ok) return softDenyOrWarn(resolveRepoRoot(normReq.cwd), validation.reason);
   recordPlanStampIfGitRepo(normReq.cwd);
   return buildAllowDecision();
 }
@@ -638,7 +651,8 @@ function evaluateWriteGuard(normReq) {
     return evaluatePlanSubmission(normReq);
   }
   if (!isPrePlanAllowedPath(normReq.filePath, repoRoot) && !hasValidPlanAuthorization(repoRoot)) {
-    return buildDenyDecision(
+    return softDenyOrWarn(
+      repoRoot,
       'BUILD bloqueado (Plan-Before-Code Gate): nenhum plano validado (planValidatedAt) para o HEAD atual. Rode blast-radius e valide implementation_plan.md (Confidence >= 95%, Gherkin, 1º Goldfish GF-01) antes de editar código-fonte.',
     );
   }
@@ -907,11 +921,19 @@ function evaluateParsedShellSegments({ segments, rawCommand, repoRoot, cwd }) {
   if (managedDecision) return managedDecision;
   if (hasValidPlanAuthorization(repoRoot)) return null;
   if (hasInlineEval) {
-    return buildDenyDecision('BUILD bloqueado (Plan-Before-Code Gate): execução inline (node -e / python -c) bloqueada antes de validar implementation_plan.md.');
+    return softDenyOrWarn(
+      repoRoot,
+      'BUILD bloqueado (Plan-Before-Code Gate): execução inline (node -e / python -c) bloqueada antes de validar implementation_plan.md.',
+      { continueOnWarn: true },
+    );
   }
   const blockedPrePlan = writeTargets.find((target) => !isPrePlanAllowedPath(target, repoRoot));
   if (blockedPrePlan) {
-    return buildDenyDecision(`BUILD bloqueado (Plan-Before-Code Gate): escrita via shell bloqueada em "${blockedPrePlan}" sem plano validado (planValidatedAt).`);
+    return softDenyOrWarn(
+      repoRoot,
+      `BUILD bloqueado (Plan-Before-Code Gate): escrita via shell bloqueada em "${blockedPrePlan}" sem plano validado (planValidatedAt).`,
+      { continueOnWarn: true },
+    );
   }
   return null;
 }
@@ -1060,19 +1082,20 @@ function findActiveFinOpsCommitWrapper(repoRoot) {
   return FINOPS_COMMIT_WRAPPER_CANDIDATES.find((rel) => fs.existsSync(path.join(repoRoot, rel))) ?? '';
 }
 
-function evaluateGitCommitGuard(rawCommand, cwd, { enforceFinOpsWrapper = false } = {}) {
+function evaluateGitCommitGuard(rawCommand, cwd, { enforceFinOpsWrapper = false, warnEvent = '' } = {}) {
   if (hasBannedCommitFlags(rawCommand)) {
     return buildDenyDecision('Proibido usar git commit -a / --all / --no-verify / -n. Faça staging cirúrgico e mantenha os hooks.');
   }
   const repoRoot = resolveRepoRoot(cwd);
+  const softFail = (reason) => softDenyOrWarn(repoRoot, reason, { warnEvent });
   const budget = checkRuleFilesBudget(repoRoot);
-  if (!budget.ok) return buildDenyDecision(budget.error ?? 'Rule files exceed budget');
+  if (!budget.ok) return softFail(budget.error ?? 'Rule files exceed budget');
   const staged = readStagedEntries(repoRoot);
   if (!staged.ok) return buildDenyDecision(staged.reason);
   if (enforceFinOpsWrapper && staged.entries.length > 0) {
     const finopsWrapper = findActiveFinOpsCommitWrapper(repoRoot);
     if (finopsWrapper && !staged.entries.some((e) => e.relFile === FINOPS_HISTORY_REL_PATH)) {
-      return buildDenyDecision(
+      return softFail(
         `FinOps Pré-Commit obrigatório: este repositório possui docs/FINOPS_HISTORY.md e ${finopsWrapper}. Use "node ${finopsWrapper} -m \\"<mensagem>\\" -- <arquivos>" para definir a label, atualizar docs/FINOPS_HISTORY.md e avançar o watermark no mesmo commit.`,
       );
     }
@@ -1080,17 +1103,17 @@ function evaluateGitCommitGuard(rawCommand, cwd, { enforceFinOpsWrapper = false 
   const isDocOrChoreCommit = staged.entries.length > 0 && staged.entries.every((e) => isDocOrChoreStagedFile(e.relFile));
   const localStamp = readJsonSafe(path.join(resolveGitDir(repoRoot), 'aegis-gate-stamp.json'), null);
   const stampCheck = validateCommitStamps(localStamp, isDocOrChoreCommit);
-  if (!stampCheck.ok) return buildDenyDecision(stampCheck.reason);
+  if (!stampCheck.ok) return softFail(stampCheck.reason);
   if (localStamp.headSha !== readHeadShaOrUnborn(repoRoot)) {
-    return buildDenyDecision('Commit bloqueado: HEAD mudou desde o último carimbo de verificação.');
+    return softFail('Commit bloqueado: HEAD mudou desde o último carimbo de verificação.');
   }
   const mergedStamp = readGateStamp(repoRoot) ?? localStamp;
   const blobCheck = verifyStagedEntriesAgainstStamp(repoRoot, mergedStamp, staged.entries);
-  return blobCheck.ok ? buildAllowDecision() : buildDenyDecision(blobCheck.reason);
+  return blobCheck.ok ? buildAllowDecision() : softFail(blobCheck.reason);
 }
 
 function evaluateGitPreCommit(cwd = process.cwd()) {
-  return evaluateBootstrapPreCommitIfActive(cwd) ?? evaluateGitCommitGuard('git commit', cwd);
+  return evaluateBootstrapPreCommitIfActive(cwd) ?? evaluateGitCommitGuard('git commit', cwd, { warnEvent: 'pre_commit_warn' });
 }
 
 /**
@@ -1156,7 +1179,13 @@ function evaluateBootstrapPreCommitIfActive(cwd) {
 
 function handleCliFlagMode(argv) {
   if (argv.includes('--check-rules')) {
-    const check = checkRuleFilesBudget(resolveRepoRoot(process.cwd()));
+    const repoRoot = resolveRepoRoot(process.cwd());
+    const check = checkRuleFilesBudget(repoRoot);
+    if (!check.ok && readEnforcementMode(repoRoot) === 'warn') {
+      process.stderr.write(`[WARN] [aegis enforcement=warn] ${check.error ?? 'Rule files exceed budget'}\n`);
+      process.stderr.write(`${JSON.stringify({ event: 'rules_budget_warn', enforcement: 'warn', ...check })}\n`);
+      return 0;
+    }
     const stream = check.ok ? process.stdout : process.stderr;
     stream.write(`${JSON.stringify({ event: check.ok ? 'rules_budget_ok' : 'rules_budget_exceeded', ...check })}\n`);
     return check.ok ? 0 : 1;

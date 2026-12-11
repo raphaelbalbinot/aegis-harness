@@ -34,7 +34,8 @@ import {
   writeUpgradeDiffReport,
 } from './lib/upgrade-diff.mjs';
 import { discoverWorkspaceDirs } from '../templates/scripts/aegis-project-topology.mjs';
-import { DEFAULT_OPTIONAL_MODULES, resolveEffectiveModules } from '../templates/scripts/aegis-modules.mjs';
+import { DEFAULT_ENFORCEMENT_MODE, DEFAULT_OPTIONAL_MODULES, resolveEffectiveModules, resolveEnforcementMode } from '../templates/scripts/aegis-modules.mjs';
+import { runDoctorCli } from '../templates/scripts/aegis-doctor.mjs';
 import { verifyThreatSurfaceAndVaccines } from '../templates/scripts/audit-verify.mjs';
 
 export { consolidateMantisHubSkill, consolidateSkillHubs, installGitPostCommitHook, installGitPreCommitHook, migrateLegacyGitHooks };
@@ -802,6 +803,7 @@ function backfillMissingGatesOnUpgrade(cfgPath, stack, { agentDirName = '.agents
     const nextCfg = {
       ...existing,
       ...(typeof existing.version === 'string' ? { version: HARNESS_CONFIG_VERSION } : {}),
+      ...(existing.enforcement !== undefined ? { enforcement: resolveEnforcementMode(existing) } : {}),
       ...(nextAgentHost ? { agentHost: nextAgentHost } : {}),
       modules: { ...DEFAULT_OPTIONAL_MODULES, ...effectiveModules },
       gates: reconcileJsSensorGates(migratedGates, stack.gates ?? []),
@@ -817,6 +819,7 @@ function createHarnessConfigObject(stack, agentHost, modules = DEFAULT_OPTIONAL_
   return {
     harness: 'aegis-harness',
     version: HARNESS_CONFIG_VERSION,
+    enforcement: DEFAULT_ENFORCEMENT_MODE,
     cleanCodeProfile: 'general',
     agentHost,
     language: stack.language,
@@ -951,6 +954,11 @@ function syncSkillsAndWarnDuplicates(targetDir, agentDirName, effectiveOpts) {
 }
 
 async function runBootstrapCli() {
+  const subcommand = String(process.argv[2] ?? '').trim().toLowerCase();
+  if (subcommand === 'doctor' || subcommand === 'status') {
+    runDoctorCli(process.argv.slice(3));
+    return;
+  }
   const ctx = resolveBootstrapContext(process.argv);
   const { effectiveOpts, effectiveModules, agentDirName, agentHost, forceMotor, gitState, stack } = ctx;
   syncSkillsAndWarnDuplicates(effectiveOpts.target, agentDirName, effectiveOpts);

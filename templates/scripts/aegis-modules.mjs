@@ -1,11 +1,16 @@
 #!/usr/bin/env node
 // @ts-check
 /**
- * templates/scripts/aegis-modules.mjs — Resolução Canônica de Módulos Opt-in do Aegis Harness
+ * templates/scripts/aegis-modules.mjs — Resolução Canônica de Módulos Opt-in & Enforcement do Aegis Harness
  *
- * Centraliza a leitura e normalização de `modules` / `optionalModules` em `harness.config.json`
- * (finops, hallmark, mutation, livingDocs) com fallback fail-safe `false` para repos legados.
+ * Centraliza a leitura e normalização de `modules` / `optionalModules` e `enforcement` (`"enforce" | "warn"`)
+ * em `harness.config.json` com fallback fail-safe (`false` / `"enforce"`) para repos legados.
  */
+import fs from 'node:fs';
+import path from 'node:path';
+
+export const DEFAULT_ENFORCEMENT_MODE = 'enforce';
+export const VALID_ENFORCEMENT_MODES = Object.freeze(['enforce', 'warn']);
 
 export const DEFAULT_OPTIONAL_MODULES = Object.freeze({
   finops: false,
@@ -74,4 +79,36 @@ export function resolveEffectiveModules({ existingConfig = null, cliOpts = {}, h
     mutation: Boolean(cliOpts.withMutation || persisted.mutation),
     livingDocs: Boolean(cliOpts.withLivingDocs || persisted.livingDocs),
   };
+}
+
+/**
+ * Resolve o modo de enforcement (`"enforce"` | `"warn"`) a partir de um objeto `harness.config.json`.
+ * Fail-closed: valores ausentes, inválidos ou desconhecidos retornam sempre `"enforce"`.
+ * Exemplo: resolveEnforcementMode(config) === 'warn'
+ * @param {Record<string, any> | null | undefined} config
+ * @returns {'enforce' | 'warn'}
+ */
+export function resolveEnforcementMode(config) {
+  if (!config || typeof config !== 'object') return DEFAULT_ENFORCEMENT_MODE;
+  const raw = typeof config.enforcement === 'string' ? config.enforcement.trim().toLowerCase() : '';
+  return raw === 'warn' ? 'warn' : DEFAULT_ENFORCEMENT_MODE;
+}
+
+/**
+ * Lê `harness.config.json` em `repoRoot` e retorna o modo de enforcement efetivo (`"enforce"` | `"warn"`).
+ * Fail-closed: arquivo ausente ou JSON inválido retorna sempre `"enforce"`.
+ * Exemplo: readEnforcementMode(process.cwd())
+ * @param {string} repoRoot
+ * @returns {'enforce' | 'warn'}
+ */
+export function readEnforcementMode(repoRoot) {
+  if (!repoRoot) return DEFAULT_ENFORCEMENT_MODE;
+  const cfgPath = path.join(repoRoot, 'harness.config.json');
+  if (!fs.existsSync(cfgPath)) return DEFAULT_ENFORCEMENT_MODE;
+  try {
+    const parsed = JSON.parse(fs.readFileSync(cfgPath, 'utf8').replace(/^\uFEFF/, ''));
+    return resolveEnforcementMode(parsed);
+  } catch {
+    return DEFAULT_ENFORCEMENT_MODE;
+  }
 }

@@ -496,7 +496,10 @@ export function validateSafeCommand(commandOrArgs) {
 function wrapCmdScriptSafely(scriptPath, args) {
   const unsafeToken = [scriptPath, ...args].find((tok) => !SAFE_CMD_TOKEN_RE.test(tok));
   if (unsafeToken) {
-    throw new Error(`Argumento inseguro para wrapper Windows (.cmd/.bat): recebido ${JSON.stringify(unsafeToken)}, esperado token sem metacaracteres.`);
+    throw new Error(
+      `Argumento inseguro para wrapper Windows (.cmd/.bat): recebido ${JSON.stringify(unsafeToken)}, esperado token sem metacaracteres.`,
+      { cause: 'unsafe_command' },
+    );
   }
   return { bin: process.env.ComSpec ?? 'cmd.exe', finalArgs: ['/d', '/s', '/c', scriptPath, ...args] };
 }

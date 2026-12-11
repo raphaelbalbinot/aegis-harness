@@ -352,11 +352,18 @@ function resolveGateTimeouts(gate, config) {
   };
 }
 
-function handleGateFailure({ item, err, gateStart, controller, canAcceptByBaseline }) {
-  const ratchet = canAcceptByBaseline({ gate: item.gate, cacheKey: item.cacheKey, err });
-  if (ratchet.accepted) {
-    process.stdout.write(`[audit-verify] ✔ ${item.label} [baseline-ratchet: ${ratchet.count}/${ratchet.limit}] (${formatElapsedSec(gateStart)})\n`);
-    return { recovered: true };
+function handleGateFailure({ item, err, gateStart, controller, canAcceptByBaseline, warnMode = false }) {
+  const isUnsafeCommand = err?.cause === 'unsafe_command';
+  if (!isUnsafeCommand) {
+    const ratchet = canAcceptByBaseline({ gate: item.gate, cacheKey: item.cacheKey, err });
+    if (ratchet.accepted) {
+      process.stdout.write(`[audit-verify] ✔ ${item.label} [baseline-ratchet: ${ratchet.count}/${ratchet.limit}] (${formatElapsedSec(gateStart)})\n`);
+      return { recovered: true };
+    }
+  }
+  if (warnMode && !isUnsafeCommand) {
+    process.stderr.write(`[audit-verify] ⚠ ${item.label} [enforcement=warn] (${formatElapsedSec(gateStart)})\n`);
+    return { recovered: false };
   }
   if (!controller?.signal.aborted) {
     process.stderr.write(`[audit-verify] ✖ ${item.label} (${formatElapsedSec(gateStart)})\n`);
@@ -365,7 +372,7 @@ function handleGateFailure({ item, err, gateStart, controller, canAcceptByBaseli
   return { recovered: false };
 }
 
-async function executeStreamingGateItem({ item, cwd, config, controller, activeGates, cacheState, canAcceptByBaseline, onPerfWarning }) {
+async function executeStreamingGateItem({ item, cwd, config, controller, activeGates, cacheState, canAcceptByBaseline, onPerfWarning, warnMode = false }) {
   const gateStart = Date.now();
   const meta = { startedAt: gateStart, lastActivityAt: gateStart };
   activeGates.set(item.label, meta);
@@ -383,16 +390,28 @@ async function executeStreamingGateItem({ item, cwd, config, controller, activeG
     return out;
   } catch (err) {
     activeGates.delete(item.label);
-    const outcome = handleGateFailure({ item, err, gateStart, controller, canAcceptByBaseline });
+    const outcome = handleGateFailure({ item, err, gateStart, controller, canAcceptByBaseline, warnMode });
     if (outcome.recovered) return '';
     throw err;
+  }
+}
+
+function flushSettledParallelResults(settled, onFailure) {
+  const unsafeFailure = settled.find((res) => res.status === 'rejected' && res.reason?.cause === 'unsafe_command');
+  if (unsafeFailure && unsafeFailure.status === 'rejected') {
+    onFailure(unsafeFailure.reason);
+    return;
+  }
+  for (const res of settled) {
+    if (res.status === 'fulfilled' && res.value) process.stdout.write(res.value);
+    else if (res.status === 'rejected') onFailure(res.reason);
   }
 }
 
 /**
  * Executa uma onda de gates em paralelo com fail-fast e heartbeat de atividade.
  */
-export async function runWaveParallel({ waveGates, waveLabel, cacheState, cwd, config, canAcceptByBaseline, saveCache, onFailure }) {
+export async function runWaveParallel({ waveGates, waveLabel, cacheState, cwd, config, canAcceptByBaseline, saveCache, onFailure, warnMode = false }) {
   const controller = new AbortController();
   const activeGates = new Map();
   /** @type {string[]} */
@@ -401,11 +420,16 @@ export async function runWaveParallel({ waveGates, waveLabel, cacheState, cwd, c
   process.stdout.write(`[audit-verify] ▶ ${waveLabel}: ${waveGates.length} gate(s) em paralelo — ${waveGates.map((g) => g.label).join(', ')}\n`);
   const timer = startActivityHeartbeat(activeGates);
   try {
-    const outputs = await Promise.all(
-      waveGates.map((item) => executeStreamingGateItem({ item, cwd, config, controller, activeGates, cacheState, canAcceptByBaseline, onPerfWarning })),
-    );
-    for (const out of outputs) {
-      if (out) process.stdout.write(out);
+    const tasks = waveGates.map((item) => executeStreamingGateItem({
+      item, cwd, config, controller, activeGates, cacheState, canAcceptByBaseline, onPerfWarning, warnMode,
+    }));
+    if (warnMode) {
+      flushSettledParallelResults(await Promise.allSettled(tasks), onFailure);
+    } else {
+      const outputs = await Promise.all(tasks);
+      for (const out of outputs) {
+        if (out) process.stdout.write(out);
+      }
     }
   } catch (err) {
     onFailure(err);
@@ -419,7 +443,7 @@ export async function runWaveParallel({ waveGates, waveLabel, cacheState, cwd, c
 /**
  * Executa uma onda de gates sequencialmente com heartbeat de atividade.
  */
-export async function runWaveSerial({ waveGates, waveLabel, cacheState, cwd, config, canAcceptByBaseline, saveCache, onFailure }) {
+export async function runWaveSerial({ waveGates, waveLabel, cacheState, cwd, config, canAcceptByBaseline, saveCache, onFailure, warnMode = false }) {
   const activeGates = new Map();
   /** @type {string[]} */
   const perfWarnings = [];
@@ -428,13 +452,18 @@ export async function runWaveSerial({ waveGates, waveLabel, cacheState, cwd, con
   const timer = startActivityHeartbeat(activeGates);
   try {
     for (const item of waveGates) {
-      const out = await executeStreamingGateItem({ item, cwd, config, controller: null, activeGates, cacheState, canAcceptByBaseline, onPerfWarning });
-      if (out) process.stdout.write(out);
-      saveCache(cacheState.cachePath, cacheState.entries);
+      try {
+        const out = await executeStreamingGateItem({
+          item, cwd, config, controller: null, activeGates, cacheState, canAcceptByBaseline, onPerfWarning, warnMode,
+        });
+        if (out) process.stdout.write(out);
+        saveCache(cacheState.cachePath, cacheState.entries);
+      } catch (err) {
+        saveCache(cacheState.cachePath, cacheState.entries);
+        onFailure(err);
+        if (!warnMode || err?.cause === 'unsafe_command') break;
+      }
     }
-  } catch (err) {
-    saveCache(cacheState.cachePath, cacheState.entries);
-    onFailure(err);
   } finally {
     clearInterval(timer);
   }

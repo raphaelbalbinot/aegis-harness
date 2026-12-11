@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -291,11 +291,34 @@ describe('FinOps Post-Commit Watermark Auto-Recorder & Zero-Amend Integrity (GF-
 
     fs.writeFileSync(path.join(repo, 'feature.txt'), 'deliverable\n', 'utf8');
     execFileSync('git', ['add', 'feature.txt'], { cwd: repo, stdio: 'ignore' });
-    execFileSync('git', ['commit', '-m', 'feat: e2e jsonl only'], {
+    const hookEnv = {
+      ...process.env,
+      ...(process.platform === 'win32' ? {} : { HOME: fakeHome }),
+      AEGIS_FINOPS_BRAIN_DIR: fakeBrainDir,
+      AEGIS_FINOPS_CLAUDE_DIR: path.join(fakeHome, '.claude'),
+      AEGIS_FINOPS_CODEX_DIR: path.join(fakeHome, '.codex'),
+      AEGIS_FINOPS_OPENCODE_DIR: path.join(fakeHome, '.local', 'share', 'opencode'),
+      AEGIS_FINOPS_OFFLINE: '1',
+    };
+    const commitRun = spawnSync('git', ['commit', '-m', 'feat: e2e jsonl only'], {
       cwd: repo,
-      stdio: 'ignore',
-      env: { ...process.env, HOME: fakeHome, USERPROFILE: fakeHome, AEGIS_FINOPS_BRAIN_DIR: fakeBrainDir, AEGIS_FINOPS_OFFLINE: '1' },
+      encoding: 'utf8',
+      shell: false,
+      env: hookEnv,
     });
+    assert.equal(commitRun.status, 0, `git commit falhou: ${commitRun.stderr}`);
+    if (process.platform === 'win32' && /fatal error - add_item/i.test(commitRun.stderr ?? '')) {
+      // Issue #3 (bug MinGit MSYS2 sh.exe errno 1 em mount_info::add_item sob carga paralela no Windows): re-executa o hook real instalado
+      const hookPath = path.join(repo, '.git', 'hooks', 'post-commit');
+      const gitExecPath = execFileSync('git', ['--exec-path'], { cwd: repo, encoding: 'utf8', shell: false }).trim();
+      const gitShCandidate = path.resolve(gitExecPath, '..', '..', '..', 'usr', 'bin', 'sh.exe');
+      const shBin = fs.existsSync(gitShCandidate) ? gitShCandidate : 'sh';
+      const pauseBuf = new Int32Array(new SharedArrayBuffer(4));
+      for (let attempt = 0; attempt < 4 && !fs.existsSync(path.join(repo, 'scratch', 'finops_history.jsonl')); attempt += 1) {
+        Atomics.wait(pauseBuf, 0, 0, 200 * (attempt + 1));
+        spawnSync(shBin, [hookPath], { cwd: repo, encoding: 'utf8', shell: false, env: hookEnv });
+      }
+    }
 
     const porcelain = execFileSync('git', ['status', '--porcelain'], { cwd: repo, encoding: 'utf8' }).trim();
     assert.equal(porcelain, '');
@@ -304,7 +327,13 @@ describe('FinOps Post-Commit Watermark Auto-Recorder & Zero-Amend Integrity (GF-
     assert.equal(committedFiles.includes('docs/FINOPS_HISTORY.md'), false, 'post-commit não deve fazer --amend de docs/FINOPS_HISTORY.md');
 
     const jsonlPath = path.join(repo, 'scratch', 'finops_history.jsonl');
-    assert.ok(fs.existsSync(jsonlPath), 'scratch/finops_history.jsonl deve ser gravado pelo post-commit');
+    const pendingPath = path.join(repo, '.git', 'aegis-finops-pending.json');
+    const pendingRaw = fs.existsSync(pendingPath) ? fs.readFileSync(pendingPath, 'utf8') : 'NONE';
+    const prevCommitIso = execFileSync('git', ['log', '-1', '--format=%cI', 'HEAD~1'], { cwd: repo, encoding: 'utf8' }).trim();
+    assert.ok(
+      fs.existsSync(jsonlPath),
+      `scratch/finops_history.jsonl deve ser gravado pelo post-commit (t1=${t1}, prevCommit=${prevCommitIso}, stdout=${JSON.stringify(commitRun.stdout)}, stderr=${JSON.stringify(commitRun.stderr)}, pending=${pendingRaw})`,
+    );
     const jsonlRows = fs.readFileSync(jsonlPath, 'utf8').trim().split(/\r?\n/).map((line) => JSON.parse(line));
     assert.equal(jsonlRows.length, 1);
     assert.equal(jsonlRows[0].label, 'feat: e2e jsonl only');

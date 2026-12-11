@@ -1115,6 +1115,7 @@ describe('aegis-hook-guard.mjs — Guardrail Determinístico Nativo (GF-01, GF-0
       fs.mkdirSync(scriptsDir, { recursive: true });
       fs.copyFileSync(path.join(REPO_ROOT, 'templates', 'hooks.template.json'), path.join(agentsDir, 'hooks.json'));
       fs.copyFileSync(path.join(REPO_ROOT, 'templates', 'scripts', 'aegis-hook-guard.mjs'), path.join(scriptsDir, 'aegis-hook-guard.mjs'));
+      fs.copyFileSync(path.join(REPO_ROOT, 'templates', 'scripts', 'aegis-modules.mjs'), path.join(scriptsDir, 'aegis-modules.mjs'));
       fs.copyFileSync(path.join(REPO_ROOT, 'templates', 'scripts', 'aegis-runtime-core.mjs'), path.join(scriptsDir, 'aegis-runtime-core.mjs'));
 
       const hookCfg = JSON.parse(fs.readFileSync(path.join(agentsDir, 'hooks.json'), 'utf8'));

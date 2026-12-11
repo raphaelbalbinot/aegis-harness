@@ -8,7 +8,7 @@
 [![Node >= 20](https://img.shields.io/badge/Node.js-%3E%3D20-339933?logo=nodedotjs&logoColor=white)](#início-rápido-30-segundos)
 [![Multi-Agente](https://img.shields.io/badge/Agentes-4%20Hosts%20Tier%201-orange)](#compatibilidade-multi-agente-e-linguagens)
 [![Skills](https://img.shields.io/badge/Agent%20Skills-82%20em%2015%20Hubs-blue)](#por-baixo-do-capô-7-blocos-no-seu-repositório)
-[![Testes](https://img.shields.io/badge/Testes%20de%20Governança-23%20suítes%20·%20202%20verdes-brightgreen)](#comprove-na-prática-custo-zero-de-api)
+[![Testes](https://img.shields.io/badge/Testes%20de%20Governança-27%20suítes%20·%20212%20verdes-brightgreen)](#comprove-na-prática-custo-zero-de-api)
 [![Dogfooding](https://img.shields.io/badge/Dogfooding-Governado%20pelo%20pr%C3%B3prio%20Aegis-success)](#comprove-na-prática-custo-zero-de-api)
 
 [Início Rápido](#-início-rápido-30-segundos) · [Como Funciona](#-como-funciona-o-ciclo-de-6-etapas) · [Por Baixo do Capô](#-por-baixo-do-capô-7-blocos-no-seu-repositório) · [Comprove na Prática](#-comprove-na-prática-custo-zero-de-api) · [Slides Interativos](#-apresentação-interativa) · [🇺🇸 English](README.md)
@@ -119,7 +119,7 @@ node scripts/simulate-efficacy.mjs
 ```
 
 Também incluído:
-- **Suíte de Testes de Governança (20 arquivos, 23 suítes, 202 testes):** `npm test`
+- **Suíte de Testes de Governança (21 arquivos, 27 suítes, 212 testes):** `npm test`
 - **Sincronização Auditada de Skills Externas (com confirmação interativa em falhas):** `npm run sync:skills`
 - **Benchmark A/B com LLM Real (`Sem Aegis` vs. `Com Aegis v2`):** `GEMINI_API_KEY="<SUA_CHAVE>" node scripts/benchmark-ab.mjs`
 
@@ -222,6 +222,8 @@ A v2.3.0 utiliza **perfis abstratos de modelo (`fast`, `default`, `reasoning`)**
 | **`--with-hallmark` / `--with-mutation` / `--with-living-docs` *(opt-in)*** | Habilita sensores opcionais em `harness.config.json` (`modules`: `hallmark`, `mutation`, `livingDocs`) — todos desligados por padrão enquanto núcleo e **Mantis** seguem obrigatórios. | Documentação existente, regras customizadas e módulos já ativos no `--upgrade`. |
 | **`--commit` *(opt-in)*** | Cria um commit isolado do bootstrap/upgrade **somente** se a árvore Git estava limpa antes (staging cirúrgico, sem `--no-verify`, garante `scratch/` no `.gitignore` e passa com segurança pelo próprio `pre-commit` do Aegis via `AEGIS_BOOTSTRAP_COMMIT` escopado). | Qualquer alteração prévia não-commitada ou hook customizado (nunca força commit). |
 | **`--refresh-skills` *(opt-in)*** | Re-clona e verifica no GitHub os repositórios *upstream* fixados por `SHA-40` em vez de usar direto o snapshot empacotado em `skills/fallback-cache/`. | Documentação existente e regras customizadas. |
+| **`doctor` / `status` *(diagnóstico)*** | Executa `aegis-doctor.mjs` (`npx aegis-harness doctor [--json]` ou `node .agents/scripts/aegis-doctor.mjs`) — diagnóstico em 1 tela de hooks Git/Husky, carimbos, IDE detectada, módulos opt-in, modo de enforcement, orçamento `< 22 KB` e o comando exato para destravar. | Somente leitura (não altera arquivos). |
+| **`enforcement: "warn"` *(brownfield)*** | Configure `"enforcement": "warn"` em `harness.config.json` (default fail-closed: `"enforce"`) para emitir `[WARN]` sem bloquear commits nem falsificar carimbos no Dia 1, mantendo bloqueios absolutos de segurança (`CWE-78`, guardrails `F-07`, `aegis:managed`, `--no-verify`) sempre ativos. | Guardrails absolutos de segurança permanecem 100% ativos. |
 | **`--force`** | Sobrescreve 100% dos arquivos do harness. | Nada (use apenas com `git status` limpo). |
 
 </details>

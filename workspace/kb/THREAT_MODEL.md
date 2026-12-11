@@ -1,5 +1,5 @@
 KB_SNAPSHOT: UNPINNED
-<!-- aegis-surface-hash: 6db10b3066f7b56f -->
+<!-- aegis-surface-hash: 608deb5e9e5b4723 -->
 # 🛡️ Modelo de Ameaças Vivo (Living Threat Model) — Aegis Harness
 
 - **Projeto:** `aegis-harness`
@@ -21,7 +21,7 @@ Intent: PRODUCTION
 - **TA-03:** Comando malformado ou entrada não confiável em `harness.config.json` / argumentos CLI tentando injeção de comandos no *host* (`CWE-78`).
 
 ## Ativos de Alto Risco (Risk Tiers)
-- **`CRITICAL`:** `templates/scripts/aegis-runtime-core.mjs`, `templates/scripts/aegis-hook-guard.mjs`, `templates/scripts/audit-verify.mjs`, `templates/scripts/aegis-gate-runner.mjs`, `templates/scripts/review.mjs`, `templates/scripts/goldfish-verifier.mjs`, `templates/scripts/plan-collision.mjs`, `templates/scripts/aegis-diff-mutator.mjs`, `bin/init-harness.mjs`, `bin/lib/git-hooks.mjs`, `bin/lib/skill-sync.mjs`, `<agentDir>/scripts/` e `sources.manifest.json`.
+- **`CRITICAL`:** `templates/scripts/aegis-runtime-core.mjs`, `templates/scripts/aegis-modules.mjs`, `templates/scripts/aegis-doctor.mjs`, `templates/scripts/aegis-hook-guard.mjs`, `templates/scripts/audit-verify.mjs`, `templates/scripts/aegis-gate-runner.mjs`, `templates/scripts/review.mjs`, `templates/scripts/goldfish-verifier.mjs`, `templates/scripts/plan-collision.mjs`, `templates/scripts/aegis-diff-mutator.mjs`, `bin/init-harness.mjs`, `bin/lib/git-hooks.mjs`, `bin/lib/skill-sync.mjs`, `<agentDir>/scripts/` e `sources.manifest.json`.
 - **`STANDARD`:** `templates/AGENTS.template.md`, `templates/rules/*.md`, `skills/sovereign/*` e `templates/scripts/compare-roi.mjs`.
 - **`LOW_CRITICALITY`:** `docs/presentation/*`, `README*.md` e *fixtures* de teste.
 
@@ -43,3 +43,4 @@ Intent: PRODUCTION
 | TM-05 | CWE-22 / CWE-78 / OWASP ASI02: Path Traversal em Submodules, Bypass `/templates/`, Escrita via Shell (S1/S2/S3) e Bypass de Veredito em `scratch/` | Crítico | Resolução CWE-22-safe de Git/worktree/submodules (`aegis-runtime-core.mjs`), blindagem `/templates/` relativizada ao `repoRoot` + guarda de escrita via shell S1/S2/S3 (`aegis-hook-guard.mjs`) e verificação síncrona multi-IDE com `--verdict-file` fora de `scratch/` ancorado em SHA-256 (`goldfish-verifier.mjs`). | `tests/governance/aegis-hook-guard.test.mjs` |
 | TM-06 | CWE-78 / CWE-94 / OWASP ASI02 & ASI04: Bypass de `eval`/Escrita via PowerShell (`-Command`/`-EncodedCommand`/`New-Item`), `deno eval` / `bun -e` e Adulteração Silenciosa de Superfície | Crítico | Bloqueio determinístico de flags de avaliação/escrita em PowerShell, Deno e Bun (`aegis-runtime-core.mjs` / `aegis-hook-guard.mjs`) e monitoramento de integridade `aegis-surface-hash` sobre `bin/`, `templates/scripts/`, `.opencode/plugins/`, `.husky/`, `.githooks/` e `.mcp.json` (excluindo `fallback-cache`). | `tests/governance/threat-surface-vaccine.test.mjs` |
 | TM-07 | CWE-22 / OWASP ASI02: Mascaramento Case-Insensitive de Arquivos Existentes e Path Traversal via `--new` no `blast-radius.mjs` | Crítico | Avaliação virtual de arquivos novos planejados (`--new` / `plannedNewFile: true`) com anti-mascaramento case-insensitive em grafo/`HEAD`/disco (Windows/macOS/Linux), proibição de `.git/`, segmentos NTFS e escape por symlink (`validateSafeRepoRelativePath`) com falha fail-closed sem gravação de carimbo. | `tests/governance/blast-radius-tier.test.mjs` |
+| TM-08 | CWE-78 / CWE-284 / OWASP ASI02: Abuso de Modo Observação (`enforcement: "warn"`) para Bypass de Guardrails, Injeção CWE-78 ou Falsificação de Carimbos | Crítico | Resolução fail-closed (`resolveEnforcementMode` → `"enforce"` em valores inválidos), manutenção de bloqueios absolutos (`F-07` guardrails/`harness.config.json`, `aegis:managed`, `ENV_BYPASS_CMD_RE`, `--no-verify`/`-a` sem short-circuit em comandos compostos e `CWE-78` em `audit-verify.mjs`) e proibição de gravar `planValidatedAt`/`auditVerifyPassedAt` quando há desvios em modo `warn`. | `tests/governance/dx-warn-and-doctor.test.mjs` |
