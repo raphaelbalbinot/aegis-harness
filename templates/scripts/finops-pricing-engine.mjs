@@ -18,6 +18,7 @@ const __dirname = path.dirname(__filename);
 const CONTEXT_TIER_THRESHOLD_TOKENS = 200000;
 const MS_PER_DAY = 86400000;
 const DEFAULT_STALE_DAYS = 30;
+const ISO_DATE_LENGTH = 10;
 const BARE_TIER_ALIASES = Object.freeze(['', 'flash', 'flash_lite', 'flash-lite', 'pro', 'fast', 'inherit', 'unknown']);
 const FORBIDDEN_KEYS = Object.freeze(['__proto__', 'constructor', 'prototype']);
 const BLOCKED_HOSTS = Object.freeze(['localhost', '127.0.0.1', '0.0.0.0', '::1', '[::1]', '169.254.169.254', '169.254.170.2', 'metadata.google.internal']);
@@ -140,7 +141,7 @@ export function normalizeCanonicalModelId(rawModel) {
 function readJsonFileSafe(filePath) {
   if (!filePath || !fs.existsSync(filePath)) return null;
   try {
-    return JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    return JSON.parse(fs.readFileSync(filePath, 'utf8').replace(/^\uFEFF/, ''));
   } catch {
     return null;
   }
@@ -170,10 +171,10 @@ function mergeModelsInto(targetModels, rawModels, { respectLocked = false } = {}
     const lowerKey = key.toLowerCase();
     if (respectLocked && targetModels[lowerKey]?.locked) continue;
     targetModels[lowerKey] = {
-      provider: String(entry.provider || 'custom'),
-      modality: String(entry.modality || 'text'),
-      billingMode: String(entry.billingMode || 'token'),
-      tierLabel: String(entry.tierLabel || `🔹 ${key}`),
+      provider: String(entry.provider ? entry.provider : 'custom'),
+      modality: String(entry.modality ? entry.modality : 'text'),
+      billingMode: String(entry.billingMode ? entry.billingMode : 'token'),
+      tierLabel: String(entry.tierLabel ? entry.tierLabel : `🔹 ${key}`),
       locked: Boolean(entry.locked),
       rates: sanitizeRatesBlock(entry.rates),
       over200k: entry.over200k ? sanitizeRatesBlock(entry.over200k) : null,
@@ -201,14 +202,14 @@ function sanitizeSelfHostedPrefixes(rawList) {
     .map((item) => ({
       prefix: item.prefix.trim().toLowerCase(),
       provider: 'self-hosted',
-      modality: String(item.modality || 'text'),
-      billingMode: String(item.billingMode || 'token'),
-      tierLabel: String(item.tierLabel || `🏠 Self-Hosted (${item.prefix})`),
+      modality: String(item.modality ? item.modality : 'text'),
+      billingMode: String(item.billingMode ? item.billingMode : 'token'),
+      tierLabel: String(item.tierLabel ? item.tierLabel : `🏠 Self-Hosted (${item.prefix})`),
       rates: sanitizeRatesBlock(item.rates),
     }));
 }
 
-function applyCatalogLayer(models, aliases, layer, { respectLocked = false } = {}) {
+function applyCatalogLayer({ models, aliases, layer, respectLocked = false }) {
   if (!layer) return;
   if (layer.models) mergeModelsInto(models, layer.models, { respectLocked });
   if (layer.aliases) mergeAliasesInto(aliases, layer.aliases);
@@ -231,10 +232,10 @@ export function loadPricingCatalog(options = {}) {
 
   const models = Object.create(null);
   const aliases = Object.create(null);
-  applyCatalogLayer(models, aliases, baseJson);
-  applyCatalogLayer(models, aliases, cacheJson, { respectLocked: true });
-  applyCatalogLayer(models, aliases, externalJson);
-  applyCatalogLayer(models, aliases, { models: finopsCfg.modelPricing, aliases: finopsCfg.aliases });
+  applyCatalogLayer({ models, aliases, layer: baseJson });
+  applyCatalogLayer({ models, aliases, layer: cacheJson, respectLocked: true });
+  applyCatalogLayer({ models, aliases, layer: externalJson });
+  applyCatalogLayer({ models, aliases, layer: { models: finopsCfg.modelPricing, aliases: finopsCfg.aliases } });
 
   return {
     updatedAt: String(cacheJson?.syncedAt ?? baseJson.updatedAt ?? ''),
@@ -248,14 +249,14 @@ export function loadPricingCatalog(options = {}) {
 
 function selectEffectiveRates(entry, { stepDate, promptTokens }) {
   let rates = entry.rates;
-  const isoDate = String(stepDate || new Date().toISOString()).slice(0, 10);
+  const isoDate = String(stepDate ? stepDate : new Date().toISOString()).slice(0, ISO_DATE_LENGTH);
   if (Array.isArray(entry.schedules) && entry.schedules.length > 0) {
     const sorted = [...entry.schedules].sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom));
     for (const sched of sorted) {
       if (isoDate >= sched.effectiveFrom) rates = sched.rates;
     }
   }
-  if (entry.over200k && Number(promptTokens || 0) > CONTEXT_TIER_THRESHOLD_TOKENS) {
+  if (entry.over200k && Number(promptTokens ?? 0) > CONTEXT_TIER_THRESHOLD_TOKENS) {
     rates = entry.over200k;
   }
   return rates;
@@ -280,13 +281,20 @@ function buildResolvedPricing(canonicalModel, entry, context) {
   };
 }
 
+function resolveFallbackModelName(canonicalModel, rawModel) {
+  if (canonicalModel) return canonicalModel;
+  if (rawModel) return rawModel;
+  return 'unknown';
+}
+
 function buildUnmappedPricing(canonicalModel, rawModel, strict) {
+  const label = rawModel ? rawModel : canonicalModel;
   if (strict) {
-    throw new RangeError(`Modelo sem precificação mapeada no catálogo FinOps: "${rawModel || canonicalModel}"`);
+    throw new RangeError(`Modelo sem precificação mapeada no catálogo FinOps: "${label}"`);
   }
   return {
     matched: false,
-    canonicalModel: canonicalModel || rawModel || 'unknown',
+    canonicalModel: resolveFallbackModelName(canonicalModel, rawModel),
     provider: 'unmapped',
     modality: 'text',
     billingMode: 'token',
@@ -309,9 +317,11 @@ function buildUnmappedPricing(canonicalModel, rawModel, strict) {
 export function resolveModelPricing(modelName, options = {}) {
   const catalog = options.catalog ?? loadPricingCatalog({ rootDir: options.rootDir });
   const raw = String(modelName ?? '').trim().toLowerCase();
-  const context = { stepDate: options.stepDate || options.referenceDate || new Date().toISOString(), promptTokens: options.promptTokens ?? 0 };
+  const preferredDate = options.stepDate ?? options.referenceDate;
+  const resolvedDate = preferredDate ? preferredDate : new Date().toISOString();
+  const context = { stepDate: resolvedDate, promptTokens: options.promptTokens ?? 0 };
   if (isBareTierAlias(raw)) {
-    return buildUnmappedPricing(raw || 'unknown', raw, Boolean(options.strict));
+    return buildUnmappedPricing(raw ? raw : 'unknown', raw, Boolean(options.strict));
   }
   const directKey = catalog.aliases[raw] ?? raw;
   if (catalog.models[directKey]) {
@@ -336,11 +346,11 @@ export function resolveModelPricing(modelName, options = {}) {
  */
 export function isCatalogStale(catalog, referenceDate = new Date()) {
   const refMs = referenceDate instanceof Date ? referenceDate.getTime() : Date.parse(String(referenceDate));
-  const updatedMs = Date.parse(String(catalog?.updatedAt || ''));
+  const updatedMs = Date.parse(String(catalog?.updatedAt ?? ''));
   if (!Number.isFinite(refMs) || !Number.isFinite(updatedMs)) {
-    return { stale: true, ageDays: null, updatedAt: catalog?.updatedAt || null };
+    return { stale: true, ageDays: null, updatedAt: catalog?.updatedAt ? catalog.updatedAt : null };
   }
   const ageDays = Math.max(0, Math.floor((refMs - updatedMs) / MS_PER_DAY));
   const threshold = Number(catalog?.staleAfterDays) > 0 ? Number(catalog.staleAfterDays) : DEFAULT_STALE_DAYS;
-  return { stale: ageDays > threshold, ageDays, updatedAt: String(catalog.updatedAt).slice(0, 10) };
+  return { stale: ageDays > threshold, ageDays, updatedAt: String(catalog.updatedAt).slice(0, ISO_DATE_LENGTH) };
 }

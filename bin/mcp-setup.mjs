@@ -9,9 +9,12 @@ export const DEFAULT_ZERO_KEY_MCPS = ['chrome-devtools-mcp'];
 function readJsonSafe(filePath) {
   if (!fs.existsSync(filePath)) return {};
   try {
-    const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8').replace(/^\uFEFF/, ''));
     return parsed && typeof parsed === 'object' ? parsed : {};
-  } catch {
+  } catch (err) {
+    if (process.env.AEGIS_DEBUG === '1') {
+      process.stderr.write(`${JSON.stringify({ event: 'mcp_json_read_warn', filePath, error: String(err) })}\n`);
+    }
     return null;
   }
 }
@@ -69,7 +72,7 @@ function collectGlobalMcpKeys(globalPath) {
 export function setupRecommendedMcps({ harnessRoot, targetDir, agentHost, setupMcp = false, mcpGlobalPath, print = () => {} }) {
   const tplPath = path.join(harnessRoot, 'templates', 'configs', 'mcp-servers.template.json');
   const templateConfig = readJsonSafe(tplPath) ?? {};
-  const globalPath = mcpGlobalPath || path.join(os.homedir(), '.gemini', 'antigravity', 'mcp_config.json');
+  const globalPath = mcpGlobalPath ?? path.join(os.homedir(), '.gemini', 'antigravity', 'mcp_config.json');
   const globalKeys = collectGlobalMcpKeys(globalPath);
   const missingGlobal = DEFAULT_ZERO_KEY_MCPS.filter((k) => !globalKeys.has(k));
 

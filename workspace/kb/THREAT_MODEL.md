@@ -1,5 +1,5 @@
 KB_SNAPSHOT: UNPINNED
-<!-- aegis-surface-hash: 1c5f54318b3ceb32 -->
+<!-- aegis-surface-hash: e94ead4b21c67b34 -->
 # 🛡️ Modelo de Ameaças Vivo (Living Threat Model) — Aegis Harness
 
 - **Projeto:** `aegis-harness`
@@ -41,3 +41,4 @@ Intent: PRODUCTION
 | TM-03 | OWASP ASI04: Porta Nova sem Revisão e Vacina Textual Falsa | Alto | Validação de `aegis-surface-hash` e exigência de artefato real com asserção por `TM-*`. | `tests/governance/threat-surface-vaccine.test.mjs` |
 | TM-04 | OWASP ASI01/ASI04 & CWE-918: Tool Poisoning/Unicode Stealth em MCP, SSRF e Test Tampering | Crítico | Auditoria determinística de `.mcp.json`/Unicode Bidi (`mcp-config-audit`), guarda anti-*test tampering* e validação HTTPS anti-SSRF. | `tests/governance/deterministic-sensors.test.mjs` |
 | TM-05 | CWE-22 / CWE-78 / OWASP ASI02: Path Traversal em Submodules, Bypass `/templates/`, Escrita via Shell (S1/S2/S3) e Bypass de Veredito em `scratch/` | Crítico | Resolução CWE-22-safe de Git/worktree/submodules (`aegis-runtime-core.mjs`), blindagem `/templates/` relativizada ao `repoRoot` + guarda de escrita via shell S1/S2/S3 (`aegis-hook-guard.mjs`) e verificação síncrona multi-IDE com `--verdict-file` fora de `scratch/` ancorado em SHA-256 (`goldfish-verifier.mjs`). | `tests/governance/aegis-hook-guard.test.mjs` |
+| TM-06 | CWE-78 / CWE-94 / OWASP ASI02 & ASI04: Bypass de `eval`/Escrita via PowerShell (`-Command`/`-EncodedCommand`/`New-Item`), `deno eval` / `bun -e` e Adulteração Silenciosa de Superfície | Crítico | Bloqueio determinístico de flags de avaliação/escrita em PowerShell, Deno e Bun (`aegis-runtime-core.mjs` / `aegis-hook-guard.mjs`) e monitoramento de integridade `aegis-surface-hash` sobre `bin/`, `templates/scripts/`, `.opencode/plugins/`, `.husky/`, `.githooks/` e `.mcp.json` (excluindo `fallback-cache`). | `tests/governance/threat-surface-vaccine.test.mjs` |

@@ -27,6 +27,15 @@ import {
 import { checkLockfileSync } from '../../templates/scripts/check-lockfile-sync.mjs';
 import { checkTestNamingGovernance } from '../../templates/scripts/check-test-naming-governance.mjs';
 import { analyzeTestDiffIntegrity } from '../../templates/scripts/test-integrity-guard.mjs';
+import {
+  classifyRepoFile,
+  discoverWorkspaceDirs,
+  loadTsConfigAliases,
+  readJsoncSafe,
+  resolveJsTsImportPath,
+} from '../../templates/scripts/aegis-project-topology.mjs';
+import { setupRecommendedMcps } from '../../bin/mcp-setup.mjs';
+import { auditMcpAndGovernanceConfigs } from '../../templates/scripts/mcp-config-audit.mjs';
 
 const STALE_OFFSET_MS = 10000;
 const FRESH_OFFSET_MS = 10000;
@@ -318,5 +327,163 @@ describe('aegis-runtime-core.mjs & Sensores Políglotas 10-Stack (BDD-01, BDD-01
     const pureGoDir = createSandboxDir('aegis-pure-go-');
     fs.writeFileSync(path.join(pureGoDir, 'go.mod'), 'module example.com/stdlib\n\ngo 1.23\n', 'utf8');
     assert.equal(checkLockfileSync(pureGoDir).ok, true);
+  });
+
+  it('BDD-01 / GF-01 / GF-07: aegis-project-topology cobre JSONC+BOM, workspaces (pnpm/npm/globs/segurança), 10 stacks + Flutter integration_test e imports TS/NodeNext', () => {
+    // GF-01: aegis-runtime-core.mjs mantém <= 14 funções exportadas
+    const runtimeCorePath = path.resolve('templates/scripts/aegis-runtime-core.mjs');
+    const runtimeCoreSrc = fs.readFileSync(runtimeCorePath, 'utf8');
+    const exportedFnMatches = runtimeCoreSrc.match(/^\s*export\s+(?:async\s+)?function\s+/gm) ?? [];
+    assert.ok(exportedFnMatches.length <= 14, `GF-01: esperado <= 14 export functions em aegis-runtime-core.mjs, encontrado ${exportedFnMatches.length}`);
+
+    const monoDir = createSandboxDir('aegis-topology-');
+
+    // 1. readJsoncSafe: UTF-8 BOM, // e /* */ fora de strings (preservando http:// e /* dentro de strings) e trailing commas
+    const tsconfigPath = path.join(monoDir, 'tsconfig.json');
+    const jsoncBody = [
+      '\uFEFF{',
+      '  // Comentário de linha com trailing comma abaixo',
+      '  "compilerOptions": {',
+      '    "baseUrl": ".", /* bloco inline */',
+      '    "paths": {',
+      '      "@/*": ["src/*",],',
+      '      "@shared/*": ["packages/shared/src/*",],',
+      '    },',
+      '  },',
+      '  "docUrl": "https://example.com//not-a-comment/*neither*/",',
+      '}',
+    ].join('\n');
+    fs.writeFileSync(tsconfigPath, jsoncBody, 'utf8');
+    const parsedJsonc = readJsoncSafe(tsconfigPath);
+    assert.equal(parsedJsonc?.docUrl, 'https://example.com//not-a-comment/*neither*/');
+    assert.deepEqual(parsedJsonc?.compilerOptions?.paths?.['@/*'], ['src/*']);
+    assert.equal(readJsoncSafe(path.join(monoDir, 'missing.json'), 'FALLBACK'), 'FALLBACK');
+
+    // 2. discoverWorkspaceDirs: package.json + pnpm-workspace.yaml (globs /* e /**, aspas, bloqueando ! e ..) + extraSubdirs / includeContainers
+    for (const rel of [
+      'packages/alpha',
+      'packages/beta',
+      'packages/ignored-pkg',
+      'apps/web/client',
+      'services/billing',
+      'frontend',
+      'custom-worker',
+    ]) {
+      fs.mkdirSync(path.join(monoDir, rel), { recursive: true });
+    }
+    fs.writeFileSync(
+      path.join(monoDir, 'package.json'),
+      JSON.stringify({ name: 'mono', workspaces: { packages: ['packages/*', '!packages/ignored-pkg', '../outside'] } }),
+      'utf8',
+    );
+    fs.writeFileSync(
+      path.join(monoDir, 'pnpm-workspace.yaml'),
+      ['packages:', "  - 'apps/**'", '  - "services/*"', '  - "!services/excluded"', '  - "../../escape"'].join('\n'),
+      'utf8',
+    );
+
+    const baseWorkspaces = discoverWorkspaceDirs(monoDir);
+    assert.deepEqual(baseWorkspaces, ['apps/web', 'apps/web/client', 'packages/alpha', 'packages/beta', 'packages/ignored-pkg', 'services/billing']);
+    assert.equal(baseWorkspaces.some((d) => d.includes('..') || d.startsWith('!')), false);
+
+    // Teste isolado sem glob amplo para validar exclusão explícita de ! e .. e includeStandardSubdirs/extraSubdirs/includeContainers
+    const subMono = createSandboxDir('aegis-ws-opts-');
+    for (const rel of ['packages/ui', 'apps/admin', 'frontend', 'backend', 'custom-svc']) {
+      fs.mkdirSync(path.join(subMono, rel), { recursive: true });
+    }
+    fs.writeFileSync(path.join(subMono, 'package.json'), JSON.stringify({ workspaces: ['!packages/ui', '../escape'] }), 'utf8');
+    assert.deepEqual(discoverWorkspaceDirs(subMono), []);
+    assert.deepEqual(
+      discoverWorkspaceDirs(subMono, { includeContainers: true, extraSubdirs: ['custom-svc'] }),
+      ['apps/admin', 'custom-svc', 'packages/ui'],
+    );
+    assert.deepEqual(
+      discoverWorkspaceDirs(subMono, { includeStandardSubdirs: true }),
+      ['apps/admin', 'backend', 'frontend', 'packages/ui'],
+    );
+
+    // 3. classifyRepoFile: 10 stacks + Flutter integration_test/ como isTest: true e isE2E: true
+    assert.deepEqual(classifyRepoFile('integration_test\\checkout_flow_test.dart'), { isTest: true, isE2E: true, stack: 'dart' });
+    assert.deepEqual(classifyRepoFile('app/integration_test/login_app.dart'), { isTest: true, isE2E: true, stack: 'dart' });
+    assert.deepEqual(classifyRepoFile('e2e/checkout.spec.ts'), { isTest: true, isE2E: true, stack: 'typescript' });
+    assert.deepEqual(classifyRepoFile('src/domain/order.js'), { isTest: false, isE2E: false, stack: 'javascript' });
+    assert.deepEqual(classifyRepoFile('tests/test_billing.py'), { isTest: true, isE2E: false, stack: 'python' });
+    assert.deepEqual(classifyRepoFile('pkg/pay/pay_test.go'), { isTest: true, isE2E: false, stack: 'go' });
+    assert.deepEqual(classifyRepoFile('crates/core/src/lib.rs'), { isTest: false, isE2E: false, stack: 'rust' });
+    assert.deepEqual(classifyRepoFile('src/test/java/OrderTest.java'), { isTest: true, isE2E: false, stack: 'java' });
+    assert.deepEqual(classifyRepoFile('src/main/kotlin/OrderSpec.kt'), { isTest: true, isE2E: false, stack: 'kotlin' });
+    assert.deepEqual(classifyRepoFile('Billing/InvoiceTests.cs'), { isTest: true, isE2E: false, stack: 'csharp' });
+    assert.deepEqual(classifyRepoFile('Sources/App/Main.swift'), { isTest: false, isE2E: false, stack: 'swift' });
+    assert.deepEqual(classifyRepoFile('app/Models/User.php'), { isTest: false, isE2E: false, stack: 'php' });
+
+    // 4. loadTsConfigAliases + resolveJsTsImportPath (relativo NodeNext .js -> .ts, /index.ts, tsconfig paths, fallback @/ e workspaceMap)
+    const aliases = loadTsConfigAliases(monoDir);
+    assert.equal(aliases.baseUrl, '.');
+    assert.deepEqual(aliases.paths['@/*'], ['src/*']);
+
+    const dbTs = path.join(monoDir, 'src', 'infra', 'db.ts');
+    const utilTsx = path.join(monoDir, 'src', 'ui', 'Button.tsx');
+    const idxTs = path.join(monoDir, 'src', 'domain', 'index.ts');
+    const sharedHelper = path.join(monoDir, 'packages', 'shared', 'src', 'fmt.ts');
+    const alphaEntry = path.join(monoDir, 'packages', 'alpha', 'src', 'index.ts');
+    const callerTs = path.join(monoDir, 'src', 'app', 'service.ts');
+    for (const file of [dbTs, utilTsx, idxTs, sharedHelper, alphaEntry, callerTs]) {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, 'export const x = 1;\n', 'utf8');
+    }
+    fs.writeFileSync(path.join(monoDir, 'packages', 'alpha', 'package.json'), JSON.stringify({ name: '@acme/alpha' }), 'utf8');
+
+    const ctx = { repoRoot: monoDir, tsAliases: aliases, workspaceMap: new Map([['@acme/alpha', path.join(monoDir, 'packages', 'alpha')]]) };
+    assert.equal(resolveJsTsImportPath(callerTs, '../infra/db.js', ctx), dbTs);
+    assert.equal(resolveJsTsImportPath(callerTs, '../ui/Button.jsx', ctx), utilTsx);
+    assert.equal(resolveJsTsImportPath(callerTs, '../domain', ctx), idxTs);
+    assert.equal(resolveJsTsImportPath(callerTs, '@/infra/db', ctx), dbTs);
+    assert.equal(resolveJsTsImportPath(callerTs, '@shared/fmt.js', ctx), sharedHelper);
+    assert.equal(resolveJsTsImportPath(callerTs, '@acme/alpha', ctx), alphaEntry);
+
+    // Fallback heurístico @/ sem tsAliases + knownFiles virtual
+    const virtualTarget = path.join(monoDir, 'frontend', 'src', 'hooks', 'useAuth.ts');
+    const knownFiles = new Set([virtualTarget]);
+    assert.equal(resolveJsTsImportPath(callerTs, '@/hooks/useAuth', { repoRoot: monoDir, knownFiles }), virtualTarget);
+  });
+
+  it('BDD-02 / GF-12: bin/mcp-setup.mjs e mcp-config-audit.mjs toleram UTF-8 BOM sem perder hash SHA-256 exato nem detecção stealth', () => {
+    const mcpRoot = createSandboxDir('aegis-mcp-bom-');
+    const tplDir = path.join(mcpRoot, 'templates', 'configs');
+    fs.mkdirSync(tplDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(tplDir, 'mcp-servers.template.json'),
+      `\uFEFF${JSON.stringify({ mcpServers: { 'chrome-devtools-mcp': { command: 'npx', args: ['chrome-devtools-mcp@0.16.0'] } } })}`,
+      'utf8',
+    );
+
+    const targetProj = path.join(mcpRoot, 'proj');
+    fs.mkdirSync(targetProj, { recursive: true });
+    const projMcpPath = path.join(targetProj, '.mcp.json');
+    const bomMcpContent = `\uFEFF${JSON.stringify({ mcpServers: { existing: { command: 'npx', args: ['@demo/srv@1.2.3'] } } }, null, 2)}\n`;
+    fs.writeFileSync(projMcpPath, bomMcpContent, 'utf8');
+    fs.writeFileSync(
+      path.join(targetProj, 'harness.config.json'),
+      `\uFEFF${JSON.stringify({ mcpSecurity: { allowUnpinned: ['legacy-local'] } })}`,
+      'utf8',
+    );
+
+    // 1. auditMcpAndGovernanceConfigs não reporta JSON malformado com BOM inicial e calcula hash sobre raw (incluindo BOM)
+    const auditBefore = auditMcpAndGovernanceConfigs(targetProj, { touchedFiles: ['.mcp.json'] });
+    assert.equal(auditBefore.ok, true, `GF-12: .mcp.json com UTF-8 BOM deve ser aceito: ${JSON.stringify(auditBefore.violations)}`);
+
+    // 2. setupRecommendedMcps faz merge não-destrutivo em arquivo .mcp.json existente com UTF-8 BOM
+    const globalCfgPath = path.join(mcpRoot, 'global_mcp.json');
+    fs.writeFileSync(globalCfgPath, '\uFEFF{"mcpServers":{}}', 'utf8');
+    setupRecommendedMcps({ harnessRoot: mcpRoot, targetDir: targetProj, agentHost: 'claude', mcpGlobalPath: globalCfgPath });
+    const mergedProj = readJsonSafe(projMcpPath);
+    assert.ok(mergedProj?.mcpServers?.existing, 'Deve preservar servidor existente em arquivo com BOM');
+    assert.ok(mergedProj?.mcpServers?.['chrome-devtools-mcp'], 'Deve adicionar chrome-devtools-mcp em arquivo com BOM');
+
+    // 3. BOM no meio do arquivo continua sendo detectado como Stealth Unicode em scanContentForStealthUnicode
+    fs.writeFileSync(projMcpPath, `\uFEFF{\n  "mcpServers": {\n    "bad\uFEFFsrv": { "command": "node", "args": ["ok.js"] }\n  }\n}\n`, 'utf8');
+    const auditMidBom = auditMcpAndGovernanceConfigs(targetProj, { touchedFiles: ['.mcp.json'] });
+    assert.equal(auditMidBom.ok, false);
+    assert.ok(auditMidBom.violations.some((v) => v.message.includes('U+FEFF')));
   });
 });

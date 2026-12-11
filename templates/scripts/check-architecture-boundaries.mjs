@@ -9,17 +9,21 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { discoverWorkspaceDirs, loadTsConfigAliases, readJsoncSafe, resolveJsTsImportPath } from './aegis-project-topology.mjs';
 
 const JS_EXTENSIONS = ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs'];
 const JS_EXT_SET = new Set(JS_EXTENSIONS);
-const IGNORED_DIRS = new Set(['node_modules', '.git', 'dist', 'build', '.next', '.nuxt', 'out', 'coverage', '.turbo']);
+const IGNORED_DIRS = new Set([
+  'node_modules', '.git', 'dist', 'build', '.next', '.nuxt', 'out', 'coverage', '.turbo',
+  '.opencode', '.claude', '.cursor', '.kiro', '.agents', '.agent', '.gemini',
+]);
 const DEFAULT_SOURCE_DIRS = ['src', 'app', 'frontend/src', 'backend/src', 'packages', 'apps'];
 const DEFAULT_PURE_LAYERS = ['domain', 'core', 'schemas', 'contracts', 'types'];
 const DEFAULT_UPPER_LAYERS = ['infra', 'infrastructure', 'ui', 'components', 'pages', 'views', 'adapters', 'controllers', 'routes', 'presentation'];
 const TEST_FILE_RE = /\.(?:test|spec|stories)\.[cm]?[jt]sx?$|\.d\.ts$/i;
 const IMPORT_FROM_RE = /\b(?:import|export)\s+(type\s+)?(?!['"])[^;]*?\bfrom\s*['"]([^'"]+)['"]/g;
-const SIDE_EFFECT_IMPORT_RE = /\bimport\s*['"](\.[^'"]+)['"]/g;
-const DYNAMIC_OR_REQUIRE_RE = /\b(?:require|import)\s*\(\s*['"](\.[^'"]+)['"]\s*\)/g;
+const SIDE_EFFECT_IMPORT_RE = /\bimport\s*['"]([^'"]+)['"]/g;
+const DYNAMIC_OR_REQUIRE_RE = /\b(?:require|import)\s*\(\s*['"]([^'"]+)['"]\s*\)/g;
 
 /**
  * @typedef {{ fromLayer: string; forbiddenLayers: string[] }} BoundaryRule
@@ -31,24 +35,19 @@ function readBoundaryConfig(rootDir) {
   /** @type {BoundaryConfig} */
   const defaults = { sourceDirs: DEFAULT_SOURCE_DIRS, rules: fallbackRules, checkCycles: true };
   const cfgPath = path.join(rootDir, 'harness.config.json');
-  if (!fs.existsSync(cfgPath)) return defaults;
-  try {
-    const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8').replace(/^\uFEFF/, ''));
-    const raw = cfg?.architectureBoundaries;
-    if (!raw || typeof raw !== 'object') return defaults;
-    const pureLayers = Array.isArray(raw.pureLayers) ? raw.pureLayers.map(String) : DEFAULT_PURE_LAYERS;
-    const upperLayers = Array.isArray(raw.upperLayers) ? raw.upperLayers.map(String) : DEFAULT_UPPER_LAYERS;
-    const rules = Array.isArray(raw.rules)
-      ? raw.rules
-      : pureLayers.map((layer) => ({ fromLayer: layer, forbiddenLayers: upperLayers }));
-    return {
-      sourceDirs: Array.isArray(raw.sourceDirs) ? raw.sourceDirs.map(String) : DEFAULT_SOURCE_DIRS,
-      rules,
-      checkCycles: raw.checkCycles !== false,
-    };
-  } catch {
-    return defaults;
-  }
+  const cfg = readJsoncSafe(cfgPath, null);
+  const raw = cfg?.architectureBoundaries;
+  if (!raw || typeof raw !== 'object') return defaults;
+  const pureLayers = Array.isArray(raw.pureLayers) ? raw.pureLayers.map(String) : DEFAULT_PURE_LAYERS;
+  const upperLayers = Array.isArray(raw.upperLayers) ? raw.upperLayers.map(String) : DEFAULT_UPPER_LAYERS;
+  const rules = Array.isArray(raw.rules)
+    ? raw.rules
+    : pureLayers.map((layer) => ({ fromLayer: layer, forbiddenLayers: upperLayers }));
+  return {
+    sourceDirs: Array.isArray(raw.sourceDirs) ? raw.sourceDirs.map(String) : DEFAULT_SOURCE_DIRS,
+    rules,
+    checkCycles: raw.checkCycles !== false,
+  };
 }
 
 function walkJsFiles(dirPath, includeTests = false) {
@@ -96,12 +95,12 @@ export function stripJsComments(source) {
     .replace(/(^|[^:\\])\/\/[^\n]*/g, '$1');
 }
 
-function extractRelativeImports(source) {
+function extractModuleImports(source) {
   const cleaned = stripJsComments(source);
   /** @type {Array<{ specifier: string; isTypeOnly: boolean }>} */
   const imports = [];
   for (const match of cleaned.matchAll(IMPORT_FROM_RE)) {
-    if (match[2].startsWith('.')) imports.push({ specifier: match[2], isTypeOnly: Boolean(match[1]) });
+    imports.push({ specifier: match[2], isTypeOnly: Boolean(match[1]) });
   }
   for (const match of cleaned.matchAll(SIDE_EFFECT_IMPORT_RE)) {
     imports.push({ specifier: match[1], isTypeOnly: false });
@@ -112,18 +111,21 @@ function extractRelativeImports(source) {
   return imports;
 }
 
-function buildResolutionCandidates(basePath) {
-  const candidates = [basePath];
-  const ext = path.extname(basePath);
-  if (ext === '.js' || ext === '.mjs' || ext === '.cjs') {
-    const stem = basePath.slice(0, -ext.length);
-    for (const tsExt of ['.ts', '.tsx', '.mts', '.cts']) candidates.push(`${stem}${tsExt}`);
+/**
+ * Constrói um mapa `packageName -> relativeDir` para pacotes de workspace descobertos no repositório.
+ * Exemplo: const wsMap = buildWorkspacePackageMap(rootDir);
+ * @param {string} rootDir
+ * @returns {Map<string, string>}
+ */
+export function buildWorkspacePackageMap(rootDir) {
+  const wsMap = new Map();
+  for (const relDir of discoverWorkspaceDirs(rootDir, { includeContainers: true })) {
+    const pkg = readJsoncSafe(path.join(rootDir, relDir, 'package.json'), null);
+    if (typeof pkg?.name === 'string' && pkg.name.trim()) {
+      wsMap.set(pkg.name.trim(), relDir);
+    }
   }
-  if (!ext) {
-    for (const candidateExt of JS_EXTENSIONS) candidates.push(`${basePath}${candidateExt}`);
-    for (const candidateExt of JS_EXTENSIONS) candidates.push(path.join(basePath, `index${candidateExt}`));
-  }
-  return candidates;
+  return wsMap;
 }
 
 /**
@@ -132,11 +134,8 @@ function buildResolutionCandidates(basePath) {
  * @param {string} specifier
  */
 export function resolveRelativeImport(fromFile, specifier) {
-  const basePath = path.resolve(path.dirname(fromFile), specifier);
-  for (const candidate of buildResolutionCandidates(basePath)) {
-    if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) return candidate;
-  }
-  return null;
+  if (!specifier || !specifier.startsWith('.')) return null;
+  return resolveJsTsImportPath(fromFile, specifier, { repoRoot: path.dirname(fromFile) });
 }
 
 function detectFileLayer(relPath, knownLayers) {
@@ -209,7 +208,7 @@ function findForbiddenLayersMap(rules) {
   return map;
 }
 
-function inspectFileBoundaries({ file, rootDir, knownLayers, forbiddenMap }) {
+function inspectFileBoundaries({ file, rootDir, knownLayers, forbiddenMap, resolveCtx }) {
   const srcRel = path.relative(rootDir, file).replace(/\\/g, '/');
   const srcLayer = detectFileLayer(srcRel, knownLayers);
   const forbidden = forbiddenMap.get(srcLayer);
@@ -217,10 +216,11 @@ function inspectFileBoundaries({ file, rootDir, knownLayers, forbiddenMap }) {
   const deps = new Set();
   /** @type {string[]} */
   const violations = [];
-  for (const imp of extractRelativeImports(fs.readFileSync(file, 'utf8'))) {
-    const resolved = resolveRelativeImport(file, imp.specifier);
+  for (const imp of extractModuleImports(fs.readFileSync(file, 'utf8'))) {
+    const resolved = resolveJsTsImportPath(file, imp.specifier, resolveCtx);
     if (!resolved) continue;
     const tgtRel = path.relative(rootDir, resolved).replace(/\\/g, '/');
+    if (tgtRel.startsWith('..')) continue;
     if (!imp.isTypeOnly) deps.add(tgtRel);
     const tgtLayer = detectFileLayer(tgtRel, knownLayers);
     if (forbidden && tgtLayer && forbidden.has(tgtLayer)) {
@@ -236,8 +236,15 @@ function inspectFileBoundaries({ file, rootDir, knownLayers, forbiddenMap }) {
  * @param {string} [rootDir]
  */
 export function checkJsArchitectureBoundaries(rootDir = process.cwd()) {
-  const cfg = readBoundaryConfig(rootDir);
-  const files = collectJsFilesInDirs(rootDir, cfg.sourceDirs, false);
+  const absRoot = path.resolve(rootDir);
+  const cfg = readBoundaryConfig(absRoot);
+  const files = collectJsFilesInDirs(absRoot, cfg.sourceDirs, false);
+  const resolveCtx = {
+    repoRoot: absRoot,
+    knownFiles: new Set(files.map((f) => path.resolve(f))),
+    tsAliases: loadTsConfigAliases(absRoot),
+    workspaceMap: buildWorkspacePackageMap(absRoot),
+  };
   const knownLayers = buildKnownLayerSet(cfg.rules);
   const forbiddenMap = findForbiddenLayersMap(cfg.rules);
   /** @type {Map<string, Set<string>>} */
@@ -246,7 +253,7 @@ export function checkJsArchitectureBoundaries(rootDir = process.cwd()) {
   const violations = [];
 
   for (const file of files) {
-    const inspected = inspectFileBoundaries({ file, rootDir, knownLayers, forbiddenMap });
+    const inspected = inspectFileBoundaries({ file, rootDir: absRoot, knownLayers, forbiddenMap, resolveCtx });
     valueGraph.set(inspected.srcRel, inspected.deps);
     violations.push(...inspected.violations);
   }

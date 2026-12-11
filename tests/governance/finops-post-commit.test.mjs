@@ -10,10 +10,14 @@ import { recordGateStamp } from '../../templates/scripts/aegis-hook-guard.mjs';
 import { recordBlastRadiusStamp } from '../../templates/scripts/blast-radius.mjs';
 import * as compareRoiModule from '../../templates/scripts/compare-roi.mjs';
 import { parseCliArguments, recordFinOpsHistory } from '../../templates/scripts/compare-roi.mjs';
+import { computeIssueFinOpsMarkdown } from '../../templates/scripts/aegis-finops-telemetry.mjs';
+import { loadPricingCatalog } from '../../templates/scripts/finops-pricing-engine.mjs';
 import * as watermarkModule from '../../templates/scripts/finops-watermark.mjs';
 import {
   discoverProjectConversations,
   loadFinOpsWatermarkState,
+  recordFinOpsHistory as watermarkRecordFinOpsHistory,
+  recordPreCommitFinOpsDelta,
   resolveHeadCommitInfo,
   runPostCommitFinOpsRecorder,
 } from '../../templates/scripts/finops-watermark.mjs';
@@ -450,5 +454,103 @@ describe('FinOps Post-Commit Watermark Auto-Recorder & Zero-Amend Integrity (GF-
     assert.deepEqual(forB.map((c) => c.conversationId ?? c.id ?? c), ['conv-target'], 'Sessão dominada por repoA não pode vazar custos para repoB');
     const forA = discoverProjectConversations({ brainDir, repoRoot: repoA, cutoffMs: 0, knownIds: [] });
     assert.deepEqual(forA.map((c) => c.conversationId ?? c.id ?? c), ['conv-owner'], 'Sessão dominada por repoA deve permanecer atribuída a repoA');
+  });
+
+  it('BDD-03 + GF-04: recordFinOpsHistory unificado em finops-watermark.mjs (re-exportado em compare-roi.mjs) suporta passive (13 cols com deviationsPct/testsCount), ab (7/10 cols), sanitização e options.recordFn opcional', async () => {
+    assert.equal(typeof watermarkRecordFinOpsHistory, 'function');
+    assert.equal(watermarkRecordFinOpsHistory, recordFinOpsHistory, 'compare-roi.mjs deve re-exportar a mesma referência canônica');
+
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-unified-ledger-'));
+    createdDirs.push(tmpDir);
+    const passiveDoc = path.join(tmpDir, 'PASSIVE.md');
+    const abLegacyDoc = path.join(tmpDir, 'AB_LEGACY.md');
+    const abEnrichedDoc = path.join(tmpDir, 'AB_ENRICHED.md');
+    const jsonlPath = path.join(tmpDir, 'scratch', 'finops_history.jsonl');
+    fs.writeFileSync(passiveDoc, TEMPLATE_HISTORY_DOC, 'utf8');
+    fs.writeFileSync(abLegacyDoc, '| 1 | 2 | 3 | 4 | 5 | 6 | 7 |\n| :--- | :---: | :--- | :---: | :---: | :---: | :---: |\n<!-- FINOPS-AB:ROWS -->\n', 'utf8');
+    fs.writeFileSync(abEnrichedDoc, '| 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 |\n| :--- | :---: | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |\n<!-- FINOPS-AB:ROWS -->\n', 'utf8');
+
+    const sampleAegis = { calls: 3, subagents: 1, inputTokens: 12000, cacheReadTokens: 38000, outputTokens: 2000, cacheHitPct: 76, realUsd: 0.35, wallClockSeconds: 45, unmappedModels: [] };
+    const sampleBaseline = { calls: 6, subagents: 0, inputTokens: 40000, cacheReadTokens: 10000, outputTokens: 5000, cacheHitPct: 20, realUsd: 1.0, wallClockSeconds: 90, unmappedModels: [] };
+
+    watermarkRecordFinOpsHistory(
+      { date: '2026-12-10', mode: 'passive', scenario: 'issue', label: 'feat | line\nbreak <x>', defects: 0, deviationsPct: 12.5, testsCount: 34, aegis: sampleAegis },
+      { historyDocPath: passiveDoc, jsonlPath },
+    );
+    const passiveRow = fs.readFileSync(passiveDoc, 'utf8').split(/\r?\n/).find((l) => l.includes('feat \\| line break &lt;x&gt;')) ?? '';
+    assert.equal(passiveRow.split(/(?<!\\)\|/).filter((c) => c.trim() !== '').length, 13);
+    assert.match(passiveRow, /`45s`\s*\|\s*`12\.5%`\s*\|\s*`34`\s*\|$/);
+
+    watermarkRecordFinOpsHistory(
+      { date: '2026-12-10', mode: 'ab', scenario: 'epic', label: 'AB Legacy', defects: 1, deviationsPct: 8, testsCount: 15, specDriftPct: 10, baseline: sampleBaseline, aegis: sampleAegis },
+      { historyDocPath: abLegacyDoc, jsonlPath },
+    );
+    watermarkRecordFinOpsHistory(
+      { date: '2026-12-10', mode: 'ab', scenario: 'epic', label: 'AB Enriched', defects: 0, deviationsPct: 8, testsCount: 15, specDriftPct: 10, baseline: sampleBaseline, aegis: sampleAegis },
+      { historyDocPath: abEnrichedDoc, jsonlPath },
+    );
+    const abLegacyRow = fs.readFileSync(abLegacyDoc, 'utf8').split(/\r?\n/).find((l) => l.includes('AB Legacy')) ?? '';
+    const abEnrichedRow = fs.readFileSync(abEnrichedDoc, 'utf8').split(/\r?\n/).find((l) => l.includes('AB Enriched')) ?? '';
+    assert.equal(abLegacyRow.split('|').filter(Boolean).length, 7);
+    assert.equal(abEnrichedRow.split('|').filter(Boolean).length, 10);
+    assert.match(abEnrichedRow, /`8%`\s*\|\s*`15`\s*\|\s*`10%`\s*\|$/);
+    assert.equal(fs.readFileSync(jsonlPath, 'utf8').trim().split(/\r?\n/).length, 3);
+
+    const repo = createTempGitRepo('aegis-finops-spy-');
+    const brainDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-brain-spy-'));
+    createdDirs.push(repo, brainDir);
+    const t1 = new Date(Date.now() + 2000).toISOString();
+    writeTranscript(brainDir, 'conv-spy-1', [
+      { step_index: 0, type: 'USER_INPUT', created_at: t1, content: `Workspace: ${repo}` },
+      modelStep(1, t1, { input: 20000, output: 2000 }),
+    ]);
+    makeCommit(repo, { fileName: 'spy.txt', content: 'ok', message: 'feat: default recordFn' });
+    const defaultRes = await runPostCommitFinOpsRecorder({ repoRoot: repo, brainDir, noAutoSync: true });
+    assert.equal(defaultRes.skipped, false);
+    assert.ok(fs.existsSync(path.join(repo, 'scratch', 'finops_history.jsonl')), 'Deve gravar via recordFinOpsHistory padrão sem injetar recordFn');
+
+    const spyCalls = [];
+    const t2 = new Date(Date.now() + 5000).toISOString();
+    writeTranscript(brainDir, 'conv-spy-1', [
+      { step_index: 0, type: 'USER_INPUT', created_at: t1, content: `Workspace: ${repo}` },
+      modelStep(1, t1, { input: 20000, output: 2000 }),
+      modelStep(2, t2, { input: 10000, output: 1000 }),
+    ]);
+    await recordPreCommitFinOpsDelta({
+      repoRoot: repo, brainDir, noAutoSync: true, label: 'feat: spy pre-commit',
+      deviationsPct: 4.2, testsCount: 19,
+      recordFn: (arg1, arg2) => spyCalls.push([arg1, arg2]),
+    });
+    assert.equal(spyCalls.length, 1, 'options.recordFn opcional deve ser honrado quando injetado');
+  });
+
+  it('BDD-04: finops-pricing.json com UTF-8 BOM é parseado sem falha e avisos/CLI usam node .agents/scripts/...', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-bom-pricing-'));
+    createdDirs.push(tmpDir);
+    const bomCatalogPath = path.join(tmpDir, 'finops-pricing.json');
+    const rawCatalog = JSON.stringify({
+      updatedAt: '2020-01-01',
+      staleAfterDays: 30,
+      models: {
+        'bom-test-model': { provider: 'custom', modality: 'text', billingMode: 'token', tierLabel: '🔹 BOM', rates: { input: 1.5, cacheRead: 0.15, output: 6.0 } },
+      },
+      aliases: { 'bom-alias': 'bom-test-model' },
+    });
+    fs.writeFileSync(bomCatalogPath, `\uFEFF${rawCatalog}`, 'utf8');
+
+    const catalog = loadPricingCatalog({ rootDir: tmpDir, catalogPath: bomCatalogPath });
+    assert.ok(catalog.models['bom-test-model'], 'Catálogo precedido por UTF-8 BOM deve ser carregado sem retornar null');
+    assert.equal(catalog.aliases['bom-alias'], 'bom-test-model');
+
+    const md = computeIssueFinOpsMarkdown(
+      [{ type: 'PLANNER_RESPONSE', model: 'unmapped-xyz-model', input_tokens: 1000, cache_read_tokens: 0, output_tokens: 200 }],
+      { catalog, referenceDate: '2026-12-10' },
+    );
+    assert.match(md, /node \.agents\/scripts\/sync-finops-pricing\.mjs/);
+    assert.doesNotMatch(md, /node scripts\/sync-finops-pricing\.mjs/);
+
+    const compareRoiSrc = fs.readFileSync(path.join(REPO_ROOT_SRC, 'templates', 'scripts', 'compare-roi.mjs'), 'utf8');
+    assert.match(compareRoiSrc, /node \.agents\/scripts\/compare-roi\.mjs/);
+    assert.doesNotMatch(compareRoiSrc, /Uso: node scripts\/compare-roi\.mjs/);
   });
 });

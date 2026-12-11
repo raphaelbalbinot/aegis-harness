@@ -4,7 +4,45 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { buildLivingDocsAuditSection, checkDiagramSourcesStaleness, checkLivingDocsHealth } from '../../templates/scripts/living-docs-check.mjs';
+
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const MIN_WORKFLOW_USES_COUNT = 2;
+
+function countFileTestMetrics(filePath) {
+  let suites = 0;
+  let tests = 0;
+  for (const line of fs.readFileSync(filePath, 'utf8').split(/\r?\n/)) {
+    if (/^\s*describe\s*\(/.test(line)) suites += 1;
+    else if (/^\s*(?:it|test)\s*\(/.test(line)) tests += 1;
+    else if (/^\s*(?:await\s+)?t\.test\s*\(/.test(line)) tests += 1;
+  }
+  return { suites, tests };
+}
+
+function countGovernanceTestMetrics(governanceDir) {
+  const files = fs.readdirSync(governanceDir).filter((name) => name.endsWith('.test.mjs')).sort();
+  let suites = 0;
+  let tests = 0;
+  for (const fileName of files) {
+    const fileMetrics = countFileTestMetrics(path.join(governanceDir, fileName));
+    suites += fileMetrics.suites;
+    tests += fileMetrics.tests;
+  }
+  return { files: files.length, suites, tests };
+}
+
+function assertWorkflowPinnedUses(relPath) {
+  const absPath = path.join(REPO_ROOT, relPath);
+  assert.equal(fs.existsSync(absPath), true, `Workflow obrigatório ausente: ${relPath}`);
+  const content = fs.readFileSync(absPath, 'utf8');
+  const usesLines = content.split(/\r?\n/).filter((line) => /^\s*(?:-\s*)?uses:\s*/.test(line));
+  assert.ok(usesLines.length >= MIN_WORKFLOW_USES_COUNT, `${relPath} deve declarar steps uses:`);
+  for (const usesLine of usesLines) {
+    assert.match(usesLine, /@[0-9a-f]{40}\b/, `${relPath} deve pinar uses: por SHA-40: ${usesLine}`);
+  }
+}
 
 describe('Living Docs Governance — Estado Atual In-Place (Anti-Tripona & Stale Docs — BDD-04, BDD-05, GF-06)', () => {
   it('Cenário 1: faz skip limpo quando docs/ não possui arquivos da Tríade Viva', () => {
@@ -152,6 +190,50 @@ describe('Living Docs Governance — Estado Atual In-Place (Anti-Tripona & Stale
       assert.equal(onlyIgnoredTouched.warnings.length, 1);
     } finally {
       fs.rmSync(repoDir, { recursive: true, force: true });
+    }
+  });
+
+  it('Cenário 7: BDD-13 & GF-12 — workflows GitHub Actions pinados por SHA-40, setup-python condicional e higiene de templates/README', () => {
+    for (const relPath of ['.github/workflows/ci.yml', '.github/workflows/sync-finops-pricing.yml', 'templates/github/workflows/audit.yml']) {
+      assertWorkflowPinnedUses(relPath);
+    }
+    const ciYml = fs.readFileSync(path.join(REPO_ROOT, '.github/workflows/ci.yml'), 'utf8');
+    assert.match(ciYml, /AEGIS_FINOPS_OFFLINE:\s*['"]1['"]/);
+    assert.match(ciYml, /node templates\/scripts\/audit-verify\.mjs --serial/);
+    assert.match(ciYml, /npm run simulate/);
+    const auditYml = fs.readFileSync(path.join(REPO_ROOT, 'templates/github/workflows/audit.yml'), 'utf8');
+    assert.match(auditYml, /hashFiles\('\*\*\/pyproject\.toml',\s*'\*\*\/requirements\.txt'\)\s*!=\s*''/);
+    assert.match(auditYml, /actions\/setup-python@42375524e23c412d93fb67b49958b491fce71c38/);
+    const tmTemplate = fs.readFileSync(path.join(REPO_ROOT, 'templates/workspace/kb/THREAT_MODEL.template.md'), 'utf8');
+    assert.match(tmTemplate, /node \.agents\/scripts\/audit-verify\.mjs --sync-threat/);
+    assert.doesNotMatch(tmTemplate, /node scripts\/audit-verify\.mjs --sync-threat/);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'sources.manifest.json'), 'utf8')).version, '2.3.0');
+    assert.doesNotMatch(fs.readFileSync(path.join(REPO_ROOT, 'README.pt-BR.md'), 'utf8'), /GEMINI_API_KEY="sua/);
+    assert.doesNotMatch(fs.readFileSync(path.join(REPO_ROOT, 'README.md'), 'utf8'), /GEMINI_API_KEY="your-key"/);
+  });
+
+  it('Cenário 8: BDD-14 & GF-08 — contagem dinâmica 1:1 de arquivos, suítes e testes em README, DIRETRIZES e slides + ARCHITECTURE atualizada', () => {
+    const { files, suites, tests } = countGovernanceTestMetrics(path.join(REPO_ROOT, 'tests', 'governance'));
+    const readmeEn = fs.readFileSync(path.join(REPO_ROOT, 'README.md'), 'utf8');
+    const readmePt = fs.readFileSync(path.join(REPO_ROOT, 'README.pt-BR.md'), 'utf8');
+    const diretrizes = fs.readFileSync(path.join(REPO_ROOT, 'docs', 'DIRETRIZES_DOMINIO.md'), 'utf8');
+    const deckPt = fs.readFileSync(path.join(REPO_ROOT, 'docs', 'presentation', 'index.html'), 'utf8');
+    const deckEn = fs.readFileSync(path.join(REPO_ROOT, 'docs', 'presentation', 'en.html'), 'utf8');
+    const archDoc = fs.readFileSync(path.join(REPO_ROOT, 'docs', 'ARCHITECTURE.md'), 'utf8');
+
+    assert.match(readmeEn, new RegExp(`${suites}%20suites%20%C2%B7%20${tests}%20passing`));
+    assert.match(readmeEn, new RegExp(`\\(${files} files, ${suites} suites, ${tests} tests\\)`));
+    assert.match(readmePt, new RegExp(`${suites}%20su(?:%C3%AD|í)tes%20(?:%C2%B7|·)%20${tests}%20verdes`));
+    assert.match(readmePt, new RegExp(`\\(${files} arquivos, ${suites} suítes, ${tests} testes\\)`));
+    assert.match(diretrizes, new RegExp(`\`${files}\` arquivos em \`tests/governance/\\*\\.test\\.mjs\`, \`${suites}\` suítes, \`${tests}\` testes`));
+    assert.match(deckPt, new RegExp(`<span class="tech-tag">${suites} suítes · ${tests} testes verdes</span>`));
+    assert.match(deckEn, new RegExp(`<span class="tech-tag">${suites} suites · ${tests} passing tests</span>`));
+    assert.match(archDoc, /aegis-project-topology\.mjs/);
+    assert.equal(fs.existsSync(path.join(REPO_ROOT, 'templates', '.git')), false, 'templates/.git residual deve ser removido');
+    assert.equal(fs.existsSync(path.join(REPO_ROOT, 'bin', '__pycache__')), false, 'bin/__pycache__ residual deve ser removido');
+    const postCommitPath = path.join(REPO_ROOT, '.git', 'hooks', 'post-commit');
+    if (fs.existsSync(postCommitPath)) {
+      assert.doesNotMatch(fs.readFileSync(postCommitPath, 'utf8'), /--amend/, '.git/hooks/post-commit não deve conter --amend');
     }
   });
 });

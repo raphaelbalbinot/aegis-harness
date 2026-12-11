@@ -9,6 +9,7 @@ import {
   checkSkillsFrontmatterBudget,
   diagnoseParallelIssueBlocker,
 } from './aegis-hook-guard.mjs';
+import { discoverWorkspaceDirs } from './aegis-project-topology.mjs';
 import {
   listPorcelainEntries,
   recordGateStamp,
@@ -29,11 +30,16 @@ const TIMEOUT_MS = 600000;
 const SURFACE_HASH_LEN = 16;
 const MIN_VACCINE_BYTES = 10;
 const SURFACE_IGNORED_DIRS = new Set([
-  'node_modules', '.git', 'dist', 'build', '.next', 'coverage', 'scratch', 'workspace', '.agents', '.agent', '.claude', '.gemini', '__pycache__', '.venv', 'vendor',
+  'node_modules', '.git', 'dist', 'build', '.next', 'coverage', 'scratch', 'workspace',
+  '.agents', '.agent', '.claude', '.cursor', '.opencode', '.gemini', '__pycache__', '.venv', 'vendor', 'fallback-cache',
 ]);
 const CORE_TM_IDS = new Set(['TM-CORE-01', 'TM-CORE-02', 'TM-CORE-03', 'TM-CORE-04', 'TM-CORE-05']);
 const SURFACE_HASH_RE = /<!--\s*aegis-surface-hash:\s*([a-z0-9_-]+)\s*-->/i;
 const MONITORED_AGENT_SCRIPTS_RE = /^\.agents?\/scripts(?:\/|$)/;
+const MONITORED_GOVERNANCE_DIRS_RE = /^(?:\.opencode\/plugins|\.husky|\.githooks)\/[^/]+/;
+const MONITORED_EXACT_SURFACE_FILES = new Set(['.mcp.json', '.cursor/mcp.json', '.claude/settings.json']);
+const CONTROLLED_HIDDEN_SURFACE_PARENTS = new Set(['.agents', '.agent', '.claude', '.cursor', '.opencode', '.husky', '.githooks']);
+const AEGIS_SOURCE_SURFACE_RE = /^(?:bin\/(?:init-harness|mcp-setup)\.mjs|bin\/lib\/[^/]+\.mjs|templates\/scripts\/[^/]+\.mjs)$/;
 const ALLOWED_VACCINE_PREFIX_RE = /^(?:rules|tests|scripts|\.agents?\/scripts)\//;
 const VACCINE_ASSERT_RE = /\b(?:assert|expect|rule:|pattern:)/i;
 const MAX_GATE_BUFFER = 64 * 1024 * 1024;
@@ -315,25 +321,39 @@ async function processGates(gates, currentIssueId, options = {}) {
   await runGatesParallel({ pendingGates: pending, currentIssueId, cacheState, baselineEntries, cwd });
 }
 
+function isAegisSourceRepository(rootDir) {
+  return fs.existsSync(path.join(rootDir, 'sources.manifest.json')) && fs.existsSync(path.join(rootDir, 'templates', 'AGENTS.template.md'));
+}
+
+function isAllowedControlledHiddenPath(relPosix) {
+  return MONITORED_AGENT_SCRIPTS_RE.test(relPosix)
+    || MONITORED_GOVERNANCE_DIRS_RE.test(relPosix)
+    || MONITORED_EXACT_SURFACE_FILES.has(relPosix);
+}
+
 function isIgnoredSurfacePath(relPosix) {
   const segments = relPosix.split('/');
-  const isMonitoredAgentScript = MONITORED_AGENT_SCRIPTS_RE.test(relPosix);
+  if (segments.includes('fallback-cache')) return true;
+  const allowHiddenRoot = isAllowedControlledHiddenPath(relPosix);
   return segments.some((seg, idx) => {
-    if (isMonitoredAgentScript && idx === 0) return false;
+    if (allowHiddenRoot && idx === 0) return false;
     return SURFACE_IGNORED_DIRS.has(seg);
   });
 }
 
-function isMonitoredSurfaceFile(relPosix, rootDir) {
+function isMonitoredSurfaceFile(relPosix, rootDir, isAegisSource = false) {
   if (isIgnoredSurfacePath(relPosix)) return false;
+  if (MONITORED_EXACT_SURFACE_FILES.has(relPosix) || MONITORED_GOVERNANCE_DIRS_RE.test(relPosix)) return true;
   if (MONITORED_AGENT_SCRIPTS_RE.test(relPosix)) {
     return !/\.(test|spec|mcp)\.[^/]+$/i.test(relPosix);
   }
+  if (isAegisSource && AEGIS_SOURCE_SURFACE_RE.test(relPosix)) return true;
   return isSecuritySurfaceFile(relPosix, rootDir);
 }
 
 function shouldDescendSurfaceDir(relPosix, dirName) {
-  if (relPosix === '.agents' || relPosix === '.agent') return true;
+  if (dirName === 'fallback-cache') return false;
+  if (CONTROLLED_HIDDEN_SURFACE_PARENTS.has(relPosix) || relPosix === '.opencode/plugins') return true;
   return !isIgnoredSurfacePath(relPosix) && !SURFACE_IGNORED_DIRS.has(dirName);
 }
 
@@ -351,7 +371,7 @@ function listFilesViaGit(rootDir) {
   }
 }
 
-function collectSurfaceFilesFromDir(rootDir, currentDir) {
+function collectSurfaceFilesFromDir(rootDir, currentDir, isAegisSource) {
   if (!fs.existsSync(currentDir)) return [];
   const collected = [];
   for (const entry of fs.readdirSync(currentDir, { withFileTypes: true })) {
@@ -359,8 +379,8 @@ function collectSurfaceFilesFromDir(rootDir, currentDir) {
     const absPath = path.join(currentDir, entry.name);
     const relPosix = path.relative(rootDir, absPath).replace(/\\/g, '/');
     if (entry.isDirectory() && shouldDescendSurfaceDir(relPosix, entry.name)) {
-      collected.push(...collectSurfaceFilesFromDir(rootDir, absPath));
-    } else if (entry.isFile() && isMonitoredSurfaceFile(relPosix, rootDir)) {
+      collected.push(...collectSurfaceFilesFromDir(rootDir, absPath, isAegisSource));
+    } else if (entry.isFile() && isMonitoredSurfaceFile(relPosix, rootDir, isAegisSource)) {
       collected.push(relPosix);
     }
   }
@@ -368,13 +388,14 @@ function collectSurfaceFilesFromDir(rootDir, currentDir) {
 }
 
 function collectSecuritySurfaceFiles(rootDir) {
+  const isAegisSource = isAegisSourceRepository(rootDir);
   const gitFiles = listFilesViaGit(rootDir);
   if (gitFiles !== null) {
     return gitFiles
       .map((rel) => rel.replace(/\\/g, '/'))
-      .filter((relPosix) => fs.existsSync(path.join(rootDir, relPosix)) && isMonitoredSurfaceFile(relPosix, rootDir));
+      .filter((relPosix) => fs.existsSync(path.join(rootDir, relPosix)) && isMonitoredSurfaceFile(relPosix, rootDir, isAegisSource));
   }
-  return collectSurfaceFilesFromDir(rootDir, rootDir);
+  return collectSurfaceFilesFromDir(rootDir, rootDir, isAegisSource);
 }
 
 function computeSurfaceHash(surfaceFiles) {
@@ -461,7 +482,6 @@ function runThreatOnlyCli(repoRoot, syncThreat) {
 }
 
 const AUTOSYNC_SUBDIRS = ['backend', 'frontend', 'api', 'web', 'server', 'client', 'app', 'mobile'];
-const MONOREPO_CONTAINER_DIRS = ['packages', 'apps'];
 const FLUTTER_MANIFEST_RE = /^\s*flutter\s*:/m;
 const SIMPLE_MANIFEST_GATES = [
   ['Package.swift', 'Swift Test', 'swift test'],
@@ -535,51 +555,6 @@ function detectManifestGatesInDir(dirPath, relPrefix = '') {
   return gates;
 }
 
-function listImmediateChildSubdirs(repoRoot, containerRel) {
-  const containerAbs = path.join(repoRoot, containerRel);
-  if (!fs.existsSync(containerAbs) || !fs.statSync(containerAbs).isDirectory()) return [];
-  return fs.readdirSync(containerAbs, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory() && !entry.name.startsWith('.') && entry.name !== 'node_modules')
-    .map((entry) => `${containerRel}/${entry.name}`);
-}
-
-function readRootWorkspacePatterns(repoRoot) {
-  const pkgPath = path.join(repoRoot, 'package.json');
-  if (!fs.existsSync(pkgPath)) return [];
-  try {
-    const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8').replace(/^\uFEFF/, ''));
-    const raw = Array.isArray(pkg?.workspaces) ? pkg.workspaces : pkg?.workspaces?.packages;
-    return Array.isArray(raw) ? raw.filter((item) => typeof item === 'string') : [];
-  } catch {
-    return [];
-  }
-}
-
-function expandWorkspacePatternRelDirs(repoRoot, rawPattern) {
-  const norm = rawPattern.trim().replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/+$/, '');
-  if (!norm || norm.startsWith('!') || norm.includes('..')) return [];
-  if (norm.endsWith('/*') || norm.endsWith('/**')) {
-    return listImmediateChildSubdirs(repoRoot, norm.replace(/\/\*\*?$/, ''));
-  }
-  const absTarget = path.join(repoRoot, norm);
-  return fs.existsSync(absTarget) && fs.statSync(absTarget).isDirectory() ? [norm] : [];
-}
-
-function collectAutoSyncCandidateRelDirs(repoRoot) {
-  const candidates = new Set();
-  for (const sub of AUTOSYNC_SUBDIRS) {
-    const subPath = path.join(repoRoot, sub);
-    if (fs.existsSync(subPath) && fs.statSync(subPath).isDirectory()) candidates.add(sub);
-  }
-  for (const container of MONOREPO_CONTAINER_DIRS) {
-    for (const rel of listImmediateChildSubdirs(repoRoot, container)) candidates.add(rel);
-  }
-  for (const pattern of readRootWorkspacePatterns(repoRoot)) {
-    for (const rel of expandWorkspacePatternRelDirs(repoRoot, pattern)) candidates.add(rel);
-  }
-  return Array.from(candidates);
-}
-
 /**
  * Sincronização aditiva de stacks: adiciona gates de linguagens recém-criadas (ex.: monorepo evolutivo) sem sobrescrever gates existentes.
  * @param {string} repoRoot
@@ -593,7 +568,7 @@ export function syncDetectedStacksToConfig(repoRoot, configPath) {
   const existingCmds = existing.map((g) => (typeof g?.command === 'string' ? g.command.trim() : ''));
   const hasEquivalentGate = (cmd) => existingCmds.some((e) => e === cmd || e.startsWith(`${cmd} `) || Boolean(AUTOSYNC_TOOL_EQUIV[cmd]?.test(e)));
   const discovered = [...detectManifestGatesInDir(repoRoot, '')];
-  for (const relSub of collectAutoSyncCandidateRelDirs(repoRoot)) {
+  for (const relSub of discoverWorkspaceDirs(repoRoot, { includeContainers: true, extraSubdirs: AUTOSYNC_SUBDIRS })) {
     discovered.push(...detectManifestGatesInDir(path.join(repoRoot, relSub), relSub));
   }
   const seenCmds = new Set(existingCmds);

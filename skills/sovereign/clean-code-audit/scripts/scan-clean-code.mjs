@@ -17,6 +17,12 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+  POLYGLOT_BRACE_EXTENSIONS,
+  analyzePolyglotSourceFile,
+  countPythonDecisionPoints,
+  countPythonPositionalParams,
+} from './clean-code-polyglot.mjs';
 
 export const RULES_CATALOG = [
   { id: 'R1', title: 'Funções pequenas (4–25 linhas) e arquivos pequenos', defaultEaseAndRisk: '🟡 Refatoração Local (Risco Baixo)' },
@@ -79,14 +85,13 @@ const SUPPORTED_EXTENSIONS = new Set([
   '.py', '.rb', '.php', '.go', '.rs', '.java',
   '.kt', '.cs', '.dart', '.swift',
 ]);
-const POLYGLOT_BRACE_EXTENSIONS = new Set(['.go', '.rs', '.java', '.kt', '.cs', '.dart', '.swift', '.php']);
 const VALID_PROFILES = new Set(['general', 'serverless']);
 const MAX_PROFILE_WALK_DEPTH = 6;
 const IGNORED_DIRS = new Set([
   'node_modules', '.next', 'dist', 'build', 'coverage', '.git', '.firebase',
   'playwright-report', 'test-results', 'scratch', 'vendor', 'fallback-cache',
-  '.agents', '.agent', '.venv', 'venv', '__pycache__', '.pytest_cache',
-  '.dart_tool', '.gradle',
+  '.agents', '.agent', '.opencode', '.claude', '.cursor', '.kiro',
+  '.venv', 'venv', '__pycache__', '.pytest_cache', '.dart_tool', '.gradle',
 ]);
 const VAGUE_DIRECTORY_NAMES = new Set(['misc', 'helpers2', 'util2', 'utils2', 'stuff', 'temp', 'tmp', 'dump', 'old']);
 const GENERIC_IDENTIFIER_NAMES = new Set(['data', 'temp', 'tmp', 'info', 'obj', 'val', 'stuff']);
@@ -258,7 +263,8 @@ function readProfileFromConfigDir(dirPath) {
   const cfgPath = path.join(dirPath, 'harness.config.json');
   if (!fs.existsSync(cfgPath)) return null;
   try {
-    const parsed = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+    const rawJson = fs.readFileSync(cfgPath, 'utf8').replace(/^\uFEFF/, '');
+    const parsed = JSON.parse(rawJson);
     const configured = parsed?.cleanCodeProfile;
     return VALID_PROFILES.has(configured) ? configured : null;
   } catch (err) {
@@ -408,29 +414,6 @@ function extractParamNames(rawParamSection) {
     .filter((name) => /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(name));
 }
 
-function fallbackPythonPositionalCount(rawParams) {
-  if (!rawParams.trim()) return 0;
-  let count = 0;
-  const parts = rawParams.split(',');
-  for (let idx = 0; idx < parts.length; idx += 1) {
-    const token = parts[idx].trim();
-    if (!token || token === '/' || token.startsWith('**')) continue;
-    if (token === '*' || token.startsWith('*')) break;
-    const pName = token.split(/[:=]/)[0].trim();
-    if (idx === 0 && (pName === 'self' || pName === 'cls')) continue;
-    count += 1;
-  }
-  return count;
-}
-
-function fallbackPythonDecisionPoints(cleanLine) {
-  const trimmed = cleanLine.trim();
-  if (!trimmed) return 0;
-  const branches = trimmed.match(/\b(?:if|elif|for|while|except|case)\b/g)?.length ?? 0;
-  const boolOps = trimmed.match(/\b(?:and|or)\b/g)?.length ?? 0;
-  return branches + boolOps;
-}
-
 function parsePythonDefSignature(lines, startIdx) {
   const singleMatch = lines[startIdx].match(/^(\s*)(?:async\s+)?def\s+([A-Za-z0-9_]+)\s*\(([^)]*)\)\s*(->\s*[^:]+)?\s*:/);
   if (singleMatch) {
@@ -443,7 +426,7 @@ function parsePythonDefSignature(lines, startIdx) {
     };
   }
   const multiStart = lines[startIdx].match(/^(\s*)(?:async\s+)?def\s+([A-Za-z0-9_]+)\s*\(/);
-  if (!multiStart || multiStart[2].startsWith('_')) return null;
+  if (!multiStart) return null;
   const rawParams = extractCompleteParamSection(lines, startIdx).trim();
   for (let idx = startIdx + 1; idx < Math.min(lines.length, startIdx + 12); idx += 1) {
     if (/\)\s*(?:->\s*[^:]+)?\s*:\s*(?:#.*)?$/.test(lines[idx])) {
@@ -501,10 +484,9 @@ function measurePythonBodyMetrics(lines, bodyStartIdx, baseIndent, countDecision
 }
 
 function buildPythonFunctionFindings(fileCtx, sig, startLine, metrics) {
-  const { filePath, coverageByFunction, polyglotMod } = fileCtx;
+  const { filePath, coverageByFunction } = fileCtx;
   const out = [];
-  const countParamsFn = polyglotMod?.countPythonPositionalParams ?? fallbackPythonPositionalCount;
-  const positionalCount = countParamsFn(sig.rawParams);
+  const positionalCount = countPythonPositionalParams(sig.rawParams);
   const missingHints = !sig.hasReturnHint || (sig.rawParams.length > 0 && !sig.rawParams.includes(':') && sig.rawParams !== 'self' && sig.rawParams !== 'cls');
   if (!isTestFilePath(filePath) && missingHints) {
     out.push({
@@ -580,13 +562,12 @@ function checkPythonEmptyExceptBlocks(filePath, lines) {
  * Analisa tamanho, parâmetros (R15), aninhamento e CRAP (R9) de funções em arquivos Python.
  */
 function checkPythonFunctions(fileCtx) {
-  const { filePath, lines, polyglotMod } = fileCtx;
-  const countDecisionFn = polyglotMod?.countPythonDecisionPoints ?? fallbackPythonDecisionPoints;
+  const { filePath, lines } = fileCtx;
   const localFindings = [...checkPythonEmptyExceptBlocks(filePath, lines)];
   for (let idx = 0; idx < lines.length; idx += 1) {
     const sig = parsePythonDefSignature(lines, idx);
     if (!sig) continue;
-    const metrics = measurePythonBodyMetrics(lines, sig.bodyStartIdx, sig.baseIndent, countDecisionFn);
+    const metrics = measurePythonBodyMetrics(lines, sig.bodyStartIdx, sig.baseIndent, countPythonDecisionPoints);
     localFindings.push(...buildPythonFunctionFindings(fileCtx, sig, idx + 1, metrics));
   }
   return localFindings;
@@ -1416,39 +1397,6 @@ function detectCircularDependencies(fileEntries) {
   return cycleFindings;
 }
 
-function checkPhpTextualAnomalies(fileCtx) {
-  const { filePath, lines } = fileCtx;
-  const fullText = lines.join('\n');
-  const phpFindings = [];
-  const silentCatchMatch = fullText.match(/catch\s*\([^)]+\)\s*\{\s*\}/);
-  if (silentCatchMatch && silentCatchMatch.index !== undefined) {
-    const lineNo = fullText.slice(0, silentCatchMatch.index).split(/\r?\n/).length;
-    phpFindings.push({
-      ruleId: 'R13',
-      severity: 'critical',
-      easeAndRisk: '🟢 Quick Win (Risco Zero)',
-      file: filePath,
-      line: lineNo,
-      message: 'Bloco catch PHP vazio (Silent Catch) engole exceções em produção.',
-      suggestion: 'Registrar log estruturado ou relançar exceção de domínio preservando $previous.',
-    });
-  }
-  lines.forEach((line, idx) => {
-    if (/\b(?:eval|shell_exec)\s*\(/.test(line) && !isCommentText(line.trim())) {
-      phpFindings.push({
-        ruleId: 'R20',
-        severity: 'critical',
-        easeAndRisk: '🟡 Refatoração Local (Risco Baixo)',
-        file: filePath,
-        line: idx + 1,
-        message: 'Uso inseguro de eval() / shell_exec() em PHP.',
-        suggestion: 'Substituir por parsing declarativo e Symfony Process / proc_open sem shell.',
-      });
-    }
-  });
-  return phpFindings;
-}
-
 /**
  * Calcula o Ranking Top 5 Arquivos Mais Críticos (Hotspots) a partir da lista de desvios.
  */
@@ -1500,16 +1448,10 @@ function buildRulesSummaryMatrix(findings) {
   });
 }
 
-async function loadPolyglotAnalyzer() {
-  const siblingUrl = new URL('./clean-code-polyglot.mjs', import.meta.url);
-  if (!fs.existsSync(fileURLToPath(siblingUrl))) return null;
-  return import(siblingUrl.href);
-}
-
 function scanSingleSourceFile(fileCtx) {
-  const { ext, polyglotMod } = fileCtx;
+  const { ext } = fileCtx;
   if (POLYGLOT_BRACE_EXTENSIONS.has(ext)) {
-    return polyglotMod ? polyglotMod.analyzePolyglotSourceFile(fileCtx) : checkPhpTextualAnomalies(fileCtx);
+    return analyzePolyglotSourceFile(fileCtx);
   }
   return [
     ...checkModuleStructureAndCohesion(fileCtx),
@@ -1531,7 +1473,6 @@ export async function scanCodeQuality(targetPath, options = {}) {
   const resolvedTarget = path.resolve(targetPath);
   const rootDir = fs.existsSync(resolvedTarget) && fs.statSync(resolvedTarget).isDirectory() ? resolvedTarget : path.dirname(resolvedTarget);
   const activeProfile = resolveCleanCodeProfile(rootDir, options.profile);
-  const polyglotMod = await loadPolyglotAnalyzer();
   const files = options.explicitFiles ?? collectSourceFiles(resolvedTarget);
   const findings = [];
   const fileEntries = [];
@@ -1539,7 +1480,7 @@ export async function scanCodeQuality(targetPath, options = {}) {
     const lines = fs.readFileSync(filePath, 'utf8').split(/\r?\n/);
     const ext = path.extname(filePath).toLowerCase();
     fileEntries.push({ filePath, lines });
-    findings.push(...scanSingleSourceFile({ filePath, lines, ext, rootDir, coverageByFunction: options.coverageByFunction, profile: activeProfile, polyglotMod }));
+    findings.push(...scanSingleSourceFile({ filePath, lines, ext, rootDir, coverageByFunction: options.coverageByFunction, profile: activeProfile }));
   }
   findings.push(...detectDryViolations(fileEntries), ...detectCircularDependencies(fileEntries));
   return { targetPath: resolvedTarget, profile: activeProfile, scannedFilesCount: files.length, findings, matrix: buildRulesSummaryMatrix(findings), hotspots: buildHotspotsRanking(findings) };

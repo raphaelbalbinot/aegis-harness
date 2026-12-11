@@ -13,6 +13,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { classifyRepoFile } from './aegis-project-topology.mjs';
 import {
   listPorcelainEntries,
   resolveGitDir,
@@ -102,7 +103,7 @@ function resolveGitDirOrNull(repoRoot) {
  */
 export function isTestFileRelPath(relPath) {
   const norm = String(relPath ?? '').replace(/\\/g, '/');
-  return TEST_DIR_RE.test(norm) || TEST_SUFFIX_RE.test(norm) || PASCAL_TEST_SUFFIX_RE.test(norm);
+  return classifyRepoFile(norm).isTest || TEST_DIR_RE.test(norm) || TEST_SUFFIX_RE.test(norm) || PASCAL_TEST_SUFFIX_RE.test(norm);
 }
 
 /**

@@ -10,6 +10,7 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { classifyRepoFile } from './aegis-project-topology.mjs';
 
 const MIN_REMOVED_ASSERTS_THRESHOLD = 2;
 const ALLOW_SKIP_MARKER = 'aegis-allow-skip';
@@ -160,7 +161,7 @@ export function analyzeTestDiffIntegrity(options) {
     return { ok: true, skipped: true, violations: [], warnings: [], bddMatrix: { covered: [], missing: [] } };
   }
   const parsedFiles = parseDiffPerFile(diffText);
-  const touchedTests = Array.from(parsedFiles.keys()).filter((rel) => TEST_FILE_RE.test(rel));
+  const touchedTests = Array.from(parsedFiles.keys()).filter((rel) => classifyRepoFile(rel).isTest || TEST_FILE_RE.test(rel));
   if (touchedTests.length === 0) {
     return { ok: true, skipped: true, violations: [], warnings: [], bddMatrix: { covered: [], missing: [] } };
   }

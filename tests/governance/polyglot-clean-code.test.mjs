@@ -15,8 +15,42 @@ const CURRENT_FILE = fileURLToPath(import.meta.url);
 const REPO_ROOT = path.resolve(path.dirname(CURRENT_FILE), '..', '..');
 const SCANNER_SCRIPT = path.join(REPO_ROOT, 'skills', 'sovereign', 'clean-code-audit', 'scripts', 'scan-clean-code.mjs');
 const POLYGLOT_SCRIPT = path.join(REPO_ROOT, 'skills', 'sovereign', 'clean-code-audit', 'scripts', 'clean-code-polyglot.mjs');
+const PY_DEAD_CODE_SCRIPT = path.join(REPO_ROOT, 'templates', 'scripts-python', 'check-dead-code.py');
+const PY_BOUNDARIES_SCRIPT = path.join(REPO_ROOT, 'templates', 'scripts-python', 'check-architecture-boundaries.py');
 const MAX_AGENTS_TEMPLATE_BYTES = 6000;
 const BLOATED_STATEMENT_COUNT = 44;
+
+function resolvePythonBinary() {
+  for (const candidate of ['python', 'python3']) {
+    try {
+      execFileSync(candidate, ['--version'], { stdio: 'ignore', shell: false });
+      return candidate;
+    } catch (err) {
+      if (process.env.AEGIS_DEBUG === '1') {
+        process.stderr.write(`${JSON.stringify({ event: 'python_probe_skip', candidate, error: String(err) })}\n`);
+      }
+    }
+  }
+  return null;
+}
+
+function runPythonAnalyzer(pythonBin, scriptPath, cwd) {
+  try {
+    const stdout = execFileSync(pythonBin, [scriptPath], {
+      cwd,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+      shell: false,
+    });
+    return { exitCode: 0, stdout, stderr: '' };
+  } catch (err) {
+    return {
+      exitCode: typeof err.status === 'number' ? err.status : 1,
+      stdout: String(err.stdout ?? ''),
+      stderr: String(err.stderr ?? ''),
+    };
+  }
+}
 
 function writeFixtureFiles(baseDir, fileMap) {
   for (const [relPath, content] of Object.entries(fileMap)) {
@@ -394,5 +428,101 @@ describe('Poliglota Clean Code 10 Stacks, Perfis general|serverless e UTF-8 --ch
     ]) {
       assert.ok(agentsTpl.includes(requiredToken), `GF-07: AGENTS.template.md deve preservar "${requiredToken}"`);
     }
+  });
+
+  it('BDD-05 & GF-09: ignora pastas de IDE (.opencode, .claude, .cursor, .kiro), aceita UTF-8 BOM em harness.config.json, detecta R15 em def _helper multilinha Python e aprova o repositório inteiro com 0 desvios', async () => {
+    const sandboxDir = makeSandbox('aegis-bdd05-ide-bom-');
+    const evalCall = ['ev', 'al'].join('');
+    writeFixtureFiles(sandboxDir, {
+      'harness.config.json': `\uFEFF${JSON.stringify({ cleanCodeProfile: 'serverless' })}`,
+      'src/clean.py': [
+        'def compute_value(amount: int) -> int:',
+        '    return amount + 1',
+      ].join('\n'),
+      'src/private_multiline.py': [
+        'def _helper(',
+        '    first: int,',
+        '    second: int,',
+        '    third: int,',
+        '    fourth: int,',
+        ') -> int:',
+        '    return first + second + third + fourth',
+      ].join('\n'),
+      'src/Danger.php': [
+        '<?php',
+        'final class Danger {',
+        '  public function run(string $code): void {',
+        `    ${evalCall}($code);`,
+        '  }',
+        '}',
+      ].join('\n'),
+      '.opencode/dirty.js': 'let badGlobal = 1;\n',
+      '.claude/dirty.js': 'let badGlobal = 1;\n',
+      '.cursor/dirty.js': 'let badGlobal = 1;\n',
+      '.kiro/dirty.js': 'let badGlobal = 1;\n',
+    });
+
+    assert.equal(resolveCleanCodeProfile(path.join(sandboxDir, 'src')), 'serverless');
+    const sandboxReport = await scanCodeQuality(sandboxDir);
+    assert.equal(sandboxReport.profile, 'serverless');
+    assert.equal(sandboxReport.scannedFilesCount, 3, 'Pastas .opencode/.claude/.cursor/.kiro devem ser ignoradas');
+    const findingKeys = new Set(sandboxReport.findings.map((f) => `${path.basename(f.file)}:${f.ruleId}`));
+    assert.ok(findingKeys.has('private_multiline.py:R15'), 'def _helper multilinha com 4 params deve disparar R15');
+    assert.ok(findingKeys.has('Danger.php:R20'), 'PHP eval() deve disparar R20 via clean-code-polyglot');
+
+    const scannerSource = fs.readFileSync(SCANNER_SCRIPT, 'utf8');
+    assert.doesNotMatch(scannerSource, /checkPhpTextualAnomalies/, 'Fallback zumbi checkPhpTextualAnomalies deve ser removido');
+
+    const repoReport = await scanCodeQuality(REPO_ROOT);
+    assert.deepEqual(
+      repoReport.findings,
+      [],
+      `BDD-05: Repositório aegis-harness deve ter 0 desvios totais, recebido: ${JSON.stringify(repoReport.findings)}`
+    );
+  });
+
+  it('BDD-06 & GF-10: scripts Python suportam UTF-8 BOM, excluem .venv/site-packages/build/dist e reportam [SYNTAX-ERROR] estruturado sem traceback bruto', (t) => {
+    const pythonBin = resolvePythonBinary();
+    if (!pythonBin) {
+      t.skip('Interpretador Python indisponível no ambiente');
+      return;
+    }
+
+    const cleanDir = makeSandbox('aegis-py-bom-venv-');
+    writeFixtureFiles(cleanDir, {
+      'harness.config.json': `\uFEFF${JSON.stringify({
+        deadCode: { sourceDirs: ['app'] },
+        architectureBoundaries: {
+          sourceDirs: ['app'],
+          pureContractPrefixes: ['app.schemas'],
+          forbiddenUpperPrefixes: ['app.services'],
+        },
+      })}`,
+      'app/schemas/order.py': '\uFEFFfrom dataclasses import dataclass\n\n@dataclass\nclass OrderSchema:\n    total: int\n',
+      'app/services/processor.py': '\uFEFFfrom app.schemas.order import OrderSchema\n\ndef run_order(order: OrderSchema) -> int:\n    return order.total\n',
+      'app/.venv/lib/site-packages/broken_pkg.py': 'import os\ndef broken(:\n',
+      'app/build/generated_bad.py': 'import sys\ndef broken2(:\n',
+      'app/dist/bundled_bad.py': 'import json\ndef broken3(:\n',
+    });
+
+    const cleanDead = runPythonAnalyzer(pythonBin, PY_DEAD_CODE_SCRIPT, cleanDir);
+    assert.equal(cleanDead.exitCode, 0, `check-dead-code deve passar com BOM e ignorar .venv/build/dist: ${cleanDead.stderr}`);
+    const cleanBound = runPythonAnalyzer(pythonBin, PY_BOUNDARIES_SCRIPT, cleanDir);
+    assert.equal(cleanBound.exitCode, 0, `check-architecture-boundaries deve passar com BOM e ignorar .venv/build/dist: ${cleanBound.stderr}`);
+
+    const brokenDir = makeSandbox('aegis-py-syntax-err-');
+    writeFixtureFiles(brokenDir, {
+      'app/broken_syntax.py': 'def invalid_syntax(\n    a: int,\n',
+    });
+
+    const brokenDead = runPythonAnalyzer(pythonBin, PY_DEAD_CODE_SCRIPT, brokenDir);
+    assert.equal(brokenDead.exitCode, 1, 'check-dead-code deve falhar com código 1 perante SyntaxError');
+    assert.match(brokenDead.stderr, /\[SYNTAX-ERROR\].*app\/broken_syntax\.py/);
+    assert.doesNotMatch(brokenDead.stderr, /Traceback \(most recent call last\)/);
+
+    const brokenBound = runPythonAnalyzer(pythonBin, PY_BOUNDARIES_SCRIPT, brokenDir);
+    assert.equal(brokenBound.exitCode, 1, 'check-architecture-boundaries deve falhar com código 1 perante SyntaxError');
+    assert.match(brokenBound.stderr, /\[SYNTAX-ERROR\].*app\/broken_syntax\.py/);
+    assert.doesNotMatch(brokenBound.stderr, /Traceback \(most recent call last\)/);
   });
 });

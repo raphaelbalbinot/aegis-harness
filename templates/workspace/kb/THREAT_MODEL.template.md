@@ -27,7 +27,7 @@ Intent: PRODUCTION
 
 ## Controles de Segurança & Mitigações (Mantis Living Threat Model)
 
-> **Auto-Imunização Mantis (`Threat-to-Vaccine`):** Controles base `TM-CORE-01..05` usam motores `builtin:*`. Toda **nova ameaça descoberta no dia a dia (`TM-*`)** deve apontar na coluna **Vacina Automática** para um arquivo real em `rules/*.yml` (`ast-grep`), `tests/**` (com asserção real) ou `scripts/*` e sincronizar o hash via `node scripts/audit-verify.mjs --sync-threat`.
+> **Auto-Imunização Mantis (`Threat-to-Vaccine`):** Controles base `TM-CORE-01..05` usam motores `builtin:*`. Toda **nova ameaça descoberta no dia a dia (`TM-*`)** deve apontar na coluna **Vacina Automática** para um arquivo real em `rules/*.yml` (`ast-grep`), `tests/**` (com asserção real) ou `scripts/*` e sincronizar o hash via `node .agents/scripts/audit-verify.mjs --sync-threat`.
 
 | ID | Risco / CWE | Impacto | Controle Mitigador Obrigatório | Vacina Automática (Guardrail / Teste) |
 | :--- | :--- | :--- | :--- | :--- |

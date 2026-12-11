@@ -8,6 +8,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { classifyRepoFile } from './aegis-project-topology.mjs';
 import {
   readGateStamp,
   readHeadShaOrUnborn,
@@ -73,7 +74,7 @@ const EXPORT_PATTERNS = {
 };
 
 function isTestOrSpecRelPath(normPath) {
-  return TEST_DIR_OR_SPEC_REGEX.test(normPath) || PASCAL_TEST_FILE_REGEX.test(normPath);
+  return classifyRepoFile(normPath).isTest || TEST_DIR_OR_SPEC_REGEX.test(normPath) || PASCAL_TEST_FILE_REGEX.test(normPath);
 }
 
 function isEligibleProductionFile(relFile) {

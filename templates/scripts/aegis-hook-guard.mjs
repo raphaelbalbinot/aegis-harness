@@ -54,9 +54,13 @@ const PROTECTED_GUARDRAIL_SUFFIXES = [
   '.agent/scripts/',
   '.claude/settings.json',
   '.cursor/hooks.json',
+  '.opencode/plugins/',
+  '.husky/',
+  '.githooks/',
   'harness.config.json',
   'scripts/aegis-hook-guard.',
   'scripts/aegis-runtime-core.',
+  'scripts/aegis-project-topology.',
   'scripts/audit-verify.',
   'scripts/review.',
   'scripts/blast-radius.',
@@ -82,7 +86,7 @@ const HUMAN_DECISION_BLOCKER_RE = /(?:❓\s*)?Requer decis[aã]o humana|Requires
 const FINOPS_HISTORY_REL_PATH = 'docs/FINOPS_HISTORY.md';
 const FINOPS_ADDED_ROW_RE = /^\+\|\s*\d{4}-\d{2}-\d{2}\s*\|/;
 const DOC_OR_CHORE_STAGED_RE = /^(?:docs\/.+|\.agents?\/rules\/.+|README[^/]*\.md|CHANGELOG\.md|LICENSE(?:\.[^/]+)?|\.gitignore|\.editorconfig|.*\.md)$/i;
-const GOVERNANCE_STAGED_RE = /^(?:AGENTS\.md|CLAUDE\.md|harness\.config\.json|\.github\/workflows\/.*|\.agents?\/(?:hooks\.json|scripts\/.*)|\.claude\/settings\.json|\.cursor\/hooks\.json|scripts\/.*)$/i;
+const GOVERNANCE_STAGED_RE = /^(?:AGENTS\.md|CLAUDE\.md|harness\.config\.json|\.github\/workflows\/.*|\.agents?\/(?:hooks\.json|scripts\/.*)|\.claude\/settings\.json|\.cursor\/hooks\.json|\.opencode\/plugins\/.*|\.husky\/.*|\.githooks\/.*|scripts\/.*)$/i;
 const WRITE_TOOL_NAMES = new Set(['write_file', 'edit_file', 'multi_edit_file', 'Write', 'Edit', 'MultiEdit']);
 const PRE_PLAN_ALLOWED_DIR_RE = /^(?:docs|scratch|workspace|\.agents?|\.claude|\.cursor|\.opencode|\.kiro|\.github)\//i;
 const PRE_PLAN_ALLOWED_FILE_RE = /^(?:implementation_plan\.md|README[^/]*\.md|CHANGELOG\.md|\.gitignore)$/i;
@@ -92,12 +96,19 @@ const ENV_BYPASS_CMD_RE =
 const SUBSHELL_WRAPPER_RE =
   /^\s*(?:sh|bash|zsh|cmd(?:\.exe)?|powershell(?:\.exe)?|pwsh(?:\.exe)?)\s+(?:-[A-Za-z]+\s+|\/[CcDdSs]+\s+)*(["'])([\s\S]+)\1\s*$/i;
 const NULL_REDIRECT_SINKS = new Set(['/dev/null', 'nul', '$null']);
-const INLINE_EVAL_BINS = new Set(['node', 'python', 'python3', 'php', 'ruby', 'perl']);
+const INLINE_EVAL_BINS = new Set(['node', 'python', 'python3', 'php', 'ruby', 'perl', 'bun']);
 const INLINE_EVAL_FLAGS = new Set(['-e', '--eval', '-p', '--print', '-c', '-r']);
-const PWSH_WRITE_CMDLETS = new Set(['set-content', 'add-content', 'out-file']);
+const PWSH_SHELL_BINS = new Set(['powershell', 'pwsh']);
+const PWSH_ENC_FLAGS = new Set(['-encodedcommand', '-enc', '-ec', '-e']);
+const PWSH_CMD_FLAGS = new Set(['-command', '-c']);
+const PWSH_WRITE_CMDLETS = new Set(['set-content', 'add-content', 'out-file', 'new-item', 'ni']);
 const PWSH_PATH_FLAGS = new Set(['-path', '-literalpath', '-filepath', '-destination']);
-const PWSH_VALUE_FLAGS = new Set(['-value', '-encoding', '-delimiter', '-filter', '-include', '-exclude', '-stream', '-width']);
-const DELETE_BINS = new Set(['rm', 'del', 'erase', 'remove-item']);
+const PWSH_VALUE_FLAGS = new Set(['-value', '-encoding', '-delimiter', '-filter', '-include', '-exclude', '-stream', '-width', '-itemtype', '-type', '-force']);
+const DOTNET_FILE_MUTATION_RE =
+  /\[\s*(?:System\.)?IO\.File\s*\]::(?:Write\w*|Append\w*|Delete|Copy|Move|Create\w*|Replace)\b/i;
+const OPENCODE_WRITE_TOOLS = new Set(['write', 'edit', 'multiedit', 'patch', 'write_file', 'edit_file', 'multi_edit_file']);
+const OPENCODE_SHELL_TOOLS = new Set(['bash', 'shell', 'run_command']);
+const DELETE_BINS = new Set(['rm', 'del', 'erase', 'remove-item', 'ri']);
 const COPY_MOVE_BINS = new Set(['cp', 'mv', 'copy-item', 'move-item']);
 
 function runGitSafe(args, cwd) {
@@ -310,8 +321,38 @@ function normClaudePayload(payload) {
   };
 }
 
+function mapOpenCodeWriteToolName(rawTool) {
+  if (rawTool.includes('multi')) return 'multi_edit_file';
+  if (rawTool.startsWith('edit')) return 'edit_file';
+  return 'write_file';
+}
+
+function normOpenCodePayload(payload) {
+  const rawTool = String(payload.input?.tool ?? '').toLowerCase();
+  const args = payload.output?.args ?? {};
+  const cwd = payload.cwd ?? process.cwd();
+  if (OPENCODE_SHELL_TOOLS.has(rawTool)) {
+    return {
+      host: 'opencode', cwd, tool: 'run_command', filePath: '', content: '',
+      targetText: '', edits: [], requestFeedback: undefined, command: String(args.command ?? args.CommandLine ?? ''),
+    };
+  }
+  if (!OPENCODE_WRITE_TOOLS.has(rawTool)) {
+    return { host: 'opencode', cwd, tool: rawTool, filePath: '', content: '', targetText: '', edits: [], requestFeedback: undefined, command: '' };
+  }
+  const rawEdits = args.edits ?? args.Edits;
+  return {
+    host: 'opencode', cwd, tool: mapOpenCodeWriteToolName(rawTool),
+    filePath: String(args.filePath ?? args.file_path ?? args.path ?? args.Path ?? ''),
+    content: String(args.content ?? args.patch ?? args.Content ?? args.newString ?? args.new_string ?? args.Replacement ?? ''),
+    targetText: String(args.oldString ?? args.old_string ?? args.Target ?? ''),
+    edits: Array.isArray(rawEdits) ? rawEdits : [], requestFeedback: args.ArtifactMetadata?.RequestFeedback, command: '',
+  };
+}
+
 function normalizeHookPayload(payload) {
   if (!payload || typeof payload !== 'object') return null;
+  if (payload.host === 'opencode') return normOpenCodePayload(payload);
   if (payload.toolCall && typeof payload.toolCall === 'object') return normAntigravityPayload(payload);
   if (typeof payload.tool_name === 'string') return normClaudePayload(payload);
   const cursorBox = payload.beforeShellExecution ?? payload;
@@ -376,9 +417,9 @@ function simulatePlanContent(normReq) {
   if (normReq.tool === 'multi_edit_file' || normReq.tool === 'MultiEdit') {
     let acc = fs.existsSync(normReq.filePath) ? fs.readFileSync(normReq.filePath, 'utf8') : '';
     for (const chunk of normReq.edits) {
-      const oldStr = String(chunk.Target ?? chunk.old_string ?? '');
-      const newStr = String(chunk.Replacement ?? chunk.new_string ?? '');
-      if (oldStr) acc = acc.replaceAll(oldStr, newStr);
+      const oldStr = String(chunk.Target ?? chunk.old_string ?? chunk.oldString ?? '');
+      const newStr = String(chunk.Replacement ?? chunk.new_string ?? chunk.newString ?? '');
+      acc = oldStr && acc.includes(oldStr) ? acc.replaceAll(oldStr, newStr) : `${acc}\n${newStr}`;
     }
     return acc;
   }
@@ -721,28 +762,88 @@ function normalizeCmdBin(firstWord) {
   return path.posix.basename(firstWord.replace(/\\/g, '/')).replace(/\.(?:exe|cmd|bat)$/i, '').toLowerCase();
 }
 
+const BASE64_CHUNK_LEN = 4;
+const MAX_SUBSHELL_DEPTH = 4;
+
+function isDenoEvalSubcommand(args) {
+  for (let idx = 0; idx < args.length; idx += 1) {
+    const arg = args[idx];
+    if (!arg.startsWith('-')) return arg.toLowerCase() === 'eval';
+    if ((arg === '--config' || arg === '-c' || arg === '--import-map') && args[idx + 1]) idx += 1;
+  }
+  return false;
+}
+
+function isPwshEncodedSegment(words) {
+  const offset = words[0] === '&' ? 1 : 0;
+  if (!PWSH_SHELL_BINS.has(normalizeCmdBin(words[offset] ?? ''))) return false;
+  return words.slice(offset + 1).some((w) => PWSH_ENC_FLAGS.has(w.toLowerCase()));
+}
+
+function decodeUtf16LeBase64(b64Token) {
+  const clean = b64Token.trim();
+  if (clean.length < BASE64_CHUNK_LEN || clean.length % BASE64_CHUNK_LEN !== 0) return '';
+  if (!/^[A-Za-z0-9+/]+=*$/.test(clean)) return '';
+  return Buffer.from(clean, 'base64').toString('utf16le');
+}
+
+function extractPwshEncodedPayloads(words) {
+  const offset = words[0] === '&' ? 1 : 0;
+  if (!PWSH_SHELL_BINS.has(normalizeCmdBin(words[offset] ?? ''))) return [];
+  const decoded = [];
+  for (let idx = offset + 1; idx < words.length; idx += 1) {
+    if (!PWSH_ENC_FLAGS.has(words[idx].toLowerCase()) || !words[idx + 1]) continue;
+    const text = decodeUtf16LeBase64(words[idx + 1]);
+    if (text) decoded.push(text);
+    idx += 1;
+  }
+  return decoded;
+}
+
+function extractPwshCommandBody(words) {
+  const offset = words[0] === '&' ? 1 : 0;
+  if (!PWSH_SHELL_BINS.has(normalizeCmdBin(words[offset] ?? ''))) return '';
+  for (let idx = offset + 1; idx < words.length; idx += 1) {
+    if (PWSH_CMD_FLAGS.has(words[idx].toLowerCase())) return words.slice(idx + 1).join(' ').trim();
+  }
+  return '';
+}
+
+function extractNestedSubshellScripts(segments) {
+  const nested = [];
+  for (const seg of segments) {
+    nested.push(...extractPwshEncodedPayloads(seg.words));
+    const pwshBody = extractPwshCommandBody(seg.words);
+    if (pwshBody) nested.push(pwshBody);
+  }
+  return nested;
+}
+
 function isInlineEvalSegment(words) {
-  if (words.length < 2) return false;
-  const bin = normalizeCmdBin(words[0] === '&' ? (words[1] ?? '') : words[0]);
-  if (!INLINE_EVAL_BINS.has(bin)) return false;
-  return words.slice(1).some((w) => INLINE_EVAL_FLAGS.has(w.split('=')[0]));
+  if (words.length === 0) return false;
+  if (words.some((w) => DOTNET_FILE_MUTATION_RE.test(w)) || isPwshEncodedSegment(words)) return true;
+  const offset = words[0] === '&' ? 1 : 0;
+  const bin = normalizeCmdBin(words[offset] ?? '');
+  const args = words.slice(offset + 1);
+  if (bin === 'deno') return isDenoEvalSubcommand(args);
+  return args.length > 0 && INLINE_EVAL_BINS.has(bin) && args.some((w) => INLINE_EVAL_FLAGS.has(w.split('=')[0]));
 }
 
 function extractPwshCmdletTargets(args) {
   const explicitPaths = [];
   const positional = [];
+  let explicitName = '';
   for (let idx = 0; idx < args.length; idx += 1) {
     const lower = args[idx].toLowerCase();
-    if (PWSH_PATH_FLAGS.has(lower) && args[idx + 1]) {
-      explicitPaths.push(args[idx + 1]);
-      idx += 1;
-    } else if (PWSH_VALUE_FLAGS.has(lower)) {
-      idx += 1;
-    } else if (!args[idx].startsWith('-')) {
-      positional.push(args[idx]);
-    }
+    if (PWSH_PATH_FLAGS.has(lower) && args[idx + 1]) explicitPaths.push(args[++idx]);
+    else if (lower === '-name' && args[idx + 1]) explicitName = args[++idx];
+    else if (PWSH_VALUE_FLAGS.has(lower)) idx += 1;
+    else if (!args[idx].startsWith('-')) positional.push(args[idx]);
   }
-  return explicitPaths.length > 0 ? explicitPaths : positional.slice(0, 1);
+  if (explicitPaths.length > 0) {
+    return explicitName ? explicitPaths.map((p) => path.posix.join(p.replace(/\\/g, '/'), explicitName)) : explicitPaths;
+  }
+  return explicitName ? [explicitName] : positional.slice(0, 1);
 }
 
 function extractInPlaceEditTargets(bin, args) {
@@ -834,7 +935,16 @@ function evaluateParsedShellSegments({ segments, rawCommand, repoRoot, cwd }) {
   return null;
 }
 
-function evaluateShellCommandGuard(rawCommand, cwd) {
+function evaluateNestedSubshells(scripts, cwd, depth) {
+  if (depth >= MAX_SUBSHELL_DEPTH) return null;
+  for (const script of scripts) {
+    const innerDecision = evaluateShellCommandGuard(script, cwd, depth + 1);
+    if (innerDecision) return innerDecision;
+  }
+  return null;
+}
+
+function evaluateShellCommandGuard(rawCommand, cwd, depth = 0) {
   if (ENV_BYPASS_CMD_RE.test(rawCommand)) {
     return buildDenyDecision(
       'Bypass bloqueado (F-07): proibido definir AEGIS_PLAN_BYPASS, AEGIS_ALLOW_GUARDRAIL_EDIT ou AEGIS_BOOTSTRAP_COMMIT via shell.',
@@ -842,11 +952,13 @@ function evaluateShellCommandGuard(rawCommand, cwd) {
   }
   const repoRoot = resolveRepoRoot(cwd);
   const subshellMatch = rawCommand.match(SUBSHELL_WRAPPER_RE);
-  if (subshellMatch) {
-    const innerDecision = evaluateShellCommandGuard(subshellMatch[2], cwd);
+  if (subshellMatch && depth < MAX_SUBSHELL_DEPTH) {
+    const innerDecision = evaluateShellCommandGuard(subshellMatch[2], cwd, depth + 1);
     if (innerDecision) return innerDecision;
   }
   const segments = splitTokensIntoSegments(tokenizeShellCommand(rawCommand));
+  const nestedDecision = evaluateNestedSubshells(extractNestedSubshellScripts(segments), cwd, depth);
+  if (nestedDecision) return nestedDecision;
   return evaluateParsedShellSegments({ segments, rawCommand, repoRoot, cwd });
 }
 
@@ -996,8 +1108,12 @@ function evaluateGitCommitGuard(rawCommand, cwd, { enforceFinOpsWrapper = false 
   return blobCheck.ok ? buildAllowDecision() : buildDenyDecision(blobCheck.reason);
 }
 
+function evaluateGitPreCommit(cwd = process.cwd()) {
+  return evaluateBootstrapPreCommitIfActive(cwd) ?? evaluateGitCommitGuard('git commit', cwd);
+}
+
 /**
- * Avalia um evento `PreToolUse` (Antigravity, Claude Code ou Cursor) com política fail-closed.
+ * Avalia um evento `PreToolUse` (Antigravity, Claude Code, Cursor ou OpenCode) com política fail-closed.
  * Exemplo: const res = evaluatePreToolUseHook({ cwd, toolCall: { name: 'run_command', args: { CommandLine: 'git status' } } });
  * @param {Record<string, any>} payload
  */
@@ -1065,7 +1181,7 @@ function handleCliFlagMode(argv) {
     return check.ok ? 0 : 1;
   }
   if (argv.includes('--pre-commit')) {
-    const res = evaluateBootstrapPreCommitIfActive(process.cwd()) ?? evaluateGitCommitGuard('git commit', process.cwd());
+    const res = evaluateGitPreCommit(process.cwd());
     if (res.decision === 'deny') process.stderr.write(`${JSON.stringify({ event: 'pre_commit_blocked', reason: res.reason })}\n`);
     return res.decision === 'deny' ? 1 : 0;
   }

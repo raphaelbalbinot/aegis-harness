@@ -1,0 +1,43 @@
+name: "Aegis Harness — CI & Governance Suite"
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  governance:
+    name: "Governance Gates & Adversarial Simulation"
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      AEGIS_FINOPS_OFFLINE: '1'
+
+    steps:
+      - name: "Checkout repository"
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: "Setup Node.js 22"
+        uses: actions/setup-node@1d0ff469b7ec7b3cb9d8673fde0c81c44821de2a # v4.2.0
+        with:
+          node-version: '22'
+
+      - name: "Setup Python 3.12"
+        uses: actions/setup-python@42375524e23c412d93fb67b49958b491fce71c38 # v5.4.0
+        with:
+          python-version: '3.12'
+
+      - name: "Hydrate local dogfood skills"
+        run: npm run dogfood:skills
+
+      - name: "Run deterministic Aegis gates (--serial)"
+        run: node templates/scripts/audit-verify.mjs --serial
+
+      - name: "Run deterministic adversarial simulation"
+        run: npm run simulate

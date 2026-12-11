@@ -24,6 +24,11 @@ export { loadPricingCatalog, normalizeCanonicalModelId, resolveModelPricing };
 const TOKENS_PER_MILLION = 1000000;
 const TOKENS_PER_THOUSAND = 1000;
 const PERCENT_SCALE = 100;
+const COST_DECIMALS = 2;
+const COMPACT_MILLION_DECIMALS = 2;
+const COMPACT_THOUSAND_DECIMALS = 1;
+const PERCENT_DECIMALS = 1;
+const CLI_ARGS_OFFSET = 2;
 const PHASE_NAMES = Object.freeze(['DEFINE & PLAN', 'BUILD', 'REVIEW']);
 const MEDIA_CLI_REGEX = /gemini-api\s+(image|tts|video|music)\b([^"'\n]*)/i;
 const MODEL_FLAG_REGEX = /--model(?:=|\s+)([^\s"']+)/i;
@@ -56,7 +61,7 @@ export function computeStepUsdCosts(metric, options = {}) {
   const outputTokens = Number(metric.outputTokens ?? 0);
   const pricing = resolveModelPricing(metric.model, {
     ...options,
-    stepDate: metric.stepDate || options.referenceDate,
+    stepDate: metric.stepDate ? metric.stepDate : options.referenceDate,
     promptTokens: inputTokens + cacheReadTokens,
   });
   if (!pricing.matched) return { realUsd: 0, noCacheUsd: 0, pricing };
@@ -114,30 +119,30 @@ function addMetricToBucket(bucket, metric, costs) {
  * @returns {string}
  */
 export function formatTokensCompact(count) {
-  if (count >= TOKENS_PER_MILLION) return `${(count / TOKENS_PER_MILLION).toFixed(2)}M`;
-  if (count >= TOKENS_PER_THOUSAND) return `${(count / TOKENS_PER_THOUSAND).toFixed(1)}k`;
+  if (count >= TOKENS_PER_MILLION) return `${(count / TOKENS_PER_MILLION).toFixed(COMPACT_MILLION_DECIMALS)}M`;
+  if (count >= TOKENS_PER_THOUSAND) return `${(count / TOKENS_PER_THOUSAND).toFixed(COMPACT_THOUSAND_DECIMALS)}k`;
   return String(count);
 }
 
 function formatUsdValue(usd, hasUnmapped) {
-  return hasUnmapped ? `US$ ${usd.toFixed(2)} ⚠️` : `US$ ${usd.toFixed(2)}`;
+  return hasUnmapped ? `US$ ${usd.toFixed(COST_DECIMALS)} ⚠️` : `US$ ${usd.toFixed(COST_DECIMALS)}`;
 }
 
 function formatPhaseTableRow(bucket, { isTotal = false, hasUnmapped = false } = {}) {
   const totalIn = bucket.inputTokens + bucket.cacheReadTokens;
-  const hitPct = totalIn > 0 ? ((bucket.cacheReadTokens / totalIn) * PERCENT_SCALE).toFixed(1) : '0.0';
+  const hitPct = totalIn > 0 ? ((bucket.cacheReadTokens / totalIn) * PERCENT_SCALE).toFixed(PERCENT_DECIMALS) : '0.0';
   const safeLabel = bucket.label.replace(/\|/g, '\\|');
   const title = isTotal ? `**🏆 ${safeLabel}**` : `**${safeLabel}**`;
   const costStr = formatUsdValue(bucket.realUsd, isTotal && hasUnmapped);
   const costCell = isTotal
-    ? `**\`${costStr}\`** *(Sem cache: \`US$ ${bucket.noCacheUsd.toFixed(2)}\`)*`
+    ? `**\`${costStr}\`** *(Sem cache: \`US$ ${bucket.noCacheUsd.toFixed(COST_DECIMALS)}\`)*`
     : `\`${costStr}\``;
   return `| ${title} | \`${bucket.calls}\` | \`${formatTokensCompact(bucket.inputTokens)}\` | \`${formatTokensCompact(bucket.cacheReadTokens)} (${hitPct}%)\` | \`${formatTokensCompact(bucket.outputTokens)}\` | ${costCell} |`;
 }
 
 function formatModelTableRow(bucket) {
   const safeLabel = bucket.label.replace(/\|/g, '\\|');
-  const costText = bucket.matched ? `**\`US$ ${bucket.realUsd.toFixed(2)}\`**` : '**`⚠️ Unmapped`**';
+  const costText = bucket.matched ? `**\`US$ ${bucket.realUsd.toFixed(COST_DECIMALS)}\`**` : '**`⚠️ Unmapped`**';
   const outLabel = bucket.mediaUnits > 0
     ? `${formatTokensCompact(bucket.outputTokens)} / ${bucket.mediaUnits}u`
     : formatTokensCompact(bucket.outputTokens);
@@ -206,7 +211,7 @@ function extractStepMetrics(step, trackedChildIds) {
 }
 
 function recordStepMetric({ metric, activePhase, state, options }) {
-  const displayModel = metric.model || 'unknown';
+  const displayModel = metric.model ? metric.model : 'unknown';
   const costs = computeStepUsdCosts(metric, { ...options, catalog: state.catalog });
   if (!costs.pricing.matched) state.unmappedSet.add(displayModel);
   if (!state.modelMap.has(displayModel)) {
@@ -245,10 +250,10 @@ export function aggregateStepsIntoBuckets(steps, options = {}) {
 function buildMarkdownWarnings(unmappedModels, staleness) {
   const warnings = [];
   if (unmappedModels.length > 0) {
-    warnings.push('', `> ⚠️ **Custo parcial:** modelos sem tabela mapeada (\`${unmappedModels.join('`, `')}\`). Cadastre em \`harness.config.json\` (\`finops.modelPricing\` / \`finops.selfHostedPrefixes\`) ou execute \`node scripts/sync-finops-pricing.mjs\`.`);
+    warnings.push('', `> ⚠️ **Custo parcial:** modelos sem tabela mapeada (\`${unmappedModels.join('`, `')}\`). Cadastre em \`harness.config.json\` (\`finops.modelPricing\` / \`finops.selfHostedPrefixes\`) ou execute \`node .agents/scripts/sync-finops-pricing.mjs\`.`);
   }
   if (staleness.stale) {
-    warnings.push('', `> ℹ️ **Catálogo FinOps desatualizado** (última atualização: \`${staleness.updatedAt ?? 'desconhecida'}\`). Execute \`node scripts/sync-finops-pricing.mjs\` para sincronizar via LiteLLM.`);
+    warnings.push('', `> ℹ️ **Catálogo FinOps desatualizado** (última atualização: \`${staleness.updatedAt ?? 'desconhecida'}\`). Execute \`node .agents/scripts/sync-finops-pricing.mjs\` para sincronizar via LiteLLM.`);
   }
   return warnings;
 }
@@ -264,10 +269,10 @@ export function computeIssueFinOpsMarkdown(rawSteps, options = {}) {
   const { phaseMap, modelMap, totalBucket, unmappedModels, catalog } = aggregateStepsIntoBuckets(steps, options);
   const usedModels = Array.from(modelMap.values()).filter((row) => row.calls > 0);
   const savedUsd = Math.max(0, totalBucket.noCacheUsd - totalBucket.realUsd);
-  const savedPct = totalBucket.noCacheUsd > 0 ? ((savedUsd / totalBucket.noCacheUsd) * PERCENT_SCALE).toFixed(1) : '0.0';
+  const savedPct = totalBucket.noCacheUsd > 0 ? ((savedUsd / totalBucket.noCacheUsd) * PERCENT_SCALE).toFixed(PERCENT_DECIMALS) : '0.0';
   const lines = [
     '## 💰 Telemetria FinOps da Entrega (`review.mjs`)',
-    `- **Economia Real do Prompt Cache & Tiers DAG:** **\`US$ ${savedUsd.toFixed(2)} (-${savedPct}%)\`**`,
+    `- **Economia Real do Prompt Cache & Tiers DAG:** **\`US$ ${savedUsd.toFixed(COST_DECIMALS)} (-${savedPct}%)\`**`,
     '',
     '#### 1. Consumo por Fase do Ciclo Aegis (Issue Atual)',
     '| Fase da Entrega | Chamadas (`Steps`) | Input Novo | Cache Lido (`Hit %`) | Output | Custo Equiv. API (US$) |',
@@ -290,7 +295,7 @@ function extractCliFlagValue(argv, flag) {
 }
 
 async function runCli() {
-  const argv = process.argv.slice(2);
+  const argv = process.argv.slice(CLI_ARGS_OFFSET);
   const host = extractCliFlagValue(argv, '--host');
   const steps = loadLatestConversationSteps({ host });
   const candidateModels = steps.map((s) => s?.model).filter(Boolean);

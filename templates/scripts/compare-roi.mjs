@@ -9,7 +9,6 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -19,10 +18,23 @@ import {
   parseTranscriptLines,
   resolveAntigravityTranscriptPath,
 } from './finops-ide-adapters.mjs';
-import { buildFinOpsMetricsSummary, runPostCommitFinOpsRecorder } from './finops-watermark.mjs';
+import {
+  buildFinOpsMetricsSummary,
+  recordFinOpsHistory,
+  renderFinOpsReport,
+  runPostCommitFinOpsRecorder,
+  sanitizeMarkdownCell,
+} from './finops-watermark.mjs';
 import { ensurePricingSyncedAsync } from './sync-finops-pricing.mjs';
 
-export { extractChildConversationIds, parseTranscriptLines, runPostCommitFinOpsRecorder };
+export {
+  extractChildConversationIds,
+  parseTranscriptLines,
+  recordFinOpsHistory,
+  renderFinOpsReport,
+  runPostCommitFinOpsRecorder,
+  sanitizeMarkdownCell,
+};
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -41,32 +53,14 @@ export function resolveRepoRootFromScriptDir(scriptDir = __dirname) {
 }
 
 const REPO_ROOT = resolveRepoRootFromScriptDir(__dirname);
-const DEFAULT_HISTORY_TABLE_HEADER = [
-  '# 💰 Histórico FinOps (`docs/FINOPS_HISTORY.md`)',
-  '',
-  '<!-- FINOPS-HISTORY:ROWS -->',
-  '| Data | Cenário | Entrega / Issue / Épico | Chamadas | Subagentes | Input Novo | Cache Hit % | Output | Custo Real (US$) | Defeitos | Tempo (s) | Desvios (%) | Testes |',
-  '| :--- | :---: | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |',
-].join('\n');
 const PERCENT_SCALE = 100;
-const ENRICHED_AB_MIN_COLS = 10;
-const ENRICHED_PASSIVE_MIN_COLS = 13;
-const HISTORY_MARKER = '<!-- FINOPS-HISTORY:ROWS -->';
-const AB_MARKER = '<!-- FINOPS-AB:ROWS -->';
-
-/**
- * Sanitiza texto para célula de tabela Markdown (evita injeção de `|`, quebras de linha e HTML).
- * @param {unknown} rawValue
- * @returns {string}
- */
-export function sanitizeMarkdownCell(rawValue) {
-  return String(rawValue ?? '')
-    .replace(/[\r\n]+/g, ' ')
-    .replace(/\|/g, '\\|')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .trim();
-}
+const ISO_DATE_LENGTH = 10;
+const SHORT_ID_LENGTH = 8;
+const COST_DECIMALS = 2;
+const USD_PRECISION = 4;
+const CACHE_HIT_DECIMALS = 1;
+const JSON_INDENT = 2;
+const CLI_ARGS_OFFSET = 2;
 
 function accumulateModelRow(merged, item) {
   const prev = merged.get(item.model);
@@ -79,8 +73,8 @@ function accumulateModelRow(merged, item) {
   prev.inputTokens += item.inputTokens;
   prev.cacheReadTokens += item.cacheReadTokens;
   prev.outputTokens += item.outputTokens;
-  prev.realUsd = Number((prev.realUsd + item.realUsd).toFixed(4));
-  prev.noCacheUsd = Number((prev.noCacheUsd + item.noCacheUsd).toFixed(4));
+  prev.realUsd = Number((prev.realUsd + item.realUsd).toFixed(USD_PRECISION));
+  prev.noCacheUsd = Number((prev.noCacheUsd + item.noCacheUsd).toFixed(USD_PRECISION));
 }
 
 function mergeByModelLists(conversations) {
@@ -133,14 +127,14 @@ export function collectConversationTreeMetrics({ conversationIds, brainDir, root
       inputTokens: acc.inputTokens + item.inputTokens,
       cacheReadTokens: acc.cacheReadTokens + item.cacheReadTokens,
       outputTokens: acc.outputTokens + item.outputTokens,
-      realUsd: Number((acc.realUsd + item.realUsd).toFixed(4)),
-      noCacheUsd: Number((acc.noCacheUsd + item.noCacheUsd).toFixed(4)),
+      realUsd: Number((acc.realUsd + item.realUsd).toFixed(USD_PRECISION)),
+      noCacheUsd: Number((acc.noCacheUsd + item.noCacheUsd).toFixed(USD_PRECISION)),
       wallClockSeconds: acc.wallClockSeconds + item.wallClockSeconds,
     }),
     { calls: 0, subagents: 0, inputTokens: 0, cacheReadTokens: 0, outputTokens: 0, realUsd: 0, noCacheUsd: 0, wallClockSeconds: 0 },
   );
   const totalIn = totals.inputTokens + totals.cacheReadTokens;
-  const cacheHitPct = totalIn > 0 ? Number(((totals.cacheReadTokens / totalIn) * PERCENT_SCALE).toFixed(1)) : 0;
+  const cacheHitPct = totalIn > 0 ? Number(((totals.cacheReadTokens / totalIn) * PERCENT_SCALE).toFixed(CACHE_HIT_DECIMALS)) : 0;
   const unmappedModels = Array.from(new Set(perConversation.flatMap((c) => c.unmappedModels ?? [])));
   return { ...totals, cacheHitPct, byModel: mergeByModelLists(perConversation), unmappedModels, perConversation };
 }
@@ -149,7 +143,7 @@ function formatDeltaPercent(baselineValue, aegisValue) {
   if (baselineValue <= 0) return 'N/A';
   const delta = ((aegisValue - baselineValue) / baselineValue) * PERCENT_SCALE;
   const sign = delta > 0 ? '+' : '';
-  return `${sign}${delta.toFixed(1)}%`;
+  return `${sign}${delta.toFixed(CACHE_HIT_DECIMALS)}%`;
 }
 
 /**
@@ -171,134 +165,15 @@ export function formatRoiComparisonMarkdown({ label, scenario, baseline, aegis }
     `| **Input Novo** | \`${formatTokensCompact(baseline.inputTokens)}\` | \`${formatTokensCompact(aegis.inputTokens)}\` | \`${formatDeltaPercent(baseline.inputTokens, aegis.inputTokens)}\` |`,
     `| **Cache Lido (Hit %)** | \`${formatTokensCompact(baseline.cacheReadTokens)} (${baseline.cacheHitPct}%)\` | \`${formatTokensCompact(aegis.cacheReadTokens)} (${aegis.cacheHitPct}%)\` | \`${formatDeltaPercent(baseline.cacheReadTokens, aegis.cacheReadTokens)}\` |`,
     `| **Output** | \`${formatTokensCompact(baseline.outputTokens)}\` | \`${formatTokensCompact(aegis.outputTokens)}\` | \`${formatDeltaPercent(baseline.outputTokens, aegis.outputTokens)}\` |`,
-    `| **Custo Real (com Cache)** | **\`US$ ${baseline.realUsd.toFixed(2)}\`** | **\`US$ ${aegis.realUsd.toFixed(2)}\`** | **\`${formatDeltaPercent(baseline.realUsd, aegis.realUsd)}\`** |`,
+    `| **Custo Real (com Cache)** | **\`US$ ${baseline.realUsd.toFixed(COST_DECIMALS)}\`** | **\`US$ ${aegis.realUsd.toFixed(COST_DECIMALS)}\`** | **\`${formatDeltaPercent(baseline.realUsd, aegis.realUsd)}\`** |`,
   ];
   if (aegis.perConversation.length > 1) {
     lines.push('', '### Curva por Issue (Com Aegis)', '| # | Conversa | Subagentes | Tempo (s) | Cache Hit % | Custo Real (US$) |', '| :---: | :--- | :---: | :---: | :---: | :---: |');
     aegis.perConversation.forEach((item, index) => {
-      lines.push(`| ${index + 1} | \`${sanitizeMarkdownCell(item.conversationId.slice(0, 8))}\` | \`${item.subagents}\` | \`${item.wallClockSeconds}s\` | \`${item.cacheHitPct}%\` | \`US$ ${item.realUsd.toFixed(2)}\` |`);
+      lines.push(`| ${index + 1} | \`${sanitizeMarkdownCell(item.conversationId.slice(0, SHORT_ID_LENGTH))}\` | \`${item.subagents}\` | \`${item.wallClockSeconds}s\` | \`${item.cacheHitPct}%\` | \`US$ ${item.realUsd.toFixed(COST_DECIMALS)}\` |`);
     });
   }
   return lines.join('\n');
-}
-
-function detectTableColumnsAboveMarker(content, marker) {
-  const markerIndex = content.indexOf(marker);
-  if (markerIndex < 0) return 0;
-  const afterLines = content.slice(markerIndex + marker.length).replace(/^\r?\n/, '').split(/\r?\n/);
-  const belowSep = afterLines[0]?.trim().startsWith('|') && afterLines[1]?.includes('---') ? afterLines[1] : '';
-  const headerLines = content.slice(0, markerIndex).trimEnd().split(/\r?\n/);
-  const separatorLine = belowSep ? belowSep : (headerLines[headerLines.length - 1] ?? '');
-  return separatorLine.split('|').map((cell) => cell.trim()).filter(Boolean).length;
-}
-
-function formatOptionalCell(numericValue, suffix = '') {
-  if (numericValue === null || numericValue === undefined) return '-';
-  return `\`${numericValue}${suffix}\``;
-}
-
-function formatUsdCell(metrics) {
-  const warn = (metrics?.unmappedModels?.length ?? 0) > 0 ? ' ⚠️' : '';
-  return `US$ ${Number(metrics?.realUsd ?? 0).toFixed(2)}${warn}`;
-}
-
-function buildAbHistoryRow({ dateStr, record, columnsCount }) {
-  const safeScenario = sanitizeMarkdownCell(record.scenario);
-  const safeLabel = sanitizeMarkdownCell(record.label);
-  const deltaUsd = formatDeltaPercent(record.baseline.realUsd, record.aegis.realUsd);
-  const baseUsd = formatUsdCell(record.baseline);
-  const aegisUsd = formatUsdCell(record.aegis);
-  if (columnsCount < ENRICHED_AB_MIN_COLS) {
-    return `| ${dateStr} | \`${safeScenario}\` | ${safeLabel} | \`${baseUsd}\` | \`${aegisUsd}\` | **\`${deltaUsd}\`** | \`${record.defects ?? 0}\` |`;
-  }
-  const deltaTime = formatDeltaPercent(record.baseline.wallClockSeconds, record.aegis.wallClockSeconds);
-  return `| ${dateStr} | \`${safeScenario}\` | ${safeLabel} | \`${baseUsd}\` | \`${aegisUsd}\` | **\`${deltaUsd}\`** | \`${deltaTime}\` | ${formatOptionalCell(record.deviationsPct, '%')} | ${formatOptionalCell(record.testsCount)} | ${formatOptionalCell(record.specDriftPct, '%')} |`;
-}
-
-function buildPassiveHistoryRow({ dateStr, record, columnsCount }) {
-  const metrics = record.aegis;
-  const safeScenario = sanitizeMarkdownCell(record.scenario);
-  const safeLabel = sanitizeMarkdownCell(record.label);
-  const base = `| ${dateStr} | \`${safeScenario}\` | ${safeLabel} | \`${metrics.calls}\` | \`${metrics.subagents}\` | \`${formatTokensCompact(metrics.inputTokens)}\` | \`${metrics.cacheHitPct}%\` | \`${formatTokensCompact(metrics.outputTokens)}\` | **\`${formatUsdCell(metrics)}\`** | \`${record.defects ?? 0}\``;
-  if (columnsCount < ENRICHED_PASSIVE_MIN_COLS) return `${base} |`;
-  return `${base} | \`${metrics.wallClockSeconds}s\` | ${formatOptionalCell(record.deviationsPct, '%')} | ${formatOptionalCell(record.testsCount)} |`;
-}
-
-function insertRowBelowMarker({ filePath, marker, row }) {
-  fs.mkdirSync(path.dirname(filePath), { recursive: true });
-  const existing = fs.existsSync(filePath) ? fs.readFileSync(filePath, 'utf8') : `${marker}\n`;
-  if (!existing.includes(marker)) {
-    fs.writeFileSync(filePath, `${existing.trimEnd()}\n${row}\n`, 'utf8');
-    return;
-  }
-  const lines = existing.split(/\r?\n/);
-  const markerIdx = lines.findIndex((line) => line.includes(marker));
-  const insertIdx = lines[markerIdx + 1]?.trim().startsWith('|') && lines[markerIdx + 2]?.includes('---')
-    ? markerIdx + 3
-    : markerIdx + 1;
-  lines.splice(insertIdx, 0, row);
-  fs.writeFileSync(filePath, lines.join('\n'), 'utf8');
-}
-
-/**
- * Persiste o registro de telemetria em `scratch/finops_history.jsonl` e opcionalmente insere a linha em `docs/FINOPS_HISTORY.md`.
- * @param {{ historyDocPath?: string; jsonlPath?: string; record: Record<string, any>; writeDoc?: boolean }} options
- */
-export function recordFinOpsHistory({ historyDocPath, jsonlPath, record, writeDoc = true }) {
-  const targetDoc = historyDocPath ?? path.join(REPO_ROOT, 'docs', 'FINOPS_HISTORY.md');
-  const targetJsonl = jsonlPath ?? path.join(REPO_ROOT, 'scratch', 'finops_history.jsonl');
-  fs.mkdirSync(path.dirname(targetJsonl), { recursive: true });
-  fs.appendFileSync(targetJsonl, `${JSON.stringify(record)}\n`, 'utf8');
-  if (!writeDoc) return;
-
-  const dateStr = String(record.date ?? new Date().toISOString().slice(0, 10));
-  const existingDoc = fs.existsSync(targetDoc) ? fs.readFileSync(targetDoc, 'utf8') : '';
-  const isAb = record.mode === 'ab' && Boolean(record.baseline && record.aegis);
-  const marker = isAb ? AB_MARKER : HISTORY_MARKER;
-  const columnsCount = detectTableColumnsAboveMarker(existingDoc, marker);
-  const row = isAb
-    ? buildAbHistoryRow({ dateStr, record, columnsCount })
-    : buildPassiveHistoryRow({ dateStr, record, columnsCount });
-  insertRowBelowMarker({ filePath: targetDoc, marker, row });
-}
-
-function deduplicatePassiveRows(records, columnsCount) {
-  const seenKeys = new Set();
-  const renderedRows = [];
-  for (const record of [...records].reverse()) {
-    if (record.mode === 'ab' || !record.aegis) continue;
-    const dateStr = String(record.date ?? new Date().toISOString().slice(0, 10));
-    const row = buildPassiveHistoryRow({ dateStr, record, columnsCount });
-    const dedupKey = record.commitHash ? `sha:${record.commitHash}` : `row:${row}`;
-    if (seenKeys.has(dedupKey)) continue;
-    seenKeys.add(dedupKey);
-    renderedRows.push(row);
-  }
-  return renderedRows;
-}
-
-/**
- * Re-renderiza a tabela `<!-- FINOPS-HISTORY:ROWS -->` em `docs/FINOPS_HISTORY.md` a partir de `scratch/finops_history.jsonl` de forma idempotente (GF-11).
- * @param {{ historyDocPath?: string; jsonlPath?: string }} [options]
- */
-export function renderFinOpsReport({ historyDocPath, jsonlPath } = {}) {
-  const targetDoc = historyDocPath ?? path.join(REPO_ROOT, 'docs', 'FINOPS_HISTORY.md');
-  const targetJsonl = jsonlPath ?? path.join(REPO_ROOT, 'scratch', 'finops_history.jsonl');
-  const records = parseTranscriptLines(targetJsonl);
-  fs.mkdirSync(path.dirname(targetDoc), { recursive: true });
-  const existing = fs.existsSync(targetDoc) ? fs.readFileSync(targetDoc, 'utf8') : `${DEFAULT_HISTORY_TABLE_HEADER}\n`;
-  const docContent = existing.includes(HISTORY_MARKER) ? existing : `${existing.trimEnd()}\n\n${DEFAULT_HISTORY_TABLE_HEADER}\n`;
-  const detectedCols = detectTableColumnsAboveMarker(docContent, HISTORY_MARKER);
-  const columnsCount = detectedCols > 0 ? detectedCols : ENRICHED_PASSIVE_MIN_COLS;
-  const rows = deduplicatePassiveRows(records, columnsCount);
-  const lines = docContent.split(/\r?\n/);
-  const markerIdx = lines.findIndex((line) => line.includes(HISTORY_MARKER));
-  const dataStart = lines[markerIdx + 1]?.trim().startsWith('|') && lines[markerIdx + 2]?.includes('---') ? markerIdx + 3 : markerIdx + 1;
-  let dataEnd = dataStart;
-  while (dataEnd < lines.length && lines[dataEnd].trim().startsWith('|')) dataEnd += 1;
-  lines.splice(dataStart, dataEnd - dataStart, ...rows);
-  fs.writeFileSync(targetDoc, `${lines.join('\n').replace(/\n*$/, '\n')}`, 'utf8');
-  return { rendered: rows.length, historyDocPath: targetDoc, jsonlPath: targetJsonl };
 }
 
 function parseBoundedMetric({ flagName, rawValue, min, max, integer = false }) {
@@ -374,15 +249,15 @@ function persistAndFormatCliResult({ args, resolvedLabel, aegis, baseline }) {
   if (args.record) {
     recordFinOpsHistory({
       historyDocPath: path.join(REPO_ROOT, 'docs', 'FINOPS_HISTORY.md'),
-      record: { date: new Date().toISOString().slice(0, 10), mode: baseline ? 'ab' : 'passive', scenario: args.scenario, label: resolvedLabel, defects: args.defects, deviationsPct: args.deviationsPct, testsCount: args.testsCount, specDriftPct: args.specDriftPct, baseline, aegis },
+      record: { date: new Date().toISOString().slice(0, ISO_DATE_LENGTH), mode: baseline ? 'ab' : 'passive', scenario: args.scenario, label: resolvedLabel, defects: args.defects, deviationsPct: args.deviationsPct, testsCount: args.testsCount, specDriftPct: args.specDriftPct, baseline, aegis },
     });
   }
   if (args.json) {
-    return JSON.stringify({ label: resolvedLabel, scenario: args.scenario, deviationsPct: args.deviationsPct, testsCount: args.testsCount, specDriftPct: args.specDriftPct, baseline, aegis }, null, 2);
+    return JSON.stringify({ label: resolvedLabel, scenario: args.scenario, deviationsPct: args.deviationsPct, testsCount: args.testsCount, specDriftPct: args.specDriftPct, baseline, aegis }, null, JSON_INDENT);
   }
   return baseline
     ? formatRoiComparisonMarkdown({ label: resolvedLabel, scenario: args.scenario, baseline, aegis })
-    : `Registrado: ${resolvedLabel} (${args.scenario}) — US$ ${aegis.realUsd.toFixed(2)} | ${aegis.wallClockSeconds}s | Cache Hit: ${aegis.cacheHitPct}% | Subagentes: ${aegis.subagents}`;
+    : `Registrado: ${resolvedLabel} (${args.scenario}) — US$ ${aegis.realUsd.toFixed(COST_DECIMALS)} | ${aegis.wallClockSeconds}s | Cache Hit: ${aegis.cacheHitPct}% | Subagentes: ${aegis.subagents}`;
 }
 
 async function handlePostCommitCli(args) {
@@ -390,28 +265,27 @@ async function handlePostCommitCli(args) {
     repoRoot: REPO_ROOT, host: args.host ?? undefined, brainDir: args.brainDir ?? undefined,
     statePath: args.stateFile ?? undefined, conversationIds: args.aegis, scenario: args.scenario,
     label: args.label, noAutoSync: args.noAutoSync, strictPricing: args.strictPricing,
-    recordFn: recordFinOpsHistory,
   });
-  if (args.json) { process.stdout.write(`${JSON.stringify(outcome, null, 2)}\n`); return; }
+  if (args.json) { process.stdout.write(`${JSON.stringify(outcome, null, JSON_INDENT)}\n`); return; }
   if (outcome.skipped) return;
-  process.stdout.write(`FinOps pós-commit: ${outcome.label} — US$ ${outcome.metrics.realUsd.toFixed(2)} | ${outcome.metrics.calls} calls | Cache Hit: ${outcome.metrics.cacheHitPct}%\n`);
+  process.stdout.write(`FinOps pós-commit: ${outcome.label} — US$ ${outcome.metrics.realUsd.toFixed(COST_DECIMALS)} | ${outcome.metrics.calls} calls | Cache Hit: ${outcome.metrics.cacheHitPct}%\n`);
 }
 
 async function runCli() {
   let args;
-  try { args = parseCliArguments(process.argv.slice(2)); } catch (err) {
+  try { args = parseCliArguments(process.argv.slice(CLI_ARGS_OFFSET)); } catch (err) {
     process.stderr.write(`${err instanceof Error ? err.message : String(err)}\n`);
     process.exitCode = 1;
     return;
   }
   if (args.renderReport) {
     const result = renderFinOpsReport({ historyDocPath: args.historyDoc ?? undefined, jsonlPath: args.jsonlPath ?? undefined });
-    process.stdout.write(args.json ? `${JSON.stringify(result, null, 2)}\n` : `Relatório FinOps atualizado: ${result.rendered} entrega(s) -> ${result.historyDocPath}\n`);
+    process.stdout.write(args.json ? `${JSON.stringify(result, null, JSON_INDENT)}\n` : `Relatório FinOps atualizado: ${result.rendered} entrega(s) -> ${result.historyDocPath}\n`);
     return;
   }
   if (args.postCommit) { await handlePostCommitCli(args); return; }
   if (args.aegis.length === 0) {
-    process.stderr.write('Uso: node scripts/compare-roi.mjs --aegis <id1,id2> [--baseline <id3,id4>] [--scenario issue|epic] [--label "..."] [--post-commit] [--render-report] [--strict-pricing] [--no-auto-sync] [--record] [--json]\n');
+    process.stderr.write('Uso: node .agents/scripts/compare-roi.mjs --aegis <id1,id2> [--baseline <id3,id4>] [--scenario issue|epic] [--label "..."] [--post-commit] [--render-report] [--strict-pricing] [--no-auto-sync] [--record] [--json]\n');
     process.exitCode = 1;
     return;
   }

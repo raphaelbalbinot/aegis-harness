@@ -158,4 +158,113 @@ describe('Auto-Imunização Mantis: Alarme de Porta Nova & Vacina Permanente (Fa
       fs.rmSync(repoDir, { recursive: true, force: true });
     }
   });
+
+  it('Cenário 7 (BDD-11 / GF-11): consumo unificado de aegis-project-topology em monorepo pnpm e integração Flutter integration_test', async () => {
+    const { detectAllProjectStacks } = await import('../../bin/init-harness.mjs');
+    const { syncDetectedStacksToConfig } = await import('../../templates/scripts/audit-verify.mjs');
+    const { checkLockfileSync } = await import('../../templates/scripts/check-lockfile-sync.mjs');
+    const { classifyMutationTarget, isTestFileRelPath } = await import('../../templates/scripts/aegis-diff-mutator.mjs');
+    const { detectTestOnlyExports } = await import('../../templates/scripts/goldfish-verifier.mjs');
+    const { analyzeTestDiffIntegrity } = await import('../../templates/scripts/test-integrity-guard.mjs');
+
+    const monoDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-bdd11-mono-'));
+    try {
+      fs.mkdirSync(path.join(monoDir, 'services', 'billing'), { recursive: true });
+      fs.mkdirSync(path.join(monoDir, 'services', 'worker-py'), { recursive: true });
+      fs.writeFileSync(path.join(monoDir, 'pnpm-workspace.yaml'), 'packages:\n  - "services/*"\n', 'utf8');
+      fs.writeFileSync(path.join(monoDir, 'package.json'), JSON.stringify({ name: 'mono-root', private: true }), 'utf8');
+      fs.writeFileSync(
+        path.join(monoDir, 'services', 'billing', 'package.json'),
+        JSON.stringify({ name: '@mono/billing', scripts: { test: 'vitest run' } }),
+        'utf8',
+      );
+      fs.writeFileSync(path.join(monoDir, 'services', 'worker-py', 'pyproject.toml'), '[project]\nname = "worker"\n', 'utf8');
+      fs.writeFileSync(path.join(monoDir, 'pnpm-lock.yaml'), 'lockfileVersion: 9.0\n', 'utf8');
+
+      const stacks = detectAllProjectStacks(monoDir);
+      assert.ok(stacks.some((s) => s.stackSummary.includes('services/billing')), 'init-harness descobre services/billing via pnpm-workspace');
+      assert.ok(stacks.some((s) => s.stackSummary.includes('services/worker-py')), 'init-harness descobre services/worker-py via pnpm-workspace');
+
+      const cfgPath = path.join(monoDir, 'harness.config.json');
+      fs.writeFileSync(cfgPath, JSON.stringify({ gates: [{ name: 'Root', command: 'node --test' }] }), 'utf8');
+      const addedGates = syncDetectedStacksToConfig(monoDir, cfgPath);
+      assert.ok(addedGates.some((g) => g.command === 'npm --prefix services/billing test'), 'audit-verify autoSync descobre services/billing');
+      assert.ok(addedGates.some((g) => g.command === 'pytest services/worker-py'), 'audit-verify autoSync descobre services/worker-py');
+
+      const lockRes = checkLockfileSync(monoDir);
+      assert.equal(lockRes.ok, true, `check-lockfile-sync não deve quebrar em services/worker-py sem package.json: ${JSON.stringify(lockRes.errors)}`);
+    } finally {
+      fs.rmSync(monoDir, { recursive: true, force: true });
+    }
+
+    // Flutter integration_test/*.dart (mesmo sem sufixo _test.dart) reconhecido como teste nos 3 módulos!
+    const flutterTestRel = 'integration_test/checkout_flow.dart';
+    assert.equal(isTestFileRelPath(flutterTestRel), true, 'aegis-diff-mutator reconhece integration_test/*.dart');
+    assert.equal(classifyMutationTarget(flutterTestRel).eligible, false, 'aegis-diff-mutator exclui integration_test/*.dart de mutação de prod');
+
+    const flutterSandbox = createTempProject({
+      [flutterTestRel]: 'void runCheckoutHelper() {}\n',
+    });
+    try {
+      const flutterDiff = `+++ b/${flutterTestRel}\n@@ -0,0 +1,2 @@\n+void runCheckoutHelper() {}\n+  testWidgets("flow", (tester) async {}, skip: true);\n`;
+      assert.deepEqual(detectTestOnlyExports(flutterSandbox, flutterDiff), [], 'goldfish-verifier não acusa export órfão em integration_test/*.dart');
+      const tamperRes = analyzeTestDiffIntegrity({ repoRoot: flutterSandbox, diffText: flutterDiff });
+      assert.equal(tamperRes.ok, false, 'test-integrity-guard audita skip em integration_test/*.dart via classifyRepoFile');
+    } finally {
+      fs.rmSync(flutterSandbox, { recursive: true, force: true });
+    }
+  });
+
+  it('Cenário 8 (BDD-12 / GF-03): expande aegis-surface-hash (.opencode/plugins, .husky, .githooks, .mcp.json, repo-fonte Aegis) excluindo fallback-cache e valida TM-06', () => {
+    // 1. Repositório consumidor: monitora .opencode/plugins, .husky, .githooks, .mcp.json, .cursor/mcp.json, .claude/settings.json; ignora fallback-cache e bin/www
+    const consumerDir = createTempProject({
+      'skills/fallback-cache/api/auth-helper.mjs': 'export const cached = 1;\n',
+      'bin/www': '#!/usr/bin/env node\n',
+      '.opencode/plugins/aegis-guard.mjs': 'export default {};\n',
+      '.husky/pre-commit': 'echo ok\n',
+      '.githooks/pre-push': 'echo ok\n',
+      '.mcp.json': '{"mcpServers":{}}\n',
+      '.cursor/mcp.json': '{"mcpServers":{}}\n',
+      '.claude/settings.json': '{"hooks":{}}\n',
+      '.claude/agents/reviewer.md': '# agent\n',
+    });
+    try {
+      const consumerRes = verifyThreatSurfaceAndVaccines(consumerDir);
+      assert.equal(consumerRes.ok, false, 'Deve disparar Alarme de Porta Nova para hooks/plugins/mcp');
+      assert.equal(consumerRes.surfaceFiles.includes('skills/fallback-cache/api/auth-helper.mjs'), false, 'fallback-cache nunca entra no hash');
+      assert.equal(consumerRes.surfaceFiles.includes('bin/www'), false, 'GF-03: bin/www em repo consumidor não é monitorado como motor Aegis');
+      assert.equal(consumerRes.surfaceFiles.includes('.claude/agents/reviewer.md'), false, '.claude/agents continua ignorado');
+      for (const expected of ['.opencode/plugins/aegis-guard.mjs', '.husky/pre-commit', '.githooks/pre-push', '.mcp.json', '.cursor/mcp.json', '.claude/settings.json']) {
+        assert.ok(consumerRes.surfaceFiles.includes(expected), `Deve monitorar ${expected}`);
+      }
+    } finally {
+      fs.rmSync(consumerDir, { recursive: true, force: true });
+    }
+
+    // 2. Repositório-fonte Aegis (sources.manifest.json + templates/AGENTS.template.md): monitora bin/init-harness.mjs, bin/mcp-setup.mjs, bin/lib/*.mjs e templates/scripts/*.mjs
+    const aegisSrcSim = createTempProject({
+      'sources.manifest.json': '{"skills":[]}\n',
+      'templates/AGENTS.template.md': '# Template\n',
+      'bin/init-harness.mjs': 'export const init = 1;\n',
+      'bin/mcp-setup.mjs': 'export const mcp = 1;\n',
+      'bin/lib/git-hooks.mjs': 'export const hooks = 1;\n',
+      'templates/scripts/audit-verify.mjs': 'export const verify = 1;\n',
+      'skills/fallback-cache/sec/route.ts': 'export const ignored = 1;\n',
+    });
+    try {
+      const srcRes = verifyThreatSurfaceAndVaccines(aegisSrcSim);
+      for (const expected of ['bin/init-harness.mjs', 'bin/mcp-setup.mjs', 'bin/lib/git-hooks.mjs', 'templates/scripts/audit-verify.mjs']) {
+        assert.ok(srcRes.surfaceFiles.includes(expected), `Repo-fonte Aegis deve monitorar ${expected}`);
+      }
+      assert.equal(srcRes.surfaceFiles.includes('skills/fallback-cache/sec/route.ts'), false, 'fallback-cache ignorado também no repo-fonte');
+    } finally {
+      fs.rmSync(aegisSrcSim, { recursive: true, force: true });
+    }
+
+    // 3. Repositório real do Aegis possui TM-06 vinculado a esta vacina e aegis-surface-hash válido
+    const realRepoRes = verifyThreatSurfaceAndVaccines(REPO_ROOT);
+    assert.equal(realRepoRes.ok, true, `THREAT_MODEL.md do repositório Aegis deve estar sincronizado e válido: ${JSON.stringify(realRepoRes.errors)}`);
+    const realTm = fs.readFileSync(path.join(REPO_ROOT, 'workspace', 'kb', 'THREAT_MODEL.md'), 'utf8');
+    assert.match(realTm, /^\|\s*TM-06\s*\|.*tests\/governance\/threat-surface-vaccine\.test\.mjs/m, 'TM-06 deve estar registrado e vinculado à vacina real');
+  });
 });

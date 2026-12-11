@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { buildGraph, calculateBlastRadius, isSecuritySurfaceFile } from '../../templates/scripts/blast-radius.mjs';
+import { isPolyglotTestFile } from '../../templates/scripts/blast-radius-polyglot.mjs';
 import { checkJsArchitectureBoundaries } from '../../templates/scripts/check-architecture-boundaries.mjs';
 import { checkJsDeadCode } from '../../templates/scripts/check-dead-code.mjs';
 
@@ -81,6 +83,111 @@ describe('JS/TS Zero-Deps Sensors (Architecture Boundaries & Dead Code)', () => 
       assert.equal(report.ok, true, `Achados inesperados: ${report.findings.join('; ')}`);
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('BDD-09 / GF-07 / GF-11: unifica resolucao de imports NodeNext (.js -> .ts) e tsconfig paths JSONC (@/) em boundaries, dead-code e blast-radius + integration_test Flutter', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-bdd09-unify-'));
+    try {
+      writeFiles(tmpDir, {
+        'tsconfig.json': `{
+          // JSONC comment + trailing comma
+          "compilerOptions": {
+            "baseUrl": ".",
+            "paths": {
+              "@/*": ["src/*"],
+            },
+          },
+        }\n`,
+        'src/domain/order.ts': "import { db } from '@/infra/db';\nimport axios from 'axios';\nexport const createOrder = () => ({ db, axios });\n",
+        'src/infra/db.ts': "import { calcFee } from './fee-service.js';\nexport const db = () => calcFee(10);\n",
+        'src/infra/fee-service.ts': 'export const calcFee = (amount: number) => amount * 0.1;\n',
+        'src/lib/aliased-target.ts': 'export const aliasedHelper = () => 1;\n',
+        'src/lib/nodenext-target.ts': 'export const nodeNextHelper = () => 2;\n',
+        'src/index.ts': "export * from '@/lib/aliased-target';\nexport { nodeNextHelper } from './lib/nodenext-target.js';\nexport const mainEntry = () => createOrder();\nimport { createOrder } from '@/domain/order';\n",
+        '.opencode/plugins/ignore-me.ts': "import { db } from '../../src/infra/db';\nexport const ignoredUnused = 123;\n",
+        '.cursor/hooks/ignore-cursor.ts': 'export const ignoredCursor = 456;\n',
+        'pubspec.yaml': 'name: demo_app\ndependencies:\n  flutter:\n    sdk: flutter\n',
+        'lib/core/auth_flow.dart': 'class AuthFlow {}\n',
+        'integration_test/app_test.dart': "import 'package:demo_app/core/auth_flow.dart';\nvoid main() {}\n",
+      });
+
+      const boundaryReport = checkJsArchitectureBoundaries(tmpDir);
+      assert.equal(boundaryReport.ok, false, 'BDD-09: domain importando @/infra/db deve falhar na fronteira de camada');
+      assert.ok(
+        boundaryReport.violations.some((v) => v.includes('src/domain/order.ts') && v.includes('src/infra/db.ts')),
+        `Violacao esperada nao encontrada: ${boundaryReport.violations.join('; ')}`,
+      );
+
+      const deadReport = checkJsDeadCode(tmpDir);
+      assert.equal(deadReport.ok, true, `GF-07: falsos positivos em NodeNext/@/ re-export: ${deadReport.findings.join('; ')}`);
+
+      const fileMap = buildGraph(tmpDir);
+      const feeBlast = calculateBlastRadius('src/infra/fee-service.ts', fileMap);
+      assert.deepEqual(feeBlast.directConsumers, ['src/infra/db.ts']);
+      assert.ok(feeBlast.transitiveConsumers.includes('src/domain/order.ts'));
+
+      assert.equal(isPolyglotTestFile('integration_test/app_test.dart').isTest, true);
+      const dartBlast = calculateBlastRadius('lib/core/auth_flow.dart', fileMap);
+      assert.equal(dartBlast.metrics.directConsumersCount, 0);
+      assert.ok(
+        dartBlast.impactedTestSuites.includes('integration_test/app_test.dart') ||
+          dartBlast.impactedE2ESuites.includes('integration_test/app_test.dart'),
+      );
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('BDD-10 / GF-03: classifica securitySurfaceTouched com precisao cirurgica para fallback-cache, hooks universais e bin/templates apenas no repo-fonte Aegis', () => {
+    const consumerDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-bdd10-consumer-'));
+    const aegisSourceDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-bdd10-source-'));
+    try {
+      writeFiles(consumerDir, {
+        'package.json': '{"name":"consumer-app"}\n',
+        'bin/www': '#!/usr/bin/env node\n',
+        'bin/rails': '#!/usr/bin/env ruby\n',
+        'bin/init-harness.mjs': 'export const fake = 1;\n',
+        'templates/scripts/custom.mjs': 'export const tpl = 1;\n',
+        'skills/fallback-cache/mantis-security/SKILL.md': '# Security Skill Cache\n',
+      });
+      writeFiles(aegisSourceDir, {
+        'sources.manifest.json': '{"version":1}\n',
+        'templates/AGENTS.template.md': '# Aegis Template\n',
+        'skills/fallback-cache/mantis-security/SKILL.md': '# Security Skill Cache\n',
+      });
+
+      assert.equal(isSecuritySurfaceFile('skills/fallback-cache/mantis-security/SKILL.md', consumerDir), false);
+      assert.equal(isSecuritySurfaceFile('skills/fallback-cache/mantis-security/SKILL.md', aegisSourceDir), false);
+      assert.equal(isSecuritySurfaceFile('fallback-cache/auth-guide.md', aegisSourceDir), false);
+
+      for (const protectedPath of [
+        '.agents/scripts/review.mjs',
+        '.agent/scripts/audit-verify.mjs',
+        '.opencode/plugins/aegis-guard.mjs',
+        '.husky/pre-commit',
+        '.githooks/pre-push',
+        '.mcp.json',
+        '.cursor/mcp.json',
+        '.claude/settings.json',
+        'harness.config.json',
+      ]) {
+        assert.equal(isSecuritySurfaceFile(protectedPath, consumerDir), true, `Deveria proteger ${protectedPath}`);
+      }
+
+      assert.equal(isSecuritySurfaceFile('bin/www', consumerDir), false);
+      assert.equal(isSecuritySurfaceFile('bin/rails', consumerDir), false);
+      assert.equal(isSecuritySurfaceFile('bin/init-harness.mjs', consumerDir), false);
+      assert.equal(isSecuritySurfaceFile('templates/scripts/custom.mjs', consumerDir), false);
+
+      assert.equal(isSecuritySurfaceFile('bin/init-harness.mjs', aegisSourceDir), true);
+      assert.equal(isSecuritySurfaceFile('bin/mcp-setup.mjs', aegisSourceDir), true);
+      assert.equal(isSecuritySurfaceFile('bin/lib/installer.mjs', aegisSourceDir), true);
+      assert.equal(isSecuritySurfaceFile('templates/scripts/blast-radius.mjs', aegisSourceDir), true);
+      assert.equal(isSecuritySurfaceFile('bin/www', aegisSourceDir), false);
+    } finally {
+      fs.rmSync(consumerDir, { recursive: true, force: true });
+      fs.rmSync(aegisSourceDir, { recursive: true, force: true });
     }
   });
 });

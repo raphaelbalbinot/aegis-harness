@@ -13,7 +13,6 @@
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { recordFinOpsHistory } from './compare-roi.mjs';
 import {
   isPathGitIgnored,
   recordPreCommitFinOpsDelta,
@@ -24,6 +23,9 @@ import {
 const BANNED_FLAGS = new Set(['-a', '--all', '--no-verify', '-n']);
 const COMBINED_BANNED_SHORT_FLAG = /^-[a-zA-Z]*[an][a-zA-Z]*$/;
 const ALLOWED_SCENARIOS = new Set(['issue', 'epic']);
+const CLI_ARGS_OFFSET = 2;
+const JSON_INDENT = 2;
+const COST_DECIMALS = 2;
 
 function assertFlagAllowed(token) {
   if (BANNED_FLAGS.has(token) || COMBINED_BANNED_SHORT_FLAG.test(token)) {
@@ -148,7 +150,7 @@ export async function runAegisCommit(options) {
         claudeDir: options?.claudeDir, codexDir: options?.codexDir, opencodeDir: options?.opencodeDir,
         statePath: options?.statePath, historyDocPath: targetDoc, jsonlPath: options?.jsonlPath,
         conversationIds: options?.conversationIds, noAutoSync: options?.noAutoSync,
-        strictPricing: options?.strictPricing, recordFn: recordFinOpsHistory,
+        strictPricing: options?.strictPricing,
       });
   const filesToStage = resolveStageList({ repoRoot, validatedFiles, finopsOutcome, targetDoc });
   execGitSafe(repoRoot, ['add', '--', ...filesToStage]);
@@ -161,13 +163,13 @@ export async function runAegisCommit(options) {
 }
 
 async function runCli() {
-  const parsed = parseAegisCommitArgs(process.argv.slice(2));
+  const parsed = parseAegisCommitArgs(process.argv.slice(CLI_ARGS_OFFSET));
   const outcome = await runAegisCommit({ ...parsed, repoRoot: process.cwd() });
   if (parsed.json) {
-    process.stdout.write(`${JSON.stringify(outcome, null, 2)}\n`);
+    process.stdout.write(`${JSON.stringify(outcome, null, JSON_INDENT)}\n`);
     return;
   }
-  const finopsTag = outcome.finops?.skipped ? `FinOps: ${outcome.finops.reason}` : `FinOps: US$ ${outcome.finops.metrics.realUsd.toFixed(2)}`;
+  const finopsTag = outcome.finops?.skipped ? `FinOps: ${outcome.finops.reason}` : `FinOps: US$ ${outcome.finops.metrics.realUsd.toFixed(COST_DECIMALS)}`;
   process.stdout.write(`Commit ${outcome.shortHash} concluído (${outcome.stagedFiles.length} arquivo(s)) | ${finopsTag}\n`);
 }
 

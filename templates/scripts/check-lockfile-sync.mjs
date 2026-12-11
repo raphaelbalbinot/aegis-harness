@@ -9,6 +9,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { discoverWorkspaceDirs } from './aegis-project-topology.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const JS_ALT_LOCKFILES = ['pnpm-lock.yaml', 'yarn.lock', 'bun.lock', 'bun.lockb'];
@@ -23,23 +24,8 @@ function isStaleLockfile(manifestPath, lockPath) {
   return fs.statSync(manifestPath).mtimeMs > fs.statSync(lockPath).mtimeMs;
 }
 
-function expandSingleWorkspacePattern(rootDir, rawPattern) {
-  const clean = String(rawPattern).replace(/\\/g, '/').replace(/\/+$/, '');
-  if (!clean.endsWith('/*')) {
-    return fs.existsSync(path.join(rootDir, clean, 'package.json')) ? [clean] : [];
-  }
-  const parentRel = clean.slice(0, -2);
-  const parentAbs = path.join(rootDir, parentRel);
-  if (!fs.existsSync(parentAbs) || !fs.statSync(parentAbs).isDirectory()) return [];
-  return fs
-    .readdirSync(parentAbs, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory() && fs.existsSync(path.join(rootDir, parentRel, entry.name, 'package.json')))
-    .map((entry) => `${parentRel}/${entry.name}`);
-}
-
-function expandWorkspacePatterns(rootDir, rawWorkspaces) {
-  const patterns = Array.isArray(rawWorkspaces) ? rawWorkspaces : (rawWorkspaces?.packages ?? []);
-  return patterns.flatMap((pattern) => expandSingleWorkspacePattern(rootDir, pattern));
+function discoverJsPackageWorkspaces(rootDir) {
+  return discoverWorkspaceDirs(rootDir).filter((ws) => fs.existsSync(path.join(rootDir, ws, 'package.json')));
 }
 
 function hasResolvedNodeModule(wsKey, depName, lockPackages) {
@@ -159,8 +145,7 @@ function validateAlternativeJsLock(rootDir, rootPkgPath, altLockName) {
   if (isStaleLockfile(rootPkgPath, altLockPath)) {
     return [`[LOCKFILE] ${altLockName} desatualizado em relação a package.json.`];
   }
-  const rootPkg = JSON.parse(fs.readFileSync(rootPkgPath, 'utf8').replace(/^\uFEFF/, ''));
-  const workspaces = expandWorkspacePatterns(rootDir, rootPkg.workspaces);
+  const workspaces = discoverJsPackageWorkspaces(rootDir);
   return workspaces
     .filter((ws) => isStaleLockfile(path.join(rootDir, ws, 'package.json'), altLockPath))
     .map((ws) => `[LOCKFILE] ${altLockName} desatualizado em relação a ${ws}/package.json.`);
@@ -175,9 +160,8 @@ function collectJsLockErrors(rootDir, rootPkgPath) {
     }
     return { errors: presentAlts.flatMap((alt) => validateAlternativeJsLock(rootDir, rootPkgPath, alt)), lockfile: presentAlts[0] };
   }
-  const rootPkg = JSON.parse(fs.readFileSync(rootPkgPath, 'utf8').replace(/^\uFEFF/, ''));
   const lockfile = JSON.parse(fs.readFileSync(npmLockPath, 'utf8').replace(/^\uFEFF/, ''));
-  const workspaces = expandWorkspacePatterns(rootDir, rootPkg.workspaces);
+  const workspaces = discoverJsPackageWorkspaces(rootDir);
   return { errors: collectWorkspaceErrors(rootDir, workspaces, lockfile.packages ?? {}), lockfile: 'package-lock.json' };
 }
 

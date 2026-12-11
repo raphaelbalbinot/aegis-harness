@@ -18,6 +18,13 @@ import {
   indexPolyglotDependencies,
   isPolyglotTestFile,
 } from './blast-radius-polyglot.mjs';
+import {
+  classifyRepoFile,
+  discoverWorkspaceDirs,
+  loadTsConfigAliases,
+  readJsoncSafe,
+  resolveJsTsImportPath,
+} from './aegis-project-topology.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -84,7 +91,12 @@ const GOVERNANCE_AXIS_RULES = [
   },
 ];
 
-const GOVERNANCE_SURFACE_REGEX = /^(?:harness\.config\.json|AGENTS\.md|CLAUDE\.md|\.github\/workflows\/.*|\.agents?\/hooks\.json|\.claude\/settings\.json|\.cursor\/hooks\.json|\.agents?\/scripts\/.*|scripts\/aegis-.*)$/i;
+const FALLBACK_CACHE_SEGMENT_REGEX = /(?:^|\/)fallback-cache(?:\/|$)/i;
+
+const GOVERNANCE_SURFACE_REGEX =
+  /^(?:harness\.config\.json|AGENTS\.md|CLAUDE\.md|\.github\/workflows\/.*|\.agents?\/hooks\.json|\.claude\/settings\.json|\.cursor\/hooks\.json|\.cursor\/mcp\.json|\.mcp\.json|\.agents?\/scripts\/.*|\.opencode\/plugins\/.*|\.husky\/.*|\.githooks\/.*|scripts\/aegis-.*)$/i;
+
+const AEGIS_SOURCE_REPO_SURFACE_REGEX = /^(?:bin\/(?:init-harness|mcp-setup)\.mjs|bin\/lib\/.+|templates\/scripts\/.+)$/i;
 
 const DEFAULT_SECURITY_SURFACE_REGEX =
   /(?:^|\/)(?:api|routes|routers|endpoints|handlers|webhooks?|auth|oidc|security|storage|ai|prompts|workers?|cmd\/api|internal\/auth|app\/Http\/Controllers)(?:\/|$)|(?:^|\/|[._-])(?:auth|oidc|security|webhook|prompt-shield|sanitize|jwt|oauth|rbac)(?:[._-]|\/|$)|(?:^|\/)(?:main\.py|schemas\.py|firestore\.rules|storage\.rules)$/i;
@@ -92,7 +104,7 @@ const DEFAULT_SECURITY_SURFACE_REGEX =
 const DOC_OR_CHORE_FILE_REGEX = /^(?:docs\/.+|\.agents?\/rules\/.+|README[^/]*\.md|CHANGELOG\.md|LICENSE(?:\.[^/]+)?|\.gitignore|\.editorconfig|\.prettierrc(?:\.[^/]+)?|\.prettierignore|.*\.md)$/i;
 
 const WEB_FILE_REGEX = /\.(?:tsx|jsx|css|scss|html|vue|svelte)$/i;
-const JS_TS_EXTENSIONS = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs']);
+const JS_TS_EXTENSIONS = new Set(['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs']);
 
 export const WEB_FRONTEND_SKILLS = [
   'hallmark',
@@ -143,8 +155,16 @@ function normalizeRepoRelativePath(filePath) {
   return String(filePath ?? '').replace(/\\/g, '/').replace(/^(?:\.\/)+/, '').replace(/^\/+/, '');
 }
 
+function isAegisSourceRepository(repoRoot) {
+  if (!repoRoot) return false;
+  return (
+    fs.existsSync(path.join(repoRoot, 'sources.manifest.json')) &&
+    fs.existsSync(path.join(repoRoot, 'templates', 'AGENTS.template.md'))
+  );
+}
+
 /**
- * Verifica se um caminho pertence à superfície de segurança sem falso positivo para `author` (GF-02).
+ * Verifica se um caminho pertence à superfície de segurança sem falso positivo para `author` ou `fallback-cache` (GF-02, GF-03, BDD-10).
  * Exemplo: const sec = isSecuritySurfaceFile('src/auth/guard.ts');
  * @param {string} filePath
  * @param {string} [repoRoot]
@@ -152,8 +172,10 @@ function normalizeRepoRelativePath(filePath) {
  */
 export function isSecuritySurfaceFile(filePath, repoRoot = resolveActiveRoot()) {
   const norm = normalizeRepoRelativePath(filePath);
-  if (!norm || isPolyglotTestFile(norm).isTest || norm.startsWith('tests/')) return false;
+  if (!norm || FALLBACK_CACHE_SEGMENT_REGEX.test(norm)) return false;
+  if (classifyRepoFile(norm).isTest || isPolyglotTestFile(norm).isTest || norm.startsWith('tests/')) return false;
   if (GOVERNANCE_SURFACE_REGEX.test(norm)) return true;
+  if (AEGIS_SOURCE_REPO_SURFACE_REGEX.test(norm) && isAegisSourceRepository(repoRoot)) return true;
   if (DEFAULT_SECURITY_SURFACE_REGEX.test(norm)) return true;
   const { securityRegexes } = loadHarnessBlastConfig(repoRoot);
   return securityRegexes.some((/** @type {RegExp} */ re) => re.test(norm));
@@ -329,38 +351,34 @@ function getAllSourceFiles(dir) {
   return listSourceFilesViaGit(dir) ?? walkDirectorySourceFiles(dir);
 }
 
-function resolveWithExtensions(candidate) {
-  for (const ext of RESOLVE_EXTENSIONS) {
-    const full = candidate + ext;
-    if (fs.existsSync(full) && fs.statSync(full).isFile()) return full;
-  }
-  return null;
-}
-
-function resolveWorkspaceAlias(importStr, activeRootDir) {
-  const scopedMatch = importStr.match(/^@[^/]+\/([^/]+)(?:\/(.+))?$/);
-  if (scopedMatch) {
-    const pkgDir = scopedMatch[1];
-    const subPath = scopedMatch[2] ?? 'index';
-    return (
-      resolveWithExtensions(path.join(activeRootDir, pkgDir, 'src', subPath)) ??
-      resolveWithExtensions(path.join(activeRootDir, 'packages', pkgDir, 'src', subPath))
-    );
-  }
-  if (importStr.startsWith('@/')) {
-    const sub = importStr.slice(2);
-    for (const candidate of [path.join(activeRootDir, 'src', sub), path.join(activeRootDir, 'frontend', 'src', sub)]) {
-      const found = resolveWithExtensions(candidate);
-      if (found) return found;
+function buildBlastWorkspaceMap(activeRootDir) {
+  const wsMap = new Map();
+  for (const relDir of discoverWorkspaceDirs(activeRootDir, { includeContainers: true })) {
+    const pkg = readJsoncSafe(path.join(activeRootDir, relDir, 'package.json'), null);
+    if (typeof pkg?.name === 'string' && pkg.name.trim()) {
+      wsMap.set(pkg.name.trim(), relDir);
     }
   }
+  return wsMap;
+}
+
+function resolveFallbackScopedSubdir(importStr, activeRootDir, knownFiles) {
+  const scopedMatch = importStr.match(/^@[^/]+\/([^/]+)(?:\/(.+))?$/);
+  if (!scopedMatch) return null;
+  const subPath = scopedMatch[2] ?? 'index';
+  const candidate = path.join(activeRootDir, scopedMatch[1], 'src', subPath);
+  for (const ext of RESOLVE_EXTENSIONS) {
+    const full = path.resolve(candidate + ext);
+    if (knownFiles.has(full) || (fs.existsSync(full) && fs.statSync(full).isFile())) return full;
+  }
   return null;
 }
 
-function resolveImportPath(importStr, sourceFilePath, activeRootDir) {
+function resolveImportPath(importStr, sourceFilePath, resolveCtx) {
   if (!importStr || importStr.startsWith('node:')) return null;
-  if (importStr.startsWith('@')) return resolveWorkspaceAlias(importStr, activeRootDir);
-  if (importStr.startsWith('.')) return resolveWithExtensions(path.resolve(path.dirname(sourceFilePath), importStr));
+  const resolved = resolveJsTsImportPath(sourceFilePath, importStr, resolveCtx);
+  if (resolved) return resolved;
+  if (importStr.startsWith('@')) return resolveFallbackScopedSubdir(importStr, resolveCtx.repoRoot, resolveCtx.knownFiles);
   return null;
 }
 
@@ -425,13 +443,13 @@ function recordNamedImportSpecifiers(recordSpec) {
   node.importedSymbolsBySource.set(resolvedNorm, existing);
 }
 
-function indexNodeNamedSymbolsAndReExports(node, fileMap, activeRootDir) {
+function indexNodeNamedSymbolsAndReExports(node, fileMap, resolveCtx) {
   NAMED_IMPORT_REGEX.lastIndex = 0;
   let namedMatch;
   while ((namedMatch = NAMED_IMPORT_REGEX.exec(node.content)) !== null) {
-    const resolved = resolveImportPath(namedMatch[2], node.absolute, activeRootDir);
+    const resolved = resolveImportPath(namedMatch[2], node.absolute, resolveCtx);
     if (!resolved) continue;
-    const resolvedNorm = path.relative(activeRootDir, resolved).replace(/\\/g, '/');
+    const resolvedNorm = path.relative(resolveCtx.repoRoot, resolved).replace(/\\/g, '/');
     if (!fileMap.has(resolvedNorm)) continue;
     const importLine = computeLineNumberAtOffset(node.content, namedMatch.index);
     recordNamedImportSpecifiers({ node, resolvedNorm, rawSpecifiers: namedMatch[1], importLine });
@@ -439,27 +457,27 @@ function indexNodeNamedSymbolsAndReExports(node, fileMap, activeRootDir) {
   REEXPORT_FROM_REGEX.lastIndex = 0;
   let reExportMatch;
   while ((reExportMatch = REEXPORT_FROM_REGEX.exec(node.content)) !== null) {
-    const resolved = resolveImportPath(reExportMatch[2], node.absolute, activeRootDir);
+    const resolved = resolveImportPath(reExportMatch[2], node.absolute, resolveCtx);
     if (!resolved) continue;
-    const resolvedNorm = path.relative(activeRootDir, resolved).replace(/\\/g, '/');
+    const resolvedNorm = path.relative(resolveCtx.repoRoot, resolved).replace(/\\/g, '/');
     if (fileMap.has(resolvedNorm)) node.reExportTargets.add(resolvedNorm);
   }
 }
 
-function indexJsTsNodeImports(node, fileMap, activeRootDir) {
+function indexJsTsNodeImports(node, fileMap, resolveCtx) {
   if (!JS_TS_EXTENSIONS.has(path.extname(node.path).toLowerCase())) return;
   IMPORT_EXPORT_REGEX.lastIndex = 0;
   let match;
   while ((match = IMPORT_EXPORT_REGEX.exec(node.content)) !== null) {
-    const resolved = resolveImportPath(match[1], node.absolute, activeRootDir);
+    const resolved = resolveImportPath(match[1], node.absolute, resolveCtx);
     if (!resolved) continue;
-    const resolvedNorm = path.relative(activeRootDir, resolved).replace(/\\/g, '/');
+    const resolvedNorm = path.relative(resolveCtx.repoRoot, resolved).replace(/\\/g, '/');
     if (fileMap.has(resolvedNorm) && resolvedNorm !== node.path) {
       node.imports.add(resolvedNorm);
       fileMap.get(resolvedNorm).importedBy.add(node.path);
     }
   }
-  indexNodeNamedSymbolsAndReExports(node, fileMap, activeRootDir);
+  indexNodeNamedSymbolsAndReExports(node, fileMap, resolveCtx);
 }
 
 function collectReachableReExportTargets(barrelPath, fileMap) {
@@ -561,10 +579,19 @@ function readBoundedUtf8(filePath) {
   }
 }
 
+function resolveNodeTestClassification(norm) {
+  const polyFlags = isPolyglotTestFile(norm);
+  const topoFlags = classifyRepoFile(norm);
+  const isE2E = polyFlags.isE2E || topoFlags.isE2E;
+  const isTest = polyFlags.isTest || topoFlags.isTest;
+  const isVitest = polyFlags.isUnitTest || (topoFlags.isTest && !topoFlags.isE2E);
+  return { isVitest, isE2E, isTest };
+}
+
 function createGraphNode(file, activeRootDir) {
   const norm = path.relative(activeRootDir, file).replace(/\\/g, '/');
   const content = readBoundedUtf8(file);
-  const testFlags = isPolyglotTestFile(norm);
+  const testFlags = resolveNodeTestClassification(norm);
   return {
     path: norm,
     absolute: file,
@@ -574,7 +601,7 @@ function createGraphNode(file, activeRootDir) {
     reExportTargets: new Set(),
     exportedSymbols: extractNodeSymbolsByExtension(norm, content),
     importedSymbolsBySource: new Map(),
-    isVitest: testFlags.isUnitTest,
+    isVitest: testFlags.isVitest,
     isE2E: testFlags.isE2E,
     isTest: testFlags.isTest,
   };
@@ -594,8 +621,14 @@ export function buildGraph(explicitRootDir = undefined) {
     const node = createGraphNode(file, activeRootDir);
     fileMap.set(node.path, node);
   }
+  const resolveCtx = {
+    repoRoot: activeRootDir,
+    knownFiles: new Set(sourceFiles.map((f) => path.resolve(f))),
+    tsAliases: loadTsConfigAliases(activeRootDir),
+    workspaceMap: buildBlastWorkspaceMap(activeRootDir),
+  };
   for (const node of fileMap.values()) {
-    indexJsTsNodeImports(node, fileMap, activeRootDir);
+    indexJsTsNodeImports(node, fileMap, resolveCtx);
   }
   indexPolyglotDependencies(fileMap, activeRootDir);
   propagateBarrelReExports(fileMap);
@@ -621,34 +654,43 @@ function splitDirectDependents(targetNode, fileMap) {
     const depNode = fileMap.get(dep);
     if (!depNode) continue;
     if (depNode.isVitest) directVitest.push(dep);
-    else if (depNode.isE2E) directE2E.push(dep);
-    else directConsumers.push(dep);
+    if (depNode.isE2E) directE2E.push(dep);
+    if (!depNode.isVitest && !depNode.isE2E) directConsumers.push(dep);
   }
   return { directConsumers, directVitest, directE2E };
 }
 
+function classifyUpstreamNode(upstream, upNode, impactSets) {
+  if (upNode.isVitest) impactSets.transitiveVitest.add(upstream);
+  if (upNode.isE2E) impactSets.transitiveE2E.add(upstream);
+  if (!upNode.isVitest && !upNode.isE2E) {
+    impactSets.transitiveConsumers.add(upstream);
+    impactSets.queue.push(upstream);
+  }
+}
+
 function collectTransitiveImpact(foundNorm, directConsumers, fileMap) {
-  const transitiveConsumers = new Set();
-  const transitiveVitest = new Set();
-  const transitiveE2E = new Set();
+  const impactSets = {
+    transitiveConsumers: new Set(),
+    transitiveVitest: new Set(),
+    transitiveE2E: new Set(),
+    queue: [...directConsumers],
+  };
   const visited = new Set([foundNorm, ...directConsumers]);
-  const queue = [...directConsumers];
-  while (queue.length > 0) {
-    const current = queue.shift();
+  while (impactSets.queue.length > 0) {
+    const current = impactSets.queue.shift();
     for (const upstream of fileMap.get(current)?.importedBy ?? []) {
       if (visited.has(upstream)) continue;
       visited.add(upstream);
       const upNode = fileMap.get(upstream);
-      if (!upNode) continue;
-      if (upNode.isVitest) transitiveVitest.add(upstream);
-      else if (upNode.isE2E) transitiveE2E.add(upstream);
-      else {
-        transitiveConsumers.add(upstream);
-        queue.push(upstream);
-      }
+      if (upNode) classifyUpstreamNode(upstream, upNode, impactSets);
     }
   }
-  return { transitiveConsumers, transitiveVitest, transitiveE2E };
+  return {
+    transitiveConsumers: impactSets.transitiveConsumers,
+    transitiveVitest: impactSets.transitiveVitest,
+    transitiveE2E: impactSets.transitiveE2E,
+  };
 }
 
 function buildConsumerSymbolMap(foundNorm, directConsumers, fileMap) {
@@ -800,7 +842,7 @@ function resolveExplicitRepoFile(rawTargetPath, activeRootDir) {
 }
 
 function createExplicitGraphNode(explicitNorm, activeRootDir) {
-  const testFlags = isPolyglotTestFile(explicitNorm);
+  const testFlags = resolveNodeTestClassification(explicitNorm);
   return {
     path: explicitNorm,
     absolute: path.resolve(activeRootDir, explicitNorm),
@@ -810,7 +852,7 @@ function createExplicitGraphNode(explicitNorm, activeRootDir) {
     reExportTargets: new Set(),
     exportedSymbols: [],
     importedSymbolsBySource: new Map(),
-    isVitest: testFlags.isUnitTest,
+    isVitest: testFlags.isVitest,
     isE2E: testFlags.isE2E,
     isTest: testFlags.isTest,
   };

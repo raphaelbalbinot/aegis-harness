@@ -12,6 +12,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { aggregateStepsIntoBuckets, formatTokensCompact } from './aegis-finops-telemetry.mjs';
 import {
   discoverIdeSessions,
@@ -22,19 +23,45 @@ import {
 } from './finops-ide-adapters.mjs';
 import { ensurePricingSyncedAsync } from './sync-finops-pricing.mjs';
 
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const NESTED_SCRIPT_PARENTS = new Set(['templates', '.agents', '.agent']);
 const SCHEMA_VERSION = 1;
 const DEFAULT_LOOKBACK_HOURS = 24;
 const MS_PER_HOUR = 3600000;
 const MS_PER_SECOND = 1000;
 const PERCENT_SCALE = 100;
 const MAX_RECORDED_COMMITS = 500;
+const ENRICHED_AB_MIN_COLS = 10;
 const ENRICHED_PASSIVE_MIN_COLS = 13;
+const ISO_DATE_LENGTH = 10;
+const HEADER_SEPARATOR_OFFSET = 3;
+const COST_DECIMALS = 2;
+const USD_PRECISION = 4;
+const CACHE_HIT_DECIMALS = 1;
 const HISTORY_MARKER = '<!-- FINOPS-HISTORY:ROWS -->';
+const AB_MARKER = '<!-- FINOPS-AB:ROWS -->';
+const DEFAULT_HISTORY_TABLE_HEADER = [
+  '# 💰 Histórico FinOps (`docs/FINOPS_HISTORY.md`)',
+  '',
+  HISTORY_MARKER,
+  '| Data | Cenário | Entrega / Issue / Épico | Chamadas | Subagentes | Input Novo | Cache Hit % | Output | Custo Real (US$) | Defeitos | Tempo (s) | Desvios (%) | Testes |',
+  '| :--- | :---: | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |',
+].join('\n');
 const CONVERSATION_ID_REGEX = /^[0-9a-zA-Z_-]+$/;
 const RESERVED_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const DEFAULT_BRAIN_DIR = process.env.AEGIS_FINOPS_BRAIN_DIR
   ? path.resolve(process.env.AEGIS_FINOPS_BRAIN_DIR)
   : path.join(os.homedir(), '.gemini', 'antigravity', 'brain');
+
+function resolveRepoRootInternal(scriptDir = __dirname) {
+  const parentDir = path.resolve(scriptDir, '..');
+  return NESTED_SCRIPT_PARENTS.has(path.basename(parentDir))
+    ? path.resolve(parentDir, '..')
+    : parentDir;
+}
+
+const REPO_ROOT = resolveRepoRootInternal(__dirname);
 
 function createEmptyWatermarkState() {
   return { schemaVersion: SCHEMA_VERSION, lastCommitHash: '', lastCommitAt: '', watermarks: Object.create(null), recordedCommits: [] };
@@ -128,13 +155,12 @@ export function discoverProjectConversations({ brainDir = DEFAULT_BRAIN_DIR, cla
   return result.supported ? result.conversations.map((item) => item.id) : [];
 }
 
-/** Serializa o mapa de modelos de `aggregateStepsIntoBuckets` em array enxuto (DRY compartilhado com `compare-roi.mjs`). */
-export function serializeModelBuckets(modelMap) {
+function serializeModelBuckets(modelMap) {
   return Array.from(modelMap.values()).filter((row) => row.calls > 0).map((row) => ({
     model: row.label, canonicalModel: row.canonicalModel, modality: row.modality, tierLabel: row.tierLabel,
     matched: row.matched, calls: row.calls, mediaUnits: row.mediaUnits, inputTokens: row.inputTokens,
     cacheReadTokens: row.cacheReadTokens, outputTokens: row.outputTokens,
-    realUsd: Number(row.realUsd.toFixed(4)), noCacheUsd: Number(row.noCacheUsd.toFixed(4)),
+    realUsd: Number(row.realUsd.toFixed(USD_PRECISION)), noCacheUsd: Number(row.noCacheUsd.toFixed(USD_PRECISION)),
   }));
 }
 
@@ -146,8 +172,8 @@ export function buildFinOpsMetricsSummary({ totalBucket, modelMap, unmappedModel
   return {
     calls: totalBucket.calls, subagents: subagentsCount, inputTokens: totalBucket.inputTokens,
     cacheReadTokens: totalBucket.cacheReadTokens, outputTokens: totalBucket.outputTokens,
-    cacheHitPct: totalIn > 0 ? Number(((totalBucket.cacheReadTokens / totalIn) * PERCENT_SCALE).toFixed(1)) : 0,
-    realUsd: Number(totalBucket.realUsd.toFixed(4)), noCacheUsd: Number(totalBucket.noCacheUsd.toFixed(4)),
+    cacheHitPct: totalIn > 0 ? Number(((totalBucket.cacheReadTokens / totalIn) * PERCENT_SCALE).toFixed(CACHE_HIT_DECIMALS)) : 0,
+    realUsd: Number(totalBucket.realUsd.toFixed(USD_PRECISION)), noCacheUsd: Number(totalBucket.noCacheUsd.toFixed(USD_PRECISION)),
     wallClockSeconds, byModel: serializeModelBuckets(modelMap), unmappedModels,
   };
 }
@@ -205,8 +231,7 @@ function walkAdapterSessions({ sessions, host, watermarks, initialCutoffMs }) {
   return { allDeltaSteps, trackedChildConversationIds: new Set(), nextWatermarks };
 }
 
-/** Coleta exclusivamente os passos delta (pai + subagentes ou sessões multi-IDE) com watermark (GF-03/GF-07b). */
-export function collectDeltaMetrics({ conversationIds = [], sessions = [], host = 'antigravity', brainDir = DEFAULT_BRAIN_DIR, watermarks, rootDir, strict = false, initialCutoffMs = 0 }) {
+function collectDeltaMetrics({ conversationIds = [], sessions = [], host = 'antigravity', brainDir = DEFAULT_BRAIN_DIR, watermarks, rootDir, strict = false, initialCutoffMs = 0 }) {
   const walkResult = host !== 'antigravity' && sessions.length > 0
     ? walkAdapterSessions({ sessions, host, watermarks, initialCutoffMs })
     : walkDeltaQueue({ conversationIds, brainDir, watermarks, initialCutoffMs });
@@ -248,41 +273,174 @@ function discoverActiveSessions({ options, repoRoot, cutoffMs, knownIds }) {
   };
 }
 
-function sanitizeCellInline(rawValue) {
-  return String(rawValue ?? '').replace(/[\r\n]+/g, ' ').replace(/\|/g, '\\|').replace(/</g, '&lt;').replace(/>/g, '&gt;').trim();
+/** Sanitiza texto para célula de tabela Markdown (evita injeção de `|`, quebras de linha e HTML). */
+export function sanitizeMarkdownCell(rawValue) {
+  return String(rawValue ?? '')
+    .replace(/[\r\n]+/g, ' ')
+    .replace(/\|/g, '\\|')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .trim();
 }
 
-function formatPassiveRowInline(record, existingDoc) {
-  const dateStr = String(record.date ?? new Date().toISOString().slice(0, 10));
-  const metrics = record.aegis;
+function formatDeltaRatio(baselineValue, aegisValue) {
+  if (baselineValue <= 0) return 'N/A';
+  const delta = ((aegisValue - baselineValue) / baselineValue) * PERCENT_SCALE;
+  const sign = delta > 0 ? '+' : '';
+  return `${sign}${delta.toFixed(CACHE_HIT_DECIMALS)}%`;
+}
+
+function detectTableColumnsForMarker(content, marker) {
+  const markerIndex = content.indexOf(marker);
+  if (markerIndex < 0) return 0;
+  const afterLines = content.slice(markerIndex + marker.length).replace(/^\r?\n/, '').split(/\r?\n/);
+  const belowSep = afterLines[0]?.trim().startsWith('|') && afterLines[1]?.includes('---') ? afterLines[1] : '';
+  const headerLines = content.slice(0, markerIndex).trimEnd().split(/\r?\n/);
+  const separatorLine = belowSep ? belowSep : (headerLines[headerLines.length - 1] ?? '');
+  return separatorLine.split('|').map((cell) => cell.trim()).filter(Boolean).length;
+}
+
+function formatOptionalCell(numericValue, suffix = '') {
+  if (numericValue === null || numericValue === undefined) return '-';
+  return `\`${numericValue}${suffix}\``;
+}
+
+function formatUsdCell(metrics) {
   const warn = (metrics?.unmappedModels?.length ?? 0) > 0 ? ' ⚠️' : '';
-  const usdText = `US$ ${Number(metrics?.realUsd ?? 0).toFixed(2)}${warn}`;
-  const base = `| ${dateStr} | \`${sanitizeCellInline(record.scenario)}\` | ${sanitizeCellInline(record.label)} | \`${metrics.calls}\` | \`${metrics.subagents}\` | \`${formatTokensCompact(metrics.inputTokens)}\` | \`${metrics.cacheHitPct}%\` | \`${formatTokensCompact(metrics.outputTokens)}\` | **\`${usdText}\`** | \`${record.defects ?? 0}\``;
-  const markerIdx = existingDoc.indexOf(HISTORY_MARKER);
-  let headerProbe = '';
-  if (markerIdx >= 0) {
-    headerProbe = existingDoc.slice(markerIdx).split(/\r?\n/)[2] ?? '';
-  }
-  const cols = headerProbe.split('|').map((c) => c.trim()).filter(Boolean).length;
-  if (cols > 0 && cols < ENRICHED_PASSIVE_MIN_COLS) return `${base} |`;
-  return `${base} | \`${metrics.wallClockSeconds}s\` | - | - |`;
+  return `US$ ${Number(metrics?.realUsd ?? 0).toFixed(COST_DECIMALS)}${warn}`;
 }
 
-function persistPassiveRecordDefault({ historyDocPath, jsonlPath, record, writeDoc }) {
-  fs.mkdirSync(path.dirname(jsonlPath), { recursive: true });
-  fs.appendFileSync(jsonlPath, `${JSON.stringify(record)}\n`, 'utf8');
-  if (!writeDoc || !fs.existsSync(historyDocPath)) return;
-  const existing = fs.readFileSync(historyDocPath, 'utf8');
-  const row = formatPassiveRowInline(record, existing);
-  if (!existing.includes(HISTORY_MARKER)) {
-    fs.writeFileSync(historyDocPath, `${existing.trimEnd()}\n${row}\n`, 'utf8');
+function buildAbHistoryRow({ dateStr, record, columnsCount }) {
+  const safeScenario = sanitizeMarkdownCell(record.scenario);
+  const safeLabel = sanitizeMarkdownCell(record.label);
+  const deltaUsd = formatDeltaRatio(record.baseline.realUsd, record.aegis.realUsd);
+  const baseUsd = formatUsdCell(record.baseline);
+  const aegisUsd = formatUsdCell(record.aegis);
+  if (columnsCount < ENRICHED_AB_MIN_COLS) {
+    return `| ${dateStr} | \`${safeScenario}\` | ${safeLabel} | \`${baseUsd}\` | \`${aegisUsd}\` | **\`${deltaUsd}\`** | \`${record.defects ?? 0}\` |`;
+  }
+  const deltaTime = formatDeltaRatio(record.baseline.wallClockSeconds, record.aegis.wallClockSeconds);
+  return `| ${dateStr} | \`${safeScenario}\` | ${safeLabel} | \`${baseUsd}\` | \`${aegisUsd}\` | **\`${deltaUsd}\`** | \`${deltaTime}\` | ${formatOptionalCell(record.deviationsPct, '%')} | ${formatOptionalCell(record.testsCount)} | ${formatOptionalCell(record.specDriftPct, '%')} |`;
+}
+
+function buildPassiveHistoryRow({ dateStr, record, columnsCount }) {
+  const metrics = record.aegis;
+  const safeScenario = sanitizeMarkdownCell(record.scenario);
+  const safeLabel = sanitizeMarkdownCell(record.label);
+  const base = `| ${dateStr} | \`${safeScenario}\` | ${safeLabel} | \`${metrics.calls}\` | \`${metrics.subagents}\` | \`${formatTokensCompact(metrics.inputTokens)}\` | \`${metrics.cacheHitPct}%\` | \`${formatTokensCompact(metrics.outputTokens)}\` | **\`${formatUsdCell(metrics)}\`** | \`${record.defects ?? 0}\``;
+  if (columnsCount > 0 && columnsCount < ENRICHED_PASSIVE_MIN_COLS) return `${base} |`;
+  return `${base} | \`${metrics.wallClockSeconds}s\` | ${formatOptionalCell(record.deviationsPct, '%')} | ${formatOptionalCell(record.testsCount)} |`;
+}
+
+function insertRowBelowMarker({ filePath, marker, row }) {
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  const existing = fs.existsSync(filePath) ? fs.readFileSync(filePath, 'utf8') : `${marker}\n`;
+  if (!existing.includes(marker)) {
+    fs.writeFileSync(filePath, `${existing.trimEnd()}\n${row}\n`, 'utf8');
     return;
   }
   const lines = existing.split(/\r?\n/);
-  const markerIdx = lines.findIndex((line) => line.includes(HISTORY_MARKER));
-  const insertIdx = lines[markerIdx + 1]?.trim().startsWith('|') && lines[markerIdx + 2]?.includes('---') ? markerIdx + 3 : markerIdx + 1;
+  const markerIdx = lines.findIndex((line) => line.includes(marker));
+  const insertIdx = lines[markerIdx + 1]?.trim().startsWith('|') && lines[markerIdx + 2]?.includes('---')
+    ? markerIdx + HEADER_SEPARATOR_OFFSET
+    : markerIdx + 1;
   lines.splice(insertIdx, 0, row);
-  fs.writeFileSync(historyDocPath, lines.join('\n'), 'utf8');
+  fs.writeFileSync(filePath, lines.join('\n'), 'utf8');
+}
+
+function normalizeHistoryArgs(firstArg, options = {}) {
+  const isLegacyBag = Boolean(firstArg && typeof firstArg === 'object' && 'record' in firstArg && firstArg.record);
+  if (isLegacyBag) {
+    return {
+      record: firstArg.record,
+      historyDocPath: firstArg.historyDocPath,
+      jsonlPath: firstArg.jsonlPath,
+      writeDoc: firstArg.writeDoc ?? true,
+    };
+  }
+  return {
+    record: firstArg,
+    historyDocPath: options.historyDocPath,
+    jsonlPath: options.jsonlPath,
+    writeDoc: options.writeDoc ?? true,
+  };
+}
+
+/**
+ * Persiste o registro de telemetria em `scratch/finops_history.jsonl` e opcionalmente em `docs/FINOPS_HISTORY.md` (BDD-03, GF-04).
+ * Suporta `(record, options)` e `{ record, historyDocPath, jsonlPath, writeDoc }`.
+ */
+export function recordFinOpsHistory(recordOrOptions, options = {}) {
+  const { record, historyDocPath, jsonlPath, writeDoc } = normalizeHistoryArgs(recordOrOptions, options);
+  const targetDoc = historyDocPath ?? path.join(REPO_ROOT, 'docs', 'FINOPS_HISTORY.md');
+  const targetJsonl = jsonlPath ?? path.join(REPO_ROOT, 'scratch', 'finops_history.jsonl');
+  fs.mkdirSync(path.dirname(targetJsonl), { recursive: true });
+  fs.appendFileSync(targetJsonl, `${JSON.stringify(record)}\n`, 'utf8');
+  if (!writeDoc) return;
+
+  const dateStr = String(record.date ?? new Date().toISOString().slice(0, ISO_DATE_LENGTH));
+  const existingDoc = fs.existsSync(targetDoc) ? fs.readFileSync(targetDoc, 'utf8') : '';
+  const isAb = record.mode === 'ab' && Boolean(record.baseline && record.aegis);
+  const marker = isAb ? AB_MARKER : HISTORY_MARKER;
+  const detectedCols = detectTableColumnsForMarker(existingDoc, marker);
+  const fallbackCols = isAb ? 0 : ENRICHED_PASSIVE_MIN_COLS;
+  const columnsCount = detectedCols > 0 ? detectedCols : fallbackCols;
+  const row = isAb
+    ? buildAbHistoryRow({ dateStr, record, columnsCount })
+    : buildPassiveHistoryRow({ dateStr, record, columnsCount });
+  insertRowBelowMarker({ filePath: targetDoc, marker, row });
+}
+
+function deduplicatePassiveRows(records, columnsCount) {
+  const seenKeys = new Set();
+  const renderedRows = [];
+  for (const record of [...records].reverse()) {
+    if (record.mode === 'ab' || !record.aegis) continue;
+    const dateStr = String(record.date ?? new Date().toISOString().slice(0, ISO_DATE_LENGTH));
+    const row = buildPassiveHistoryRow({ dateStr, record, columnsCount });
+    const dedupKey = record.commitHash ? `sha:${record.commitHash}` : `row:${row}`;
+    if (seenKeys.has(dedupKey)) continue;
+    seenKeys.add(dedupKey);
+    renderedRows.push(row);
+  }
+  return renderedRows;
+}
+
+/** Re-renderiza a tabela `<!-- FINOPS-HISTORY:ROWS -->` em `docs/FINOPS_HISTORY.md` a partir de `scratch/finops_history.jsonl` (GF-11). */
+export function renderFinOpsReport({ historyDocPath, jsonlPath } = {}) {
+  const targetDoc = historyDocPath ?? path.join(REPO_ROOT, 'docs', 'FINOPS_HISTORY.md');
+  const targetJsonl = jsonlPath ?? path.join(REPO_ROOT, 'scratch', 'finops_history.jsonl');
+  const records = parseTranscriptLines(targetJsonl);
+  fs.mkdirSync(path.dirname(targetDoc), { recursive: true });
+  const existing = fs.existsSync(targetDoc) ? fs.readFileSync(targetDoc, 'utf8') : `${DEFAULT_HISTORY_TABLE_HEADER}\n`;
+  const docContent = existing.includes(HISTORY_MARKER) ? existing : `${existing.trimEnd()}\n\n${DEFAULT_HISTORY_TABLE_HEADER}\n`;
+  const detectedCols = detectTableColumnsForMarker(docContent, HISTORY_MARKER);
+  const columnsCount = detectedCols > 0 ? detectedCols : ENRICHED_PASSIVE_MIN_COLS;
+  const rows = deduplicatePassiveRows(records, columnsCount);
+  const lines = docContent.split(/\r?\n/);
+  const markerIdx = lines.findIndex((line) => line.includes(HISTORY_MARKER));
+  const dataStart = lines[markerIdx + 1]?.trim().startsWith('|') && lines[markerIdx + 2]?.includes('---') ? markerIdx + HEADER_SEPARATOR_OFFSET : markerIdx + 1;
+  let dataEnd = dataStart;
+  while (dataEnd < lines.length && lines[dataEnd].trim().startsWith('|')) dataEnd += 1;
+  lines.splice(dataStart, dataEnd - dataStart, ...rows);
+  fs.writeFileSync(targetDoc, `${lines.join('\n').replace(/\n*$/, '\n')}`, 'utf8');
+  return { rendered: rows.length, historyDocPath: targetDoc, jsonlPath: targetJsonl };
+}
+
+function buildPassiveRecord({ dateIso, scenario, label, commitHash, options, metrics }) {
+  return {
+    date: dateIso.slice(0, ISO_DATE_LENGTH),
+    mode: 'passive',
+    scenario,
+    label,
+    commitHash,
+    defects: options.defects ?? 0,
+    deviationsPct: options.deviationsPct ?? null,
+    testsCount: options.testsCount ?? null,
+    specDriftPct: options.specDriftPct ?? null,
+    baseline: null,
+    aegis: metrics,
+  };
 }
 
 function persistDeltaOutcome({ options, statePath, targetDoc, targetJsonl, head, state, nextWatermarks, metrics }) {
@@ -292,13 +450,9 @@ function persistDeltaOutcome({ options, statePath, targetDoc, targetJsonl, head,
     : [...state.recordedCommits];
   const label = options.label ?? head.subject;
   const scenario = options.scenario ?? 'issue';
-  const recordWriter = options.recordFn ?? persistPassiveRecordDefault;
-  recordWriter({
-    historyDocPath: targetDoc,
-    jsonlPath: targetJsonl,
-    writeDoc: options.writeDoc === true,
-    record: { date: nowIso.slice(0, 10), mode: 'passive', scenario, label, commitHash: head.hash, defects: 0, deviationsPct: null, testsCount: null, specDriftPct: null, baseline: null, aegis: metrics },
-  });
+  const recordWriter = options.recordFn ?? recordFinOpsHistory;
+  const record = buildPassiveRecord({ dateIso: nowIso, scenario, label, commitHash: head.hash, options, metrics });
+  recordWriter({ historyDocPath: targetDoc, jsonlPath: targetJsonl, writeDoc: options.writeDoc === true, record });
   saveFinOpsWatermarkState(statePath, {
     schemaVersion: SCHEMA_VERSION,
     lastCommitHash: head.hash ? head.hash : state.lastCommitHash,
@@ -340,11 +494,9 @@ function writePreCommitOutcome({ options, repoRoot, statePath, targetDoc, target
   const scenario = options.scenario ?? 'issue';
   const relDoc = path.relative(repoRoot, targetDoc).replace(/\\/g, '/');
   const docUpdated = fs.existsSync(targetDoc) && !isPathGitIgnored(repoRoot, relDoc);
-  const recordWriter = options.recordFn ?? persistPassiveRecordDefault;
-  recordWriter({
-    historyDocPath: targetDoc, jsonlPath: targetJsonl, writeDoc: docUpdated,
-    record: { date: nowIso.slice(0, 10), mode: 'passive', scenario, label, commitHash: '', defects: 0, deviationsPct: null, testsCount: null, specDriftPct: null, baseline: null, aegis: metrics },
-  });
+  const recordWriter = options.recordFn ?? recordFinOpsHistory;
+  const record = buildPassiveRecord({ dateIso: nowIso, scenario, label, commitHash: '', options, metrics });
+  recordWriter({ historyDocPath: targetDoc, jsonlPath: targetJsonl, writeDoc: docUpdated, record });
   saveFinOpsWatermarkState(statePath, { ...state, lastCommitAt: nowIso, watermarks: nextWatermarks });
   return { skipped: false, amended: false, docUpdated, host, label, scenario, metrics, jsonlPath: targetJsonl, historyDocPath: targetDoc };
 }

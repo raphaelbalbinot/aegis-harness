@@ -9,6 +9,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { readJsonSafe } from './aegis-runtime-core.mjs';
+import { classifyRepoFile } from './aegis-project-topology.mjs';
 
 export const POLYGLOT_SCAN_EXTENSIONS = [
   '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs',
@@ -17,7 +18,7 @@ export const POLYGLOT_SCAN_EXTENSIONS = [
 
 export const POLYGLOT_IGNORED_DIRS = new Set([
   'node_modules', '.git', 'dist', 'build', 'coverage', '.next', 'scratch',
-  '.agents', '.agent', '.claude', '.turbo', '.gemini', 'fallback-cache',
+  '.agents', '.agent', '.claude', '.opencode', '.cursor', '.kiro', '.turbo', '.gemini', 'fallback-cache',
   'vendor', 'target', 'obj', '.dart_tool', '.build', '.gradle',
   'Pods', 'DerivedData', '.venv', 'venv', '__pycache__',
 ]);
@@ -65,6 +66,16 @@ function addPolyglotEdge(edgeSpec) {
   consumerNode.importedSymbolsBySource.set(targetNorm, record);
 }
 
+const NON_TEST_PY_MARKER_RE = /(?:^|\/)(?:__init__|conftest)\.py$/;
+const PLAYWRIGHT_E2E_SUITE_RE = /^frontend\/e2e\/.+\.(?:spec|mcp)\.ts$/;
+const JS_UNIT_TEST_RE = /(?:\.(?:test|spec)\.|__tests__\/)/;
+
+function detectExplicitUnitTest(normPath, topologyMeta) {
+  if (JS_UNIT_TEST_RE.test(normPath)) return true;
+  if (POLYGLOT_TEST_FILE_PATTERNS.some((re) => re.test(normPath))) return true;
+  return topologyMeta.isTest && !topologyMeta.isE2E;
+}
+
 /**
  * Classifica se um caminho POSIX pertence a uma suíte de teste unitário/integração ou E2E nas 10 stacks.
  * Exemplo: const flags = isPolyglotTestFile('pkg/auth/auth_test.go');
@@ -72,15 +83,15 @@ function addPolyglotEdge(edgeSpec) {
  * @returns {{ isUnitTest: boolean; isE2E: boolean; isTest: boolean }}
  */
 export function isPolyglotTestFile(normPath) {
-  const isE2E = normPath.startsWith('frontend/e2e/') && (normPath.endsWith('.spec.ts') || normPath.endsWith('.mcp.ts'));
-  if (isE2E) return { isUnitTest: false, isE2E: true, isTest: true };
-  if (normPath.endsWith('/__init__.py') || normPath === '__init__.py' || normPath.endsWith('/conftest.py')) {
-    return { isUnitTest: false, isE2E: false, isTest: false };
+  if (PLAYWRIGHT_E2E_SUITE_RE.test(normPath)) return { isUnitTest: false, isE2E: true, isTest: true };
+  if (NON_TEST_PY_MARKER_RE.test(normPath)) return { isUnitTest: false, isE2E: false, isTest: false };
+  const topologyMeta = classifyRepoFile(normPath);
+  if (normPath.endsWith('.dart') && topologyMeta.isE2E) {
+    return { isUnitTest: true, isE2E: true, isTest: true };
   }
-  const isJsTest = normPath.includes('.test.') || normPath.includes('.spec.') || normPath.includes('__tests__/');
-  const isPolyTest = POLYGLOT_TEST_FILE_PATTERNS.some((re) => re.test(normPath));
-  const isUnitTest = isJsTest || isPolyTest;
-  return { isUnitTest, isE2E: false, isTest: isUnitTest };
+  const isUnitTest = detectExplicitUnitTest(normPath, topologyMeta);
+  const isE2E = topologyMeta.isE2E && !isUnitTest;
+  return { isUnitTest, isE2E, isTest: isUnitTest || isE2E };
 }
 
 const SYMBOL_LINE_MATCHERS = {

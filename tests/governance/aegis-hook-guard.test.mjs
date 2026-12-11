@@ -11,6 +11,7 @@ import {
   DELETED_BLOB_SHA,
   MAX_RULE_FILE_BYTES,
   checkRuleFilesBudget,
+  checkSkillsFrontmatterBudget,
   computeWorkspaceBlobMap,
   diagnoseParallelIssueBlocker,
   evaluatePreToolUseHook,
@@ -469,13 +470,15 @@ describe('aegis-hook-guard.mjs — Guardrail Determinístico Nativo (GF-01, GF-0
     });
     assert.equal(guardrailDeny.decision, 'deny');
 
-    // 5. OpenCode multiedit + âncora de rascunho apenas nas 5 primeiras linhas (F-13, F-29)
+    // 5. OpenCode multiedit + âncora de rascunho apenas nas 5 primeiras linhas (F-13, F-29, BDD-07)
     const openCodePayload = buildOpenCodeHookPayload(
       REPO_ROOT,
       { tool: 'multiedit' },
       { args: { filePath: 'implementation_plan.md', edits: [{ oldString: 'a', newString: '\n\n\n\n\n\nStatus: DRAFT no corpo' }] } }
     );
-    assert.equal(openCodePayload?.toolCall.args.ArtifactMetadata?.RequestFeedback, true);
+    assert.equal(openCodePayload?.host, 'opencode');
+    const openCodeMultiRes = evaluatePreToolUseHook(openCodePayload);
+    assert.equal(openCodeMultiRes.decision, 'deny', 'multiedit OpenCode sem âncora de rascunho nas 5 primeiras linhas deve exigir validação completa');
 
     // 6. Deleção rastreada no staging (GF-06 DELETED_BLOB_SHA) + Paridade aegis-hook-guard.py
     const gitTmp = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-del-blob-'));
@@ -968,6 +971,7 @@ describe('aegis-hook-guard.mjs — Guardrail Determinístico Nativo (GF-01, GF-0
     assert.equal(typeof resolveRepoRoot, 'function');
     assert.equal(typeof resolveGitDir, 'function');
     assert.equal(typeof computeWorkspaceBlobMap, 'function');
+    assert.equal(typeof checkSkillsFrontmatterBudget, 'function');
     assert.equal(DELETED_BLOB_SHA.length, 40);
 
     const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-templates-bypass-'));
@@ -985,14 +989,28 @@ describe('aegis-hook-guard.mjs — Guardrail Determinístico Nativo (GF-01, GF-0
       assert.equal(denyClonedTemplates.decision, 'deny');
       assert.match(denyClonedTemplates.reason ?? '', /F-07/);
 
-      // Novos módulos protegidos em PROTECTED_GUARDRAIL_SUFFIXES (GF-08)
-      for (const modName of ['aegis-runtime-core.mjs', 'blast-radius-polyglot.mjs', 'clean-code-polyglot.mjs', 'finops-ide-adapters.mjs', 'hallmark-ui-sensor.mjs']) {
+      // Novos módulos e hooks protegidos em PROTECTED_GUARDRAIL_SUFFIXES (GF-08, TM-06)
+      for (const modName of ['aegis-runtime-core.mjs', 'aegis-project-topology.mjs', 'blast-radius-polyglot.mjs', 'clean-code-polyglot.mjs', 'finops-ide-adapters.mjs', 'hallmark-ui-sensor.mjs']) {
         const denyNewMod = evaluatePreToolUseHook({
           cwd: userAppInTemplates,
           toolCall: { name: 'write_file', args: { Path: path.join(userAppInTemplates, 'scripts', modName), Content: '// x' } },
         });
         assert.equal(denyNewMod.decision, 'deny', `Deve proteger scripts/${modName}`);
       }
+      for (const protectedRel of ['.opencode/plugins/aegis-hook-guard.mjs', '.husky/pre-commit', '.githooks/pre-commit']) {
+        const denyHook = evaluatePreToolUseHook({
+          cwd: userAppInTemplates,
+          toolCall: { name: 'write_file', args: { Path: path.join(userAppInTemplates, protectedRel), Content: '# x' } },
+        });
+        assert.equal(denyHook.decision, 'deny', `Deve proteger ${protectedRel} (F-07)`);
+      }
+
+      const b64ShortFlag = Buffer.from("Set-Content src/app.ts 'x'", 'utf16le').toString('base64');
+      const denyPwshShortE = evaluatePreToolUseHook({
+        cwd: userAppInTemplates,
+        toolCall: { name: 'run_command', args: { CommandLine: `pwsh -e ${b64ShortFlag}` } },
+      });
+      assert.equal(denyPwshShortE.decision, 'deny', 'Deve bloquear pwsh -e <base64> antes de planValidatedAt');
 
       // 2. Comandos Shell maliciosos/bypass bloqueados pré-plano (Rules S1, S2, S3)
       const blockedPrePlanCmds = [
@@ -1283,6 +1301,155 @@ describe('aegis-hook-guard.mjs — Guardrail Determinístico Nativo (GF-01, GF-0
       assert.equal(aegisOwnRes.decision, 'allow', 'Repositório-fonte aegis-harness deve poder editar seus próprios arquivos gerenciados');
     } finally {
       fs.rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('Cenário 25: BDD-07 / GF-06 — OpenCode adapter nativo (host: opencode) em aegis-hook-guard.mjs e paridade byte-a-byte entre plugins OpenCode', async () => {
+    const tplPluginPath = path.join(REPO_ROOT, 'templates', 'opencode', 'plugins', 'aegis-hook-guard.mjs');
+    const rootPluginPath = path.join(REPO_ROOT, '.opencode', 'plugins', 'aegis-hook-guard.mjs');
+    const tplPluginBuf = fs.readFileSync(tplPluginPath);
+    const rootPluginBuf = fs.readFileSync(rootPluginPath);
+    assert.deepEqual(tplPluginBuf, rootPluginBuf, 'GF-06/BDD-07: templates/opencode/plugins/aegis-hook-guard.mjs e .opencode/plugins/aegis-hook-guard.mjs devem ser 100% idênticos byte-a-byte');
+    const pluginSource = tplPluginBuf.toString('utf8');
+    assert.doesNotMatch(pluginSource, /DRAFT_HEADER_RE|hasAnchoredDraftMarker/, 'GF-06: plugin OpenCode fino não deve duplicar DRAFT_HEADER_RE nem hasAnchoredDraftMarker');
+    assert.match(pluginSource, /templates.*scripts.*aegis-hook-guard\.mjs/, 'GF-06: GUARD_CANDIDATES deve incluir o 4º candidato templates/scripts/aegis-hook-guard.mjs');
+
+    const { buildOpenCodeHookPayload } = await import('../../templates/opencode/plugins/aegis-hook-guard.mjs');
+    const tmpRepo = createTempWorkspace();
+    try {
+      // 1. write e patch com cabeçalho rascunho em implementation_plan.md -> allow (via isDraftPlanHeader único)
+      const draftWrite = evaluatePreToolUseHook(
+        buildOpenCodeHookPayload(tmpRepo, { tool: 'write' }, { args: { filePath: path.join(tmpRepo, 'implementation_plan.md'), content: 'Status: DRAFT\n# Rascunho\n' } })
+      );
+      assert.equal(draftWrite.decision, 'allow');
+
+      const draftPatch = evaluatePreToolUseHook(
+        buildOpenCodeHookPayload(tmpRepo, { tool: 'patch' }, { args: { path: path.join(tmpRepo, 'implementation_plan.md'), patch: '<!-- aegis-draft -->\n# Patch draft\n' } })
+      );
+      assert.equal(draftPatch.decision, 'allow');
+
+      // 2. write final em implementation_plan.md sem GF-01 -> deny
+      const finalInvalid = evaluatePreToolUseHook(
+        buildOpenCodeHookPayload(tmpRepo, { tool: 'write' }, { args: { filePath: path.join(tmpRepo, 'implementation_plan.md'), content: '# Plano Final sem Gate\n' } })
+      );
+      assert.equal(finalInvalid.decision, 'deny');
+
+      // 3. edit e multiedit simulando arquivo existente com oldString / newString
+      const planPath = path.join(tmpRepo, 'implementation_plan.md');
+      fs.writeFileSync(
+        planPath,
+        'Status: DRAFT\n## 🎯 Confidence Gate (≥ 95%)\n- Item: 99%\n## Cenários BDD\nDado A Quando B Então C\n## Acervo Documental\n- OK\n## 🐠 Relatório Cold Spec Review\n| GF-01 | APROVADO |\n',
+        'utf8'
+      );
+      const editValid = evaluatePreToolUseHook(
+        buildOpenCodeHookPayload(tmpRepo, { tool: 'edit' }, { args: { filePath: planPath, oldString: 'Status: DRAFT', newString: 'Status: READY' } })
+      );
+      assert.equal(editValid.decision, 'allow');
+
+      fs.writeFileSync(planPath, 'Status: DRAFT\n# Sem seções\n', 'utf8');
+      const multiInvalid = evaluatePreToolUseHook(
+        buildOpenCodeHookPayload(tmpRepo, { tool: 'multiedit' }, { args: { filePath: planPath, edits: [{ oldString: 'Status: DRAFT', newString: 'Status: READY' }] } })
+      );
+      assert.equal(multiInvalid.decision, 'deny');
+
+      // 4. bash / shell antes de planValidatedAt (que foi gravado pelo editValid acima -> limpamos stamp para testar bloqueio)
+      fs.rmSync(path.join(tmpRepo, '.git', 'aegis-gate-stamp.json'), { force: true });
+      const bashBlocked = evaluatePreToolUseHook(
+        buildOpenCodeHookPayload(tmpRepo, { tool: 'bash' }, { args: { command: 'echo "x" > src/app.ts' } })
+      );
+      assert.equal(bashBlocked.decision, 'deny');
+
+      const shellAllowed = evaluatePreToolUseHook(
+        buildOpenCodeHookPayload(tmpRepo, { tool: 'shell' }, { args: { command: 'git status' } })
+      );
+      assert.equal(shellAllowed.decision, 'allow');
+
+      // Read-only tool retorna null no builder
+      assert.equal(buildOpenCodeHookPayload(tmpRepo, { tool: 'read' }, { args: { filePath: 'README.md' } }), null);
+    } finally {
+      fs.rmSync(tmpRepo, { recursive: true, force: true });
+    }
+  });
+
+  it('Cenário 26: BDD-08 / GF-05 — Hardening Shell Write & Eval Guard (PowerShell -EncodedCommand/-Command sem aspas/[IO.File]/New-Item/ni, deno eval e bun -e/-p)', () => {
+    const tmpRepo = createTempWorkspace();
+    try {
+      const encSafe = Buffer.from('Write-Output "hi"', 'utf16le').toString('base64');
+      const encGuardrail = Buffer.from('Set-Content .agents/hooks.json "{}"', 'utf16le').toString('base64');
+
+      // 1. Bloqueios obrigatórios ANTES de planValidatedAt
+      const prePlanBlocked = [
+        `powershell -EncodedCommand ${encSafe}`,
+        `pwsh -enc ${encSafe}`,
+        `powershell.exe -ec ${encSafe}`,
+        'pwsh -Command Set-Content src/a.ts x',
+        'powershell -c Add-Content src/a.ts y',
+        'pwsh -c "[System.IO.File]::WriteAllText(\'src/a.ts\',\'x\')"',
+        'powershell -Command "[IO.File]::AppendAllText(\'src/a.ts\',\'x\')"',
+        'pwsh -c "[System.IO.File]::Delete(\'src/a.ts\')"',
+        'New-Item -Path src/new.ts -ItemType File',
+        'ni src/short.ts',
+        'New-Item -Path src -Name created.ts',
+        'deno eval "Deno.writeTextFileSync(\'src/a.ts\', \'1\')"',
+        'deno --allow-write eval "Deno.writeTextFileSync(\'src/a.ts\', \'1\')"',
+        'bun -e "await Bun.write(\'src/a.ts\', \'1\')"',
+        'bun --eval "console.log(1)"',
+        'bun -p "1+1"',
+      ];
+      for (const cmd of prePlanBlocked) {
+        const res = evaluatePreToolUseHook({
+          cwd: tmpRepo,
+          toolCall: { name: 'run_command', args: { CommandLine: cmd } },
+        });
+        assert.equal(res.decision, 'deny', `BDD-08: comando deveria ser bloqueado antes de planValidatedAt: ${cmd}`);
+      }
+
+      // 2. Comandos read-only / test runners liberados ANTES de planValidatedAt (zero falsos positivos!)
+      const prePlanAllowed = [
+        'powershell -Command "Get-ChildItem src"',
+        'pwsh -Command Get-ChildItem src',
+        'pwsh -c "Test-Path src/a.ts"',
+        'New-Item -Path scratch/tmp.txt -ItemType File',
+        'ni docs/notes.md',
+        'deno test',
+        'deno check src/mod.ts',
+        'bun test',
+        'bun run test',
+      ];
+      for (const cmd of prePlanAllowed) {
+        const res = evaluatePreToolUseHook({
+          cwd: tmpRepo,
+          toolCall: { name: 'run_command', args: { CommandLine: cmd } },
+        });
+        assert.equal(res.decision, 'allow', `BDD-08: comando read-only/runner deveria ser permitido: ${cmd} (${res.reason ?? ''})`);
+      }
+
+      // 3. Pós-planValidatedAt: guardrails seguem protegidos contra -EncodedCommand, -Command sem aspas, [IO.File], ni, deno eval e bun -e!
+      recordGateStamp(tmpRepo, 'planValidatedAt');
+      const postPlanGuardrailBlocked = [
+        `pwsh -EncodedCommand ${encGuardrail}`,
+        'pwsh -Command Set-Content .agents/hooks.json "{}"',
+        'pwsh -c "[System.IO.File]::WriteAllText(\'harness.config.json\', \'{}\')"',
+        'ni .agents/scripts/evil.mjs',
+        'deno eval "Deno.writeTextFileSync(\'.agents/hooks.json\', \'{}\')"',
+        'bun -e "await Bun.write(\'harness.config.json\', \'{}\')"',
+      ];
+      for (const cmd of postPlanGuardrailBlocked) {
+        const res = evaluatePreToolUseHook({
+          cwd: tmpRepo,
+          toolCall: { name: 'run_command', args: { CommandLine: cmd } },
+        });
+        assert.equal(res.decision, 'deny', `BDD-08: mutação de guardrail pós-plano deveria ser bloqueada: ${cmd}`);
+      }
+
+      // Pós-plano com comando seguro -EncodedCommand ou escrita em src/ deve ser liberado
+      const postPlanSafeEnc = evaluatePreToolUseHook({
+        cwd: tmpRepo,
+        toolCall: { name: 'run_command', args: { CommandLine: `pwsh -enc ${encSafe}` } },
+      });
+      assert.equal(postPlanSafeEnc.decision, 'allow');
+    } finally {
+      fs.rmSync(tmpRepo, { recursive: true, force: true });
     }
   });
 });

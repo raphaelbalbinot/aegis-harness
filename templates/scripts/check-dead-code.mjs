@@ -9,34 +9,31 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { collectJsFilesInDirs, resolveRelativeImport, stripJsComments } from './check-architecture-boundaries.mjs';
+import { loadTsConfigAliases, readJsoncSafe, resolveJsTsImportPath } from './aegis-project-topology.mjs';
+import { buildWorkspacePackageMap, collectJsFilesInDirs, stripJsComments } from './check-architecture-boundaries.mjs';
 
 const DEFAULT_SOURCE_DIRS = ['src', 'app', 'frontend/src', 'backend/src', 'packages', 'apps'];
 const REFERENCE_SCAN_DIRS = ['src', 'app', 'frontend', 'backend', 'packages', 'apps', 'tests', 'test', '__tests__', 'scripts', 'bin'];
+const IGNORED_SEGMENT_SET = new Set(['.opencode', '.claude', '.cursor', '.kiro', '.agents', '.agent', '.gemini']);
 const CONFIG_FILE_RE = /\.config\.[cm]?[jt]sx?$/i;
 const ENTRYPOINT_BASENAME_RE = /^(?:index|main|app|server|cli|page|layout|route|loading|error|not-found|global-error|template|default|middleware|instrumentation|proxy)\.[cm]?[jt]sx?$/i;
 const ENTRYPOINT_DIR_RE = /(?:^|\/)(?:pages|routes|api|bin|scripts|tests?|__tests__)\//i;
-const IMPORT_STMT_RE = /^\s*import\s+(?:type\s+)?(?!['"])([^;]*?)\s+from\s+['"][^'"]+['"]\s*;?/gm;
+const IMPORT_STMT_RE = /^\s*import\s+(?:type\s+)?(?!['"])([^;]*?)\s+from\s+['"]([^'"]+)['"]\s*;?/gm;
 const NAMED_EXPORT_RE = /^\s*export\s+(?:async\s+)?(?:function|const|let|var|class)\s+([A-Za-z_$][A-Za-z0-9_$]*)/gm;
-const BARREL_REEXPORT_RE = /\bexport\s+\*\s+(?:as\s+[A-Za-z_$][A-Za-z0-9_$]*\s+)?from\s+['"](\.[^'"]+)['"]/g;
+const BARREL_STAR_REEXPORT_RE = /\bexport\s+(?:type\s+)?\*\s+(?:as\s+[A-Za-z_$][A-Za-z0-9_$]*\s+)?from\s+['"]([^'"]+)['"]/g;
+const NAMED_REEXPORT_FROM_RE = /\bexport\s+(?:type\s+)?\{([\s\S]*?)\}\s+from\s+['"]([^'"]+)['"]/g;
 
 function readDeadCodeConfig(rootDir) {
   const defaults = { sourceDirs: DEFAULT_SOURCE_DIRS, checkUnusedImports: true, checkUnusedExports: true, ignoreFiles: /** @type {string[]} */ ([]) };
-  const cfgPath = path.join(rootDir, 'harness.config.json');
-  if (!fs.existsSync(cfgPath)) return defaults;
-  try {
-    const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8').replace(/^\uFEFF/, ''));
-    const raw = cfg?.deadCode;
-    if (!raw || typeof raw !== 'object') return defaults;
-    return {
-      sourceDirs: Array.isArray(raw.sourceDirs) ? raw.sourceDirs.map(String) : DEFAULT_SOURCE_DIRS,
-      checkUnusedImports: raw.checkUnusedImports !== false,
-      checkUnusedExports: raw.checkUnusedExports !== false,
-      ignoreFiles: Array.isArray(raw.ignoreFiles) ? raw.ignoreFiles.map(String) : [],
-    };
-  } catch {
-    return defaults;
-  }
+  const cfg = readJsoncSafe(path.join(rootDir, 'harness.config.json'), null);
+  const raw = cfg?.deadCode;
+  if (!raw || typeof raw !== 'object') return defaults;
+  return {
+    sourceDirs: Array.isArray(raw.sourceDirs) ? raw.sourceDirs.map(String) : DEFAULT_SOURCE_DIRS,
+    checkUnusedImports: raw.checkUnusedImports !== false,
+    checkUnusedExports: raw.checkUnusedExports !== false,
+    ignoreFiles: Array.isArray(raw.ignoreFiles) ? raw.ignoreFiles.map(String) : [],
+  };
 }
 
 function parseNamedBindings(clause) {
@@ -89,33 +86,58 @@ function findUnusedImportsInFile(filePath, relPath, cleanedSource) {
 
 function readPackageEntrypoints(rootDir) {
   const entries = new Set();
-  const pkgPath = path.join(rootDir, 'package.json');
-  if (!fs.existsSync(pkgPath)) return entries;
-  try {
-    const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8').replace(/^\uFEFF/, ''));
-    const addRel = (val) => {
-      if (typeof val === 'string') entries.add(path.resolve(rootDir, val));
-    };
-    addRel(pkg.main);
-    addRel(pkg.module);
-    if (typeof pkg.bin === 'string') addRel(pkg.bin);
-    else if (pkg.bin && typeof pkg.bin === 'object') Object.values(pkg.bin).forEach(addRel);
-  } catch {
-    return entries;
-  }
+  const pkg = readJsoncSafe(path.join(rootDir, 'package.json'), null);
+  if (!pkg || typeof pkg !== 'object') return entries;
+  const addRel = (val) => {
+    if (typeof val === 'string') entries.add(path.resolve(rootDir, val));
+  };
+  addRel(pkg.main);
+  addRel(pkg.module);
+  if (typeof pkg.bin === 'string') addRel(pkg.bin);
+  else if (pkg.bin && typeof pkg.bin === 'object') Object.values(pkg.bin).forEach(addRel);
   return entries;
 }
 
-function collectBarrelReexportTargets(allFiles, fileContents) {
-  const targets = new Set();
+function parseSourceSymbolsFromClause(clause) {
+  const symbols = new Set();
+  for (const part of clause.split(',')) {
+    const cleaned = part.replace(/^\s*type\s+/, '').trim();
+    if (!cleaned) continue;
+    const orig = cleaned.split(/\s+as\s+/)[0]?.trim() ?? '';
+    if (orig && orig !== 'default') symbols.add(orig);
+  }
+  return symbols;
+}
+
+function recordNamedImportOrReexport(importedSymbolsByTarget, resolvedPath, clause) {
+  const parsed = parseSourceSymbolsFromClause(clause);
+  if (parsed.size === 0) return;
+  const existing = importedSymbolsByTarget.get(resolvedPath) ?? new Set();
+  for (const sym of parsed) existing.add(sym);
+  importedSymbolsByTarget.set(resolvedPath, existing);
+}
+
+function collectModuleReferenceIndex(allFiles, fileContents, resolveCtx) {
+  const barrelTargets = new Set();
+  /** @type {Map<string, Set<string>>} */
+  const importedSymbolsByTarget = new Map();
   for (const file of allFiles) {
     const content = fileContents.get(file) ?? '';
-    for (const match of content.matchAll(BARREL_REEXPORT_RE)) {
-      const resolved = resolveRelativeImport(file, match[1]);
-      if (resolved) targets.add(resolved);
+    for (const match of content.matchAll(BARREL_STAR_REEXPORT_RE)) {
+      const resolved = resolveJsTsImportPath(file, match[1], resolveCtx);
+      if (resolved) barrelTargets.add(resolved);
+    }
+    for (const match of content.matchAll(NAMED_REEXPORT_FROM_RE)) {
+      const resolved = resolveJsTsImportPath(file, match[2], resolveCtx);
+      if (resolved) recordNamedImportOrReexport(importedSymbolsByTarget, resolved, match[1]);
+    }
+    for (const match of content.matchAll(IMPORT_STMT_RE)) {
+      const resolved = resolveJsTsImportPath(file, match[2], resolveCtx);
+      const braceMatch = /\{([\s\S]*?)\}/.exec(match[1]);
+      if (resolved && braceMatch) recordNamedImportOrReexport(importedSymbolsByTarget, resolved, braceMatch[1]);
     }
   }
-  return targets;
+  return { barrelTargets, importedSymbolsByTarget };
 }
 
 function isExemptFromUnusedExport({ filePath, relPath, pkgEntries, barrelTargets }) {
@@ -124,7 +146,8 @@ function isExemptFromUnusedExport({ filePath, relPath, pkgEntries, barrelTargets
   return ENTRYPOINT_DIR_RE.test(relPath);
 }
 
-function isSymbolReferencedElsewhere({ symbol, ownerFile, allFiles, fileContents }) {
+function isSymbolReferencedElsewhere({ symbol, ownerFile, allFiles, fileContents, importedSymbolsByTarget }) {
+  if (importedSymbolsByTarget.get(ownerFile)?.has(symbol)) return true;
   const re = new RegExp(`\\b${escapeRegExp(symbol)}\\b`);
   for (const otherFile of allFiles) {
     if (otherFile === ownerFile) continue;
@@ -133,17 +156,44 @@ function isSymbolReferencedElsewhere({ symbol, ownerFile, allFiles, fileContents
   return false;
 }
 
-function findUnusedExportsInFile({ filePath, relPath, cleanedSource, allFiles, fileContents }) {
+function findUnusedExportsInFile(ctx) {
+  const { filePath, relPath, cleanedSource, allFiles, fileContents, importedSymbolsByTarget } = ctx;
   /** @type {string[]} */
   const findings = [];
   for (const match of cleanedSource.matchAll(NAMED_EXPORT_RE)) {
     const symbol = match[1];
     if (symbol.startsWith('_')) continue;
-    if (!isSymbolReferencedElsewhere({ symbol, ownerFile: filePath, allFiles, fileContents })) {
+    if (!isSymbolReferencedElsewhere({ symbol, ownerFile: filePath, allFiles, fileContents, importedSymbolsByTarget })) {
       findings.push(`[DEAD-EXPORT] ${relPath}: unused export '${symbol}'`);
     }
   }
   return findings;
+}
+
+function hasIgnoredDirSegment(rootDir, absFile) {
+  const rel = path.relative(rootDir, absFile).replace(/\\/g, '/');
+  return rel.split('/').some((seg) => IGNORED_SEGMENT_SET.has(seg));
+}
+
+function prepareDeadCodeWorkspace(absRoot, cfg) {
+  const sourceFiles = collectJsFilesInDirs(absRoot, cfg.sourceDirs, false).filter(
+    (f) => !CONFIG_FILE_RE.test(f) && !hasIgnoredDirSegment(absRoot, f),
+  );
+  const allReferenceFiles = Array.from(
+    new Set([...sourceFiles, ...collectJsFilesInDirs(absRoot, REFERENCE_SCAN_DIRS, true)]),
+  ).filter((f) => !hasIgnoredDirSegment(absRoot, f));
+  /** @type {Map<string, string>} */
+  const fileContents = new Map();
+  for (const file of allReferenceFiles) {
+    fileContents.set(file, stripJsComments(fs.readFileSync(file, 'utf8')));
+  }
+  const resolveCtx = {
+    repoRoot: absRoot,
+    knownFiles: new Set(allReferenceFiles.map((f) => path.resolve(f))),
+    tsAliases: loadTsConfigAliases(absRoot),
+    workspaceMap: buildWorkspacePackageMap(absRoot),
+  };
+  return { sourceFiles, allReferenceFiles, fileContents, resolveCtx };
 }
 
 /**
@@ -152,26 +202,23 @@ function findUnusedExportsInFile({ filePath, relPath, cleanedSource, allFiles, f
  * @param {string} [rootDir]
  */
 export function checkJsDeadCode(rootDir = process.cwd()) {
-  const cfg = readDeadCodeConfig(rootDir);
-  const sourceFiles = collectJsFilesInDirs(rootDir, cfg.sourceDirs, false).filter((f) => !CONFIG_FILE_RE.test(f));
-  const allReferenceFiles = Array.from(new Set([...sourceFiles, ...collectJsFilesInDirs(rootDir, REFERENCE_SCAN_DIRS, true)]));
-  /** @type {Map<string, string>} */
-  const fileContents = new Map();
-  for (const file of allReferenceFiles) {
-    fileContents.set(file, stripJsComments(fs.readFileSync(file, 'utf8')));
-  }
-  const pkgEntries = readPackageEntrypoints(rootDir);
-  const barrelTargets = collectBarrelReexportTargets(allReferenceFiles, fileContents);
+  const absRoot = path.resolve(rootDir);
+  const cfg = readDeadCodeConfig(absRoot);
+  const { sourceFiles, allReferenceFiles, fileContents, resolveCtx } = prepareDeadCodeWorkspace(absRoot, cfg);
+  const pkgEntries = readPackageEntrypoints(absRoot);
+  const { barrelTargets, importedSymbolsByTarget } = collectModuleReferenceIndex(allReferenceFiles, fileContents, resolveCtx);
   /** @type {string[]} */
   const findings = [];
 
   for (const filePath of sourceFiles) {
-    const relPath = path.relative(rootDir, filePath).replace(/\\/g, '/');
+    const relPath = path.relative(absRoot, filePath).replace(/\\/g, '/');
     if (cfg.ignoreFiles.some((pattern) => relPath.includes(pattern))) continue;
     const cleanedSource = fileContents.get(filePath) ?? '';
     if (cfg.checkUnusedImports) findings.push(...findUnusedImportsInFile(filePath, relPath, cleanedSource));
     if (cfg.checkUnusedExports && !isExemptFromUnusedExport({ filePath, relPath, pkgEntries, barrelTargets })) {
-      findings.push(...findUnusedExportsInFile({ filePath, relPath, cleanedSource, allFiles: allReferenceFiles, fileContents }));
+      findings.push(
+        ...findUnusedExportsInFile({ filePath, relPath, cleanedSource, allFiles: allReferenceFiles, fileContents, importedSymbolsByTarget }),
+      );
     }
   }
   return { ok: findings.length === 0, scannedFiles: sourceFiles.length, findings };

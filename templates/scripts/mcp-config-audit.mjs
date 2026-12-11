@@ -57,10 +57,13 @@ function readAllowUnpinnedSet(repoRoot) {
   const cfgPath = path.join(repoRoot, 'harness.config.json');
   if (!fs.existsSync(cfgPath)) return new Set();
   try {
-    const parsed = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+    const parsed = JSON.parse(fs.readFileSync(cfgPath, 'utf8').replace(/^\uFEFF/, ''));
     const list = Array.isArray(parsed?.mcpSecurity?.allowUnpinned) ? parsed.mcpSecurity.allowUnpinned : [];
     return new Set(list.map(String));
-  } catch {
+  } catch (err) {
+    if (process.env.AEGIS_DEBUG === '1') {
+      process.stderr.write(`${JSON.stringify({ event: 'mcp_allow_unpinned_warn', cfgPath, error: String(err) })}\n`);
+    }
     return new Set();
   }
 }
@@ -113,8 +116,11 @@ function auditMcpJsonFile({ repoRoot, relPath, isTouched, allowUnpinned }) {
   const warnings = [];
   let parsed;
   try {
-    parsed = JSON.parse(raw);
-  } catch {
+    parsed = JSON.parse(raw.replace(/^\uFEFF/, ''));
+  } catch (err) {
+    if (process.env.AEGIS_DEBUG === '1') {
+      process.stderr.write(`${JSON.stringify({ event: 'mcp_config_parse_warn', relPath, error: String(err) })}\n`);
+    }
     violations.push({
       file: relPath,
       line: 1,

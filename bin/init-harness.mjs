@@ -32,6 +32,7 @@ import {
   resolveUpgradeDiffInteractive,
   writeUpgradeDiffReport,
 } from './lib/upgrade-diff.mjs';
+import { discoverWorkspaceDirs } from '../templates/scripts/aegis-project-topology.mjs';
 import { verifyThreatSurfaceAndVaccines } from '../templates/scripts/audit-verify.mjs';
 
 export { consolidateMantisHubSkill, consolidateSkillHubs, installGitPostCommitHook, installGitPreCommitHook };
@@ -281,8 +282,6 @@ function buildNonJsStackProfile(targetDir, hasFile, scriptsPrefix = '.agents/scr
 }
 
 const MONOREPO_SUBDIRS = ['backend', 'frontend', 'api', 'web', 'server', 'client', 'app', 'mobile'];
-const WORKSPACE_ROOT_DIRS = ['packages', 'apps'];
-const IGNORED_WORKSPACE_ENTRIES = new Set(['node_modules', '.git', 'dist', 'build', 'coverage']);
 
 function buildUniversalStackGates(scriptsPrefix) {
   return [
@@ -305,59 +304,17 @@ function deduplicateGates(gates, hasScopedNodeTests = false) {
   return result;
 }
 
-function readPackageWorkspaceGlobs(targetDir) {
-  const pkgPath = path.join(targetDir, 'package.json');
-  if (!fs.existsSync(pkgPath)) return [];
-  try {
-    const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8').replace(/^\uFEFF/, ''));
-    if (Array.isArray(pkg.workspaces)) return pkg.workspaces.map(String);
-    if (Array.isArray(pkg.workspaces?.packages)) return pkg.workspaces.packages.map(String);
-  } catch {
-    return [];
-  }
-  return [];
-}
-
-function readPnpmWorkspaceGlobs(targetDir) {
-  const yamlPath = path.join(targetDir, 'pnpm-workspace.yaml');
-  if (!fs.existsSync(yamlPath)) return [];
-  const globs = [];
-  for (const line of fs.readFileSync(yamlPath, 'utf8').split(/\r?\n/)) {
-    const match = /^\s*-\s*['"]?([^'"#\s]+)['"]?/.exec(line);
-    if (match && !match[1].startsWith('!')) globs.push(match[1]);
-  }
-  return globs;
-}
-
-function listOneLevelChildDirs(targetDir, parentRel) {
-  const cleanParent = parentRel.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
-  if (!cleanParent || cleanParent.includes('..')) return [];
-  const parentAbs = path.join(targetDir, cleanParent);
-  if (!fs.existsSync(parentAbs) || !fs.statSync(parentAbs).isDirectory()) return [];
-  const children = [];
-  for (const entry of fs.readdirSync(parentAbs, { withFileTypes: true })) {
-    if (!entry.isDirectory() || entry.name.startsWith('.') || IGNORED_WORKSPACE_ENTRIES.has(entry.name)) continue;
-    children.push(`${cleanParent}/${entry.name}`);
-  }
-  return children.sort();
-}
-
 function expandWorkspaceCandidateDirs(targetDir) {
-  const candidates = new Set(MONOREPO_SUBDIRS);
-  for (const wsRoot of WORKSPACE_ROOT_DIRS) {
-    for (const child of listOneLevelChildDirs(targetDir, wsRoot)) candidates.add(child);
-  }
-  const globs = [...readPackageWorkspaceGlobs(targetDir), ...readPnpmWorkspaceGlobs(targetDir)];
-  for (const raw of globs) {
-    const clean = raw.replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/+$/, '');
-    if (!clean || clean.includes('..')) continue;
-    if (clean.endsWith('/*')) {
-      for (const child of listOneLevelChildDirs(targetDir, clean.slice(0, -2))) candidates.add(child);
-    } else if (!clean.includes('*')) {
-      candidates.add(clean);
+  const ordered = [];
+  const seen = new Set();
+  const discovered = discoverWorkspaceDirs(targetDir, { includeContainers: true, extraSubdirs: MONOREPO_SUBDIRS });
+  for (const sub of [...MONOREPO_SUBDIRS, ...discovered]) {
+    if (!seen.has(sub)) {
+      seen.add(sub);
+      ordered.push(sub);
     }
   }
-  return Array.from(candidates);
+  return ordered;
 }
 
 function buildSubdirJsProfile(dirPath, relPrefix) {

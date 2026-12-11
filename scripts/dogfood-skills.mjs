@@ -9,6 +9,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { installGitPostCommitHook } from '../bin/lib/git-hooks.mjs';
 import { syncBootstrapSkills } from '../bin/lib/skill-sync.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -22,6 +23,16 @@ function defaultPrint(message) {
   process.stdout.write(`${message}\n`);
 }
 
+function cleanDogfoodRepoHygiene(harnessRoot) {
+  const residuals = [path.join(harnessRoot, 'templates', '.git'), path.join(harnessRoot, 'bin', '__pycache__')];
+  for (const target of residuals) {
+    if (fs.existsSync(target)) fs.rmSync(target, { recursive: true, force: true });
+  }
+  if (fs.existsSync(path.join(harnessRoot, '.git'))) {
+    installGitPostCommitHook(harnessRoot, { force: false, upgrade: true });
+  }
+}
+
 /**
  * Consolida os 15 Hub-Skills do `aegis-harness` em `targetSkillsDir` em modo offline.
  * Exemplo: hydrateDogfoodSkills({ harnessRoot: process.cwd() });
@@ -32,6 +43,7 @@ export function hydrateDogfoodSkills({
   targetSkillsDir = path.join(harnessRoot, '.agents', 'skills'),
   print = defaultPrint,
 } = {}) {
+  cleanDogfoodRepoHygiene(harnessRoot);
   const manifestPath = path.join(harnessRoot, 'sources.manifest.json');
   const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8').replace(/^\uFEFF/, ''));
   fs.mkdirSync(targetSkillsDir, { recursive: true });
