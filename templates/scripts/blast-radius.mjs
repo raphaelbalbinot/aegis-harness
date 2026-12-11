@@ -38,7 +38,11 @@ const MIN_SEARCH_TOKEN_LENGTH = 6;
 const MAX_SAMPLE_FILES = 10;
 
 const GRAPH_ROOT_MAP = new WeakMap();
+const GRAPH_HEAD_INDEX_MAP = new WeakMap();
 const BLAST_CONFIG_CACHE = new Map();
+const WINDOWS_DRIVE_PREFIX_REGEX = /^[A-Za-z]:/;
+const UNSAFE_CONTROL_CHARS_REGEX = /[\0\r\n]/;
+const NTFS_TRAILING_DOT_OR_SPACE_REGEX = /[.\s]$/;
 
 /**
  * Resolve deterministicamente a raiz do projeto mesmo quando o script reside em `templates/scripts/`, `.agents/scripts/` ou `.agent/scripts/` (GF-02).
@@ -776,7 +780,7 @@ function buildTargetMetrics(countsInput) {
 }
 
 function createTargetReportObject(ctx) {
-  const { foundNorm, targetNode, directConsumers, transitiveConsumers, impactedTestSuites, impactedE2ESuites, fileMap } = ctx;
+  const { foundNorm, targetNode, directConsumers, transitiveConsumers, impactedTestSuites, impactedE2ESuites, fileMap, plannedNewFile } = ctx;
   const layer = detectLayer(foundNorm);
   const axis = detectGovernanceAxis(foundNorm);
   const isTest = Boolean(targetNode.isTest);
@@ -786,6 +790,7 @@ function createTargetReportObject(ctx) {
     /** @type {string | undefined} */ error: undefined,
     /** @type {string[]} */ availableFilesSample: [],
     target: foundNorm,
+    plannedNewFile: Boolean(plannedNewFile),
     isTest,
     securitySurfaceTouched,
     relatedDocs,
@@ -808,19 +813,167 @@ function createTargetReportObject(ctx) {
   };
 }
 
-function buildTargetBlastReport(foundNorm, fileMap) {
+function buildTargetBlastReport(foundNorm, fileMap, options = {}) {
   const targetNode = fileMap.get(foundNorm);
   const { directConsumers, directVitest, directE2E } = splitDirectDependents(targetNode, fileMap);
   const { transitiveConsumers, transitiveVitest, transitiveE2E } = collectTransitiveImpact(foundNorm, directConsumers, fileMap);
   const impactedTestSuites = Array.from(new Set([...directVitest, ...transitiveVitest]));
   const impactedE2ESuites = Array.from(new Set([...directE2E, ...transitiveE2E]));
   const report = createTargetReportObject({
-    foundNorm, targetNode, directConsumers, transitiveConsumers, impactedTestSuites, impactedE2ESuites, fileMap,
+    foundNorm,
+    targetNode,
+    directConsumers,
+    transitiveConsumers,
+    impactedTestSuites,
+    impactedE2ESuites,
+    fileMap,
+    plannedNewFile: Boolean(options?.plannedNewFile),
   });
   report.ceremonyTier = computeCeremonyTier([report], { stopAndWarnTriggered: false });
   Object.assign(report, resolveTierGateFlags(report.ceremonyTier));
   report.recommendedSkills = computeRecommendedSkills([report]);
   return report;
+}
+
+function buildSecurityViolationReport(rawTargetPath, reason) {
+  return {
+    error: `Bloqueio CWE-22 (caminho inválido para --new): ${rawTargetPath} (${reason})`,
+    securityViolation: 'CWE-22',
+    availableFilesSample: [],
+    ceremonyTier: 'FULL_EGM_DAG',
+    ...resolveTierGateFlags('FULL_EGM_DAG'),
+    recommendedSkills: ['egm-goldfish-review', 'clean-code-audit'],
+  };
+}
+
+function hasUnsafePathSegments(normPath) {
+  const segments = normPath.split('/');
+  return segments.some((seg) => {
+    if (!seg || seg === '.' || seg === '..') return true;
+    if (seg.toLowerCase() === '.git') return true;
+    return NTFS_TRAILING_DOT_OR_SPACE_REGEX.test(seg);
+  });
+}
+
+function comparePlatformPath(candidate, root) {
+  if (process.platform === 'win32') return { cmpCandidate: candidate.toLowerCase(), cmpRoot: root.toLowerCase() };
+  return { cmpCandidate: candidate, cmpRoot: root };
+}
+
+function isWithinRealRoot(absPath, resolvedRoot) {
+  const realRoot = fs.realpathSync.native(resolvedRoot);
+  let cursor = absPath;
+  while (!fs.existsSync(cursor)) {
+    const parent = path.dirname(cursor);
+    if (parent === cursor) break;
+    cursor = parent;
+  }
+  const realAncestor = fs.realpathSync.native(cursor);
+  const { cmpCandidate, cmpRoot } = comparePlatformPath(realAncestor, realRoot);
+  return cmpCandidate === cmpRoot || cmpCandidate.startsWith(`${cmpRoot}${path.sep}`);
+}
+
+function validateSafeRepoRelativePath(rawTargetPath, activeRootDir) {
+  const rawStr = String(rawTargetPath ?? '');
+  if (!rawStr || UNSAFE_CONTROL_CHARS_REGEX.test(rawStr)) return { ok: false, reason: 'vazio ou caractere de controle' };
+  if (rawStr.startsWith('/') || rawStr.startsWith('\\\\') || WINDOWS_DRIVE_PREFIX_REGEX.test(rawStr)) {
+    return { ok: false, reason: 'caminho absoluto ou drive proibido' };
+  }
+  if (rawStr.endsWith('/') || rawStr.endsWith('\\')) return { ok: false, reason: 'caminho termina em separador de diretório' };
+  const cleaned = rawStr.replace(/\\/g, '/').replace(/^(?:\.\/)+/, '');
+  if (!cleaned || hasUnsafePathSegments(cleaned)) return { ok: false, reason: 'segmento proibido (.. / .git / NTFS)' };
+  const resolvedRoot = path.resolve(activeRootDir);
+  const absPath = path.resolve(resolvedRoot, cleaned);
+  const { cmpCandidate, cmpRoot } = comparePlatformPath(absPath, resolvedRoot);
+  if (!cmpCandidate.startsWith(`${cmpRoot}${path.sep}`)) return { ok: false, reason: 'fora da raiz do repositório' };
+  if (!isWithinRealRoot(absPath, resolvedRoot)) return { ok: false, reason: 'escape por symlink fora do repositório' };
+  return { ok: true, normPath: path.relative(resolvedRoot, absPath).replace(/\\/g, '/'), absPath, resolvedRoot };
+}
+
+function findCanonicalGraphKey(normPath, fileMap) {
+  if (fileMap.has(normPath)) return normPath;
+  const targetLower = normPath.toLowerCase();
+  for (const key of fileMap.keys()) {
+    if (key.toLowerCase() === targetLower) return key;
+  }
+  return null;
+}
+
+function inspectExistingDiskPath(absPath, resolvedRoot) {
+  try {
+    const stat = fs.lstatSync(absPath);
+    if (stat.isSymbolicLink()) return { state: 'FORBIDDEN_CWE22', reason: 'symlink não permitido em --new' };
+    if (stat.isDirectory()) return { state: 'FORBIDDEN_CWE22', reason: 'caminho aponta para diretório existente' };
+    if (!stat.isFile()) return { state: 'FORBIDDEN_CWE22', reason: 'tipo de entrada não suportado' };
+    const realRoot = fs.realpathSync.native(resolvedRoot);
+    const realFile = fs.realpathSync.native(absPath);
+    const { cmpCandidate, cmpRoot } = comparePlatformPath(realFile, realRoot);
+    if (!cmpCandidate.startsWith(`${cmpRoot}${path.sep}`)) {
+      return { state: 'FORBIDDEN_CWE22', reason: 'arquivo resolve fora da raiz do repositório' };
+    }
+    return { state: 'FILE', canonicalNorm: path.relative(realRoot, realFile).replace(/\\/g, '/') };
+  } catch (err) {
+    if (/** @type {NodeJS.ErrnoException} */ (err)?.code === 'ENOENT') return { state: 'MISSING' };
+    return { state: 'FORBIDDEN_CWE22', reason: String(err) };
+  }
+}
+
+function getHeadLowercaseIndex(fileMap, resolvedRoot) {
+  if (GRAPH_HEAD_INDEX_MAP.has(fileMap)) return GRAPH_HEAD_INDEX_MAP.get(fileMap);
+  const index = new Map();
+  if (!fs.existsSync(path.join(resolvedRoot, '.git')) || readHeadShaOrUnborn(resolvedRoot) === 'UNBORN') {
+    GRAPH_HEAD_INDEX_MAP.set(fileMap, index);
+    return index;
+  }
+  try {
+    const raw = execFileSync('git', ['ls-tree', '-r', '-z', '--name-only', 'HEAD'], {
+      cwd: resolvedRoot,
+      encoding: 'utf8',
+      maxBuffer: GIT_LIST_MAX_BUFFER,
+      shell: false,
+    });
+    for (const entry of raw.split('\0')) {
+      if (entry) index.set(entry.toLowerCase(), entry);
+    }
+  } catch (err) {
+    if (process.env.AEGIS_DEBUG === '1') {
+      process.stderr.write(`${JSON.stringify({ event: 'head_index_skip', resolvedRoot, error: String(err) })}\n`);
+    }
+  }
+  GRAPH_HEAD_INDEX_MAP.set(fileMap, index);
+  return index;
+}
+
+function buildExplicitNodeReport(explicitNorm, fileMap, options) {
+  const activeRootDir = options.activeRootDir;
+  const extendedMap = new Map(fileMap);
+  GRAPH_ROOT_MAP.set(extendedMap, activeRootDir);
+  extendedMap.set(explicitNorm, createExplicitGraphNode(explicitNorm, activeRootDir));
+  return buildTargetBlastReport(explicitNorm, extendedMap, { plannedNewFile: Boolean(options.plannedNewFile) });
+}
+
+function resolvePlannedNewTarget(rawTargetPath, fileMap) {
+  const activeRootDir = GRAPH_ROOT_MAP.get(fileMap) ?? resolveActiveRoot();
+  const validation = validateSafeRepoRelativePath(rawTargetPath, activeRootDir);
+  if (!validation.ok) return buildSecurityViolationReport(rawTargetPath, validation.reason);
+
+  const graphMatch = findCanonicalGraphKey(validation.normPath, fileMap);
+  if (graphMatch) return buildTargetBlastReport(graphMatch, fileMap, { plannedNewFile: false });
+
+  const diskState = inspectExistingDiskPath(validation.absPath, validation.resolvedRoot);
+  if (diskState.state === 'FORBIDDEN_CWE22') return buildSecurityViolationReport(rawTargetPath, diskState.reason);
+  if (diskState.state === 'FILE') {
+    const diskGraphKey = findCanonicalGraphKey(diskState.canonicalNorm, fileMap);
+    if (diskGraphKey) return buildTargetBlastReport(diskGraphKey, fileMap, { plannedNewFile: false });
+    return buildExplicitNodeReport(diskState.canonicalNorm, fileMap, { activeRootDir: validation.resolvedRoot, plannedNewFile: false });
+  }
+
+  const headMatch = getHeadLowercaseIndex(fileMap, validation.resolvedRoot).get(validation.normPath.toLowerCase());
+  if (headMatch) {
+    if (fileMap.has(headMatch)) return buildTargetBlastReport(headMatch, fileMap, { plannedNewFile: false });
+    return buildExplicitNodeReport(headMatch, fileMap, { activeRootDir: validation.resolvedRoot, plannedNewFile: false });
+  }
+  return buildExplicitNodeReport(validation.normPath, fileMap, { activeRootDir: validation.resolvedRoot, plannedNewFile: true });
 }
 
 function resolveExplicitRepoFile(rawTargetPath, activeRootDir) {
@@ -860,23 +1013,22 @@ function createExplicitGraphNode(explicitNorm, activeRootDir) {
 
 /**
  * Calcula dependentes diretos, transitivos, símbolos exportados, eixo da Regra 1.11 e suítes de teste impactadas por um arquivo-alvo.
- * Exemplo: const report = calculateBlastRadius('src/utils/math.ts');
+ * Exemplo: const report = calculateBlastRadius('src/utils/math.ts', undefined, { plannedNew: true });
  *
  * @param {string} rawTargetPath
  * @param {Map<string, any>} [existingFileMap]
+ * @param {{ plannedNew?: boolean }} [options]
  * @returns {Record<string, any>}
  */
-export function calculateBlastRadius(rawTargetPath, existingFileMap) {
+export function calculateBlastRadius(rawTargetPath, existingFileMap, options = {}) {
   const fileMap = existingFileMap ?? buildGraph();
+  if (options?.plannedNew === true) return resolvePlannedNewTarget(rawTargetPath, fileMap);
   const foundNorm = resolveTargetNormPath(rawTargetPath, fileMap);
   if (foundNorm && fileMap.has(foundNorm)) return buildTargetBlastReport(foundNorm, fileMap);
   const activeRootDir = GRAPH_ROOT_MAP.get(fileMap) ?? resolveActiveRoot();
   const explicitNorm = resolveExplicitRepoFile(rawTargetPath, activeRootDir);
   if (explicitNorm) {
-    const extendedMap = new Map(fileMap);
-    GRAPH_ROOT_MAP.set(extendedMap, activeRootDir);
-    extendedMap.set(explicitNorm, createExplicitGraphNode(explicitNorm, activeRootDir));
-    return buildTargetBlastReport(explicitNorm, extendedMap);
+    return buildExplicitNodeReport(explicitNorm, fileMap, { activeRootDir, plannedNewFile: false });
   }
   return {
     error: `Arquivo não encontrado no grafo de código: ${rawTargetPath}`,
@@ -904,6 +1056,7 @@ function createConsolidatedBlastPayload(bundle) {
   const allE2ESuites = Array.from(new Set(validReports.flatMap((r) => r.impactedE2ESuites ?? [])));
   return {
     targets,
+    plannedNewFiles: validReports.filter((r) => Boolean(r.plannedNewFile)).map((r) => r.target),
     ceremonyTier,
     ...resolveTierGateFlags(ceremonyTier),
     recommendedSkills: computeRecommendedSkills(validReports.map((r) => ({ ...r, ceremonyTier }))),
@@ -917,27 +1070,47 @@ function createConsolidatedBlastPayload(bundle) {
   };
 }
 
+function buildMultiTargetSpecs(targetPaths, plannedNewPaths) {
+  /** @type {Map<string, { rawPath: string; plannedNew: boolean }>} */
+  const merged = new Map();
+  for (const rawPath of targetPaths ?? []) {
+    const key = normalizeRepoRelativePath(rawPath).toLowerCase() || String(rawPath);
+    if (!merged.has(key)) merged.set(key, { rawPath, plannedNew: false });
+  }
+  for (const rawPath of plannedNewPaths ?? []) {
+    const key = normalizeRepoRelativePath(rawPath).toLowerCase() || String(rawPath);
+    merged.set(key, { rawPath, plannedNew: true });
+  }
+  return Array.from(merged.values());
+}
+
 /**
  * Consolida a análise de Blast Radius para múltiplos arquivos-alvo reutilizando uma única construção do grafo.
- * Exemplo: const dossier = calculateMultiTargetBlastRadius(['src/a.ts', 'src/b.ts']);
+ * Exemplo: const dossier = calculateMultiTargetBlastRadius(['src/a.ts'], undefined, { plannedNewPaths: ['src/new.ts'] });
  *
  * @param {string[]} targetPaths
  * @param {Map<string, any>} [existingFileMap]
+ * @param {{ plannedNewPaths?: string[] }} [options]
  */
-export function calculateMultiTargetBlastRadius(targetPaths, existingFileMap) {
+export function calculateMultiTargetBlastRadius(targetPaths, existingFileMap, options = {}) {
   const fileMap = existingFileMap ?? buildGraph();
   const graphRoot = GRAPH_ROOT_MAP.get(fileMap) ?? resolveActiveRoot();
-  const targets = targetPaths.map((targetPath) => calculateBlastRadius(targetPath, fileMap));
+  const specs = buildMultiTargetSpecs(targetPaths, options?.plannedNewPaths ?? []);
+  const targets = specs.map((spec) => calculateBlastRadius(spec.rawPath, fileMap, { plannedNew: spec.plannedNew }));
   const validReports = targets.filter((t) => !t.error);
   const scopeHeterogeneity = evaluateScopeHeterogeneity(validReports);
   const ceremonyTier = targets.some((t) => Boolean(t.error)) ? 'FULL_EGM_DAG' : computeCeremonyTier(validReports, scopeHeterogeneity);
   return createConsolidatedBlastPayload({ targets, validReports, ceremonyTier, scopeHeterogeneity, graphRoot });
 }
 
+function formatPlannedNewDossierLine(report) {
+  return report.plannedNewFile
+    ? '- **Origem:** `plannedNewFile: true` (Arquivo novo planejado — avaliação virtual)'
+    : null;
+}
+
 function renderTargetDossierSectionMarkdown(report) {
-  if (report.error) {
-    return `### ❌ Alvo Não Encontrado\n- ${report.error}`;
-  }
+  if (report.error) return `### ❌ Alvo Não Encontrado\n- ${report.error}`;
   const exportedList =
     report.exportedSymbols.length === 0
       ? '_Nenhum símbolo público exportado_'
@@ -947,16 +1120,18 @@ function renderTargetDossierSectionMarkdown(report) {
     consumerEntries.length === 0
       ? ['  - _Sem imports nomeados diretos mapeados_']
       : consumerEntries.map(([cPath, meta]) => `  - \`${cPath}:L${meta.line}\` consome: ${meta.symbols.map((/** @type {string} */ s) => `\`${s}\``).join(', ')}`);
-
-  return [
+  const originLine = formatPlannedNewDossierLine(report);
+  const lines = [
     `### 🎯 Alvo: \`${report.target}\``,
+    ...(originLine ? [originLine] : []),
     `- **Camada:** \`[${report.layer}]\` ${report.layerLabel}`,
     `- **Eixo de Governança (Regra 1.11):** \`${report.governanceAxis}\` (${report.governanceAxisLabel})`,
     `- **Nível de Risco:** **${report.riskLevel}** (${report.metrics.directConsumersCount} diretos | ${report.metrics.transitiveConsumersCount} transitivos)`,
     `- **Símbolos Públicos Exportados (${report.exportedSymbols.length}):** ${exportedList}`,
     `- **Mapa de Símbolos por Consumidor Direto:**`,
     ...consumerLines,
-  ].join('\n');
+  ];
+  return lines.join('\n');
 }
 
 function formatThreatModelDossierLine(multiReport) {
@@ -1016,8 +1191,9 @@ function printSectionItems(sectionSpec) {
 
 function printHumanReadableBlastRadius(result) {
   const riskColor = resolveRiskAnsiColor(result.riskLevel);
+  const newBadge = result.plannedNewFile ? ' \x1b[32m[NOVO PLANEJADO]\x1b[0m' : '';
   printLine('\n\x1b[1m\x1b[36m════════════════════════════════════════════════════════════════════\x1b[0m');
-  printLine(`\x1b[1m💥 ANÁLISE DE BLAST RADIUS: \x1b[37m${result.target}\x1b[0m`);
+  printLine(`\x1b[1m💥 ANÁLISE DE BLAST RADIUS: \x1b[37m${result.target}${newBadge}\x1b[0m`);
   printLine(`\x1b[1m🏛️  Camada Arquitetural:   \x1b[35m[${result.layer}] ${result.layerLabel}\x1b[0m`);
   printLine(`\x1b[1m🧭 Eixo Regra 1.11:       \x1b[34m[${result.governanceAxis}] ${result.governanceAxisLabel}\x1b[0m`);
   printLine(`\x1b[1m⚠️  Nível de Risco:        ${riskColor}${result.riskLevel}\x1b[0m`);
@@ -1039,9 +1215,34 @@ function printHumanReadableBlastRadius(result) {
   printLine('\x1b[36m────────────────────────────────────────────────────────────────────\x1b[0m\n');
 }
 
-function handleSingleTargetCli(targetArg, isJson, activeRoot) {
+function parseCliArgs(args) {
+  const state = { isJson: false, isGoldfish: false, targetArgs: /** @type {string[]} */ ([]), newTargetArgs: /** @type {string[]} */ ([]), parseError: '' };
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i];
+    if (arg === '--json') { state.isJson = true; continue; }
+    if (arg === '--goldfish') { state.isGoldfish = true; continue; }
+    if (arg === '--new') {
+      const next = args[i + 1];
+      if (!next || next.startsWith('--')) { state.parseError = 'Flag --new exige um caminho de arquivo subsequente.'; return state; }
+      state.newTargetArgs.push(next);
+      i += 1;
+      continue;
+    }
+    if (arg.startsWith('--new=')) {
+      const newFilePath = arg.slice('--new='.length);
+      if (!newFilePath) { state.parseError = 'Flag --new= exige um caminho de arquivo não vazio.'; return state; }
+      state.newTargetArgs.push(newFilePath);
+      continue;
+    }
+    if (!arg.startsWith('--')) state.targetArgs.push(arg);
+  }
+  return state;
+}
+
+function handleSingleTargetCli(cliCtx) {
+  const { targetArg, plannedNew, isJson, activeRoot } = cliCtx;
   const fileMap = buildGraph(activeRoot);
-  const singleResult = calculateBlastRadius(targetArg, fileMap);
+  const singleResult = calculateBlastRadius(targetArg, fileMap, { plannedNew });
   if (singleResult.error) {
     if (isJson) printLine(JSON.stringify(singleResult, null, 2));
     else {
@@ -1060,28 +1261,51 @@ function handleSingleTargetCli(targetArg, isJson, activeRoot) {
   else printHumanReadableBlastRadius(singleResult);
 }
 
-function runCli(args) {
-  const isJson = args.includes('--json');
-  const isGoldfish = args.includes('--goldfish');
-  const targetArgs = args.filter((a) => !a.startsWith('--'));
-  if (targetArgs.length === 0) {
-    process.stderr.write('Uso: node .agents/scripts/blast-radius.mjs <arquivo1> [arquivo2...] [--json] [--goldfish]\n');
+function handleMultiTargetCli(cliCtx) {
+  const { targetArgs, newTargetArgs, isJson, activeRoot } = cliCtx;
+  const fileMap = buildGraph(activeRoot);
+  const multiReport = calculateMultiTargetBlastRadius(targetArgs, fileMap, { plannedNewPaths: newTargetArgs });
+  const hasCwe22 = multiReport.targets.some((t) => t.securityViolation === 'CWE-22');
+  const evaluatedFiles = Array.from(new Set(multiReport.targets.filter((t) => !t.error && t.target).map((t) => t.target)));
+  if (hasCwe22) {
+    if (isJson) printLine(JSON.stringify(multiReport, null, 2));
+    else process.stderr.write(`\x1b[31m✖ ${multiReport.targets.find((t) => t.securityViolation === 'CWE-22')?.error}\x1b[0m\n`);
     process.exit(1);
   }
-  const activeRoot = resolveActiveRoot();
-  if (isGoldfish || targetArgs.length > 1) {
-    const fileMap = buildGraph(activeRoot);
-    const multiReport = calculateMultiTargetBlastRadius(targetArgs, fileMap);
+  if (evaluatedFiles.length > 0) {
     recordBlastRadiusStamp(activeRoot, {
       planGoldfishRequired: multiReport.planGoldfishRequired,
       codeGoldfishRequired: multiReport.codeGoldfishRequired,
       ceremonyTier: multiReport.ceremonyTier,
-      evaluatedFiles: multiReport.targets.filter((t) => !t.error && t.target).map((t) => t.target),
+      evaluatedFiles,
     });
-    printLine(isJson ? JSON.stringify(multiReport, null, 2) : formatGoldfishDossierMarkdown(multiReport));
+  }
+  printLine(isJson ? JSON.stringify(multiReport, null, 2) : formatGoldfishDossierMarkdown(multiReport));
+}
+
+function runCli(args) {
+  const parsed = parseCliArgs(args);
+  if (parsed.parseError) {
+    process.stderr.write(`\x1b[31m✖ ${parsed.parseError}\x1b[0m\n`);
+    process.exit(1);
+  }
+  const totalTargets = parsed.targetArgs.length + parsed.newTargetArgs.length;
+  if (totalTargets === 0) {
+    process.stderr.write('Uso: node .agents/scripts/blast-radius.mjs <arquivo1> [arquivo2...] [--new <arquivoNovo>...] [--json] [--goldfish]\n');
+    process.exit(1);
+  }
+  const activeRoot = resolveActiveRoot();
+  if (parsed.isGoldfish || totalTargets > 1) {
+    handleMultiTargetCli({ targetArgs: parsed.targetArgs, newTargetArgs: parsed.newTargetArgs, isJson: parsed.isJson, activeRoot });
     return;
   }
-  handleSingleTargetCli(targetArgs[0], isJson, activeRoot);
+  const isSingleNew = parsed.newTargetArgs.length === 1;
+  handleSingleTargetCli({
+    targetArg: isSingleNew ? parsed.newTargetArgs[0] : parsed.targetArgs[0],
+    plannedNew: isSingleNew,
+    isJson: parsed.isJson,
+    activeRoot,
+  });
 }
 
 const isCli = process.argv[1] && path.resolve(process.argv[1]) === path.resolve(__filename);

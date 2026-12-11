@@ -36,7 +36,7 @@ Antes de planejar, refatorar ou codificar, obedeça a `AGENTS.md`, `.agents/rule
 - **Veto Humano (1º Goldfish):** `❓ Requer decisão humana` exige consulta ao usuário antes de `RequestFeedback: true`.
 
 ### 1.3 Proporcionalidade (3 Tiers) & Duplo Portão 🐠 Goldfish
-- **1 Issue = 1 Ciclo.** Rode `node .agents/scripts/blast-radius.mjs <arqs> --json` 1x no `PLAN`:
+- **1 Issue = 1 Ciclo.** Rode `node .agents/scripts/blast-radius.mjs <arqs> [--new <arqNovo>...] --json` 1x no `PLAN`:
   - **`DOC_OR_CHORE`:** docs/chores → só `.agents/scripts/audit-verify.mjs`.
   - **`XS_EXPRESS`:** **Gherkin + TDD + `audit-verify` + 2º Goldfish** (dispensa 1º Goldfish e semáforo de 2 passos).
   - **`FULL_EGM_DAG`:** **1º e 2º 🐠 Goldfish + BDD 1:1 + DAG**:

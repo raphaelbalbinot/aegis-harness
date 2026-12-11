@@ -9,7 +9,7 @@ Separa o agente executor com contexto acumulado (**🐘 Elephant**) do subagente
 
 ## 🚦 1. Matriz de 3 Tiers de Cerimônia (`blast-radius.mjs`)
 
-Calcule o tier no pré-voo via `node .agents/scripts/blast-radius.mjs <arquivos> --json`:
+Calcule o tier no pré-voo via `node .agents/scripts/blast-radius.mjs <arquivos> [--new <arqNovo>...] --json` (use `--new` para arquivos planejados que ainda não existem no disco/HEAD; o motor avalia virtualmente com `plannedNewFile: true` e aplica anti-mascaramento case-insensitive):
 
 | Tier (`ceremonyTier`) | Critério | 1º Portão (`PLAN`) | 2º Portão (`REVIEW`) |
 | :--- | :--- | :---: | :---: |
@@ -30,7 +30,7 @@ Calcule o tier no pré-voo via `node .agents/scripts/blast-radius.mjs <arquivos>
 
 ## 🛡️ 3. 1º Portão: Cold Spec Review (`FULL_EGM_DAG`)
 
-1. **Preparação:** rode `node .agents/scripts/blast-radius.mjs <arquivos> --json` e `node .agents/scripts/plan-collision.mjs register --issue <ID> --files <csv>`. Redija `implementation_plan.md` com Objetivo, Confidence Gate (`>= 95%`), Trade-off Matrix, cenários BDD Gherkin (`Dado/Quando/Então`) e passo final avaliando o Acervo Documental.
+1. **Preparação:** rode `node .agents/scripts/blast-radius.mjs <arquivos> [--new <arqNovo>...] --json` e `node .agents/scripts/plan-collision.mjs register --issue <ID> --files <csv>`. Redija `implementation_plan.md` com Objetivo, Confidence Gate (`>= 95%`), Trade-off Matrix, cenários BDD Gherkin (`Dado/Quando/Então`) e passo final avaliando o Acervo Documental.
 2. **Auditoria Fria nos 4 Eixos (`P1..P4`):** envie ao Goldfish apenas o caminho de `implementation_plan.md`, o JSON do `blast-radius.mjs` e os arquivos-alvo reais no disco:
    - **P1 — Pre-Mortem, Cold Start & Multi-OS:** concorrência, *race conditions*, idempotência, cold start em base existente, throttling serverless, `/tmp`, CWE e compatibilidade Windows/Linux/macOS.
    - **P2 — Navalha de Occam & Orçamento Estrutural:** simplificação máxima e alerta preventivo para arquivos próximos ao teto de Clean Code (`500` linhas / `CRAP < 10`).

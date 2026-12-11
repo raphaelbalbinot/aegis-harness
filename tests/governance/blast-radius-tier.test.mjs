@@ -12,11 +12,12 @@ import {
   calculateMultiTargetBlastRadius,
   computeCeremonyTier,
   computeRecommendedSkills,
+  formatGoldfishDossierMarkdown,
   isSecuritySurfaceFile,
   recordBlastRadiusStamp,
   resolveDefaultRootDir,
 } from '../../templates/scripts/blast-radius.mjs';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 
 /**
  * Cria um repositório temporário isolado com a árvore de arquivos fornecida.
@@ -439,6 +440,254 @@ describe('blast-radius.mjs — Motor Políglota Universal & Fast-Track XS_EXPRES
       assert.equal(stamp.blastRadiusEvaluation.ceremonyTier, 'FULL_EGM_DAG');
     } finally {
       for (const dir of [jvmDir, csDir, dartDir, swiftDir, cycleDir]) fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+const BLAST_RADIUS_SCRIPT = path.resolve(resolveDefaultRootDir(), 'templates', 'scripts', 'blast-radius.mjs');
+const HOOK_GUARD_SCRIPT = path.resolve(resolveDefaultRootDir(), 'templates', 'scripts', 'aegis-hook-guard.mjs');
+
+/**
+ * Inicializa um repositório Git temporário com 1 commit inicial limpo.
+ * @param {Record<string, string>} files
+ */
+function createGitTempRepo(files) {
+  const tmpDir = createTempRepo(files);
+  execFileSync('git', ['init'], { cwd: tmpDir, stdio: 'ignore' });
+  execFileSync('git', ['config', 'user.email', 'test@aegis.local'], { cwd: tmpDir, stdio: 'ignore' });
+  execFileSync('git', ['config', 'user.name', 'Aegis Test'], { cwd: tmpDir, stdio: 'ignore' });
+  execFileSync('git', ['add', '--', ...Object.keys(files)], { cwd: tmpDir, stdio: 'ignore' });
+  execFileSync('git', ['commit', '-m', 'chore: initial'], { cwd: tmpDir, stdio: 'ignore' });
+  return tmpDir;
+}
+
+describe('blast-radius.mjs — Arquivos Novos Planejados (--new / plannedNewFile, Issue #7)', () => {
+  it('12. BDD-01: avalia virtualmente --new com normalização Windows, grava evaluatedFiles e libera aegis-hook-guard --pre-commit', () => {
+    const tmpDir = createGitTempRepo({
+      'src/index.ts': 'export const ok = true;\n',
+    });
+    try {
+      const cliRun = spawnSync(
+        process.execPath,
+        [BLAST_RADIUS_SCRIPT, '--new', '.\\backend\\prisma\\regras.bootstrap.example.json', '--json'],
+        { cwd: tmpDir, encoding: 'utf8' }
+      );
+      assert.equal(cliRun.status, 0, `CLI deveria passar: ${cliRun.stderr}`);
+      const report = JSON.parse(cliRun.stdout);
+      assert.equal(report.target, 'backend/prisma/regras.bootstrap.example.json');
+      assert.equal(report.plannedNewFile, true);
+      assert.equal(report.layer, 'PERSISTENCE');
+      assert.equal(report.governanceAxis, 'E_PERSISTENCE_STATE');
+      assert.equal(report.securitySurfaceTouched, false);
+
+      const stampPath = path.join(tmpDir, '.git', 'aegis-gate-stamp.json');
+      const stamp = JSON.parse(fs.readFileSync(stampPath, 'utf8'));
+      assert.deepEqual(stamp.blastRadiusEvaluation.evaluatedFiles, ['backend/prisma/regras.bootstrap.example.json']);
+
+      const newFileAbs = path.join(tmpDir, 'backend', 'prisma', 'regras.bootstrap.example.json');
+      fs.mkdirSync(path.dirname(newFileAbs), { recursive: true });
+      fs.writeFileSync(newFileAbs, '{"rules":[]}\n', 'utf8');
+      execFileSync('git', ['add', '--', 'backend/prisma/regras.bootstrap.example.json'], { cwd: tmpDir, stdio: 'ignore' });
+      const blobSha = execFileSync('git', ['hash-object', 'backend/prisma/regras.bootstrap.example.json'], {
+        cwd: tmpDir,
+        encoding: 'utf8',
+      }).trim();
+
+      const now = Date.now();
+      stamp.planValidatedAt = now;
+      stamp.auditVerifyPassedAt = now;
+      stamp.reviewDossierGeneratedAt = now;
+      stamp.goldfishApprovedAt = now;
+      stamp.verifiedBlobs = { 'backend/prisma/regras.bootstrap.example.json': blobSha };
+      fs.writeFileSync(stampPath, JSON.stringify(stamp, null, 2), 'utf8');
+
+      const preCommitRun = spawnSync(process.execPath, [HOOK_GUARD_SCRIPT, '--pre-commit'], {
+        cwd: tmpDir,
+        encoding: 'utf8',
+      });
+      assert.equal(preCommitRun.status, 0, `pre-commit deve aceitar arquivo novo planejado: ${preCommitRun.stderr}`);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('13. BDD-02: classifica os 3 tiers virtuais (DOC_OR_CHORE, XS_EXPRESS, FULL_EGM_DAG) e injeta skills de segurança e UI', () => {
+    const tmpDir = createTempRepo({
+      'src/existing.ts': 'export const base = 1;\n',
+    });
+    try {
+      const fileMap = buildGraph(tmpDir);
+
+      const docVirtual = calculateBlastRadius('docs/novo-guia.md', fileMap, { plannedNew: true });
+      assert.equal(docVirtual.plannedNewFile, true);
+      assert.equal(docVirtual.ceremonyTier, 'DOC_OR_CHORE');
+      assert.equal(docVirtual.planGoldfishRequired, false);
+      assert.equal(docVirtual.codeGoldfishRequired, false);
+
+      const leafVirtual = calculateBlastRadius('src/utils/leaf-helper.ts', fileMap, { plannedNew: true });
+      assert.equal(leafVirtual.plannedNewFile, true);
+      assert.equal(leafVirtual.ceremonyTier, 'XS_EXPRESS');
+      assert.equal(leafVirtual.planGoldfishRequired, false);
+      assert.equal(leafVirtual.codeGoldfishRequired, true);
+
+      const secVirtual = calculateBlastRadius('src/auth/jwt-rotator.ts', fileMap, { plannedNew: true });
+      assert.equal(secVirtual.plannedNewFile, true);
+      assert.equal(secVirtual.securitySurfaceTouched, true);
+      assert.deepEqual(secVirtual.relatedDocs, ['workspace/kb/THREAT_MODEL.md']);
+      assert.equal(secVirtual.ceremonyTier, 'FULL_EGM_DAG');
+      assert.ok(secVirtual.recommendedSkills.includes('mantis-advise'));
+
+      const uiVirtual = calculateBlastRadius('src/components/AlertBanner.tsx', fileMap, { plannedNew: true });
+      assert.equal(uiVirtual.plannedNewFile, true);
+      for (const expectedSkill of WEB_FRONTEND_SKILLS) {
+        assert.ok(uiVirtual.recommendedSkills.includes(expectedSkill), `Deve recomendar ${expectedSkill} para alvo UI virtual`);
+      }
+
+      const multi = calculateMultiTargetBlastRadius(['src/existing.ts'], fileMap, {
+        plannedNewPaths: ['src/auth/jwt-rotator.ts'],
+      });
+      assert.equal(multi.ceremonyTier, 'FULL_EGM_DAG');
+      assert.equal(multi.securitySurfaceTouched, true);
+      assert.deepEqual(multi.plannedNewFiles, ['src/auth/jwt-rotator.ts']);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('14. BDD-03: anti-mascaramento case-insensitive (grafo, disco e HEAD) sem falso match por prefixo e seguro em repo UNBORN', () => {
+    const tmpDir = createGitTempRepo({
+      'src/auth.ts': 'export function verify() { return true; }\n',
+      'src/app.ts': "import { verify } from './auth';\nexport const ok = verify();\n",
+      'src/only-in-head.ts': 'export const archived = 1;\n',
+      'src/utils/outro.ts': 'export const outro = 2;\n',
+    });
+    const unbornDir = createTempRepo({
+      'src/base.ts': 'export const base = 1;\n',
+    });
+    try {
+      fs.unlinkSync(path.join(tmpDir, 'src', 'only-in-head.ts'));
+      const fileMap = buildGraph(tmpDir);
+
+      const upperCaseExisting = calculateBlastRadius('SRC/AUTH.TS', fileMap, { plannedNew: true });
+      assert.equal(upperCaseExisting.target, 'src/auth.ts');
+      assert.equal(upperCaseExisting.plannedNewFile, false);
+      assert.equal(upperCaseExisting.metrics.directConsumersCount, 1);
+      assert.equal(upperCaseExisting.riskLevel, 'MEDIUM');
+      assert.equal(upperCaseExisting.ceremonyTier, 'FULL_EGM_DAG');
+
+      const exactExisting = calculateBlastRadius('src/auth.ts', fileMap, { plannedNew: true });
+      assert.equal(exactExisting.target, 'src/auth.ts');
+      assert.equal(exactExisting.plannedNewFile, false);
+      assert.equal(exactExisting.metrics.directConsumersCount, 1);
+
+      const headOnlyExisting = calculateBlastRadius('SRC/ONLY-IN-HEAD.TS', fileMap, { plannedNew: true });
+      assert.equal(headOnlyExisting.target, 'src/only-in-head.ts');
+      assert.equal(headOnlyExisting.plannedNewFile, false);
+
+      const distinctPrefixNew = calculateBlastRadius('utils/outro.ts', fileMap, { plannedNew: true });
+      assert.equal(distinctPrefixNew.target, 'utils/outro.ts');
+      assert.equal(distinctPrefixNew.plannedNewFile, true);
+
+      execFileSync('git', ['init'], { cwd: unbornDir, stdio: 'ignore' });
+      const unbornMap = buildGraph(unbornDir);
+      const unbornNew = calculateBlastRadius('src/novo-em-unborn.ts', unbornMap, { plannedNew: true });
+      assert.equal(unbornNew.error, undefined);
+      assert.equal(unbornNew.plannedNewFile, true);
+      assert.equal(unbornNew.target, 'src/novo-em-unborn.ts');
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+      fs.rmSync(unbornDir, { recursive: true, force: true });
+    }
+  });
+
+  it('15. BDD-04: bloqueia CWE-22 fail-closed (traversal, .git, NTFS, diretório, symlink escape), preserva erro em typo sem --new e valida --new sem valor', () => {
+    const tmpDir = createGitTempRepo({
+      'src/utils/ok.ts': 'export const ok = 1;\n',
+    });
+    const outsideDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-outside-'));
+    try {
+      const fileMap = buildGraph(tmpDir);
+      const maliciousPaths = [
+        '../fora.ts',
+        'src/../../fora.ts',
+        '/etc/passwd',
+        'C:\\Windows\\win.ini',
+        '.git/config',
+        '.GIT/hooks/pre-commit',
+        'src/dir./a.ts',
+        'src/dir /a.ts',
+        'src/utils',
+      ];
+      for (const badPath of maliciousPaths) {
+        const res = calculateBlastRadius(badPath, fileMap, { plannedNew: true });
+        assert.ok(res.error, `Caminho perigoso deve ser rejeitado: ${badPath}`);
+        assert.equal(res.securityViolation, 'CWE-22', `Deve marcar CWE-22 para: ${badPath}`);
+      }
+
+      const linkPath = path.join(tmpDir, 'src', 'escape-link');
+      let symlinkCreated = false;
+      try {
+        fs.symlinkSync(outsideDir, linkPath, process.platform === 'win32' ? 'junction' : 'dir');
+        symlinkCreated = true;
+      } catch {
+        symlinkCreated = false;
+      }
+      if (symlinkCreated) {
+        const escapeRes = calculateBlastRadius('src/escape-link/pwn.ts', fileMap, { plannedNew: true });
+        assert.ok(escapeRes.error, 'Escape por symlink/junction em diretório pai deve ser bloqueado');
+        assert.equal(escapeRes.securityViolation, 'CWE-22');
+      }
+
+      const typoRes = calculateBlastRadius('src/typo-nao-existe.ts', fileMap);
+      assert.ok(typoRes.error, 'Typo sem --new deve continuar reportando erro');
+      assert.equal(typoRes.ceremonyTier, 'FULL_EGM_DAG');
+
+      const cliCwe = spawnSync(
+        process.execPath,
+        [BLAST_RADIUS_SCRIPT, 'src/utils/ok.ts', '--new', '../fora.ts', '--json'],
+        { cwd: tmpDir, encoding: 'utf8' }
+      );
+      assert.notEqual(cliCwe.status, 0, 'CLI deve falhar fail-closed em violação CWE-22 no modo multi-target');
+      assert.equal(fs.existsSync(path.join(tmpDir, '.git', 'aegis-gate-stamp.json')), false, 'Não deve gravar stamp em falha CWE-22');
+
+      const cliMissingVal1 = spawnSync(process.execPath, [BLAST_RADIUS_SCRIPT, '--new', '--json'], {
+        cwd: tmpDir,
+        encoding: 'utf8',
+      });
+      assert.notEqual(cliMissingVal1.status, 0, '--new seguido de flag deve falhar fail-closed');
+
+      const cliMissingVal2 = spawnSync(process.execPath, [BLAST_RADIUS_SCRIPT, '--new'], {
+        cwd: tmpDir,
+        encoding: 'utf8',
+      });
+      assert.notEqual(cliMissingVal2.status, 0, '--new sem valor no final deve falhar fail-closed');
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+      fs.rmSync(outsideDir, { recursive: true, force: true });
+    }
+  });
+
+  it('16. BDD-05: destaca plannedNewFile no dossiê Goldfish e na saída CLI humana', () => {
+    const tmpDir = createGitTempRepo({
+      'src/existing.ts': 'export const existing = 1;\n',
+    });
+    try {
+      const fileMap = buildGraph(tmpDir);
+      const multi = calculateMultiTargetBlastRadius(['src/existing.ts'], fileMap, {
+        plannedNewPaths: ['src/utils/novo.ts'],
+      });
+      const md = formatGoldfishDossierMarkdown(multi);
+      assert.match(md, /plannedNewFile: true/);
+      assert.match(md, /src\/utils\/novo\.ts/);
+
+      const humanRun = spawnSync(process.execPath, [BLAST_RADIUS_SCRIPT, '--new', 'src/utils/novo.ts'], {
+        cwd: tmpDir,
+        encoding: 'utf8',
+      });
+      assert.equal(humanRun.status, 0, `Saída humana deveria passar: ${humanRun.stderr}`);
+      assert.match(humanRun.stdout, /NOVO PLANEJADO/);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
 });

@@ -9,7 +9,7 @@ Codifica **DAG Wave Execution** com **`Single-Execution Gate Protocol`** (elimin
 
 ## 🚦 1. 3 Tiers de Cerimônia & Limiar de Subagentes
 
-No pré-voo da fase `PLAN` (1x), calcule o tier via `node .agents/scripts/blast-radius.mjs <arquivos> --json`:
+No pré-voo da fase `PLAN` (1x), calcule o tier via `node .agents/scripts/blast-radius.mjs <arquivos> [--new <arqNovo>...] --json`:
 
 1. **`DOC_OR_CHORE`:** apenas docs/chores sem código de produção → execução direta na sessão principal (`0` subagentes, sem portões Goldfish, apenas checks determinísticos).
 2. **`XS_EXPRESS`:** mudança pequena e localizada (`Blast Radius: LOW`, `securitySurfaceTouched: false`) → Gherkin BDD obrigatório + execução direta (`0` subagentes) + **2º Portão Goldfish apenas**.
