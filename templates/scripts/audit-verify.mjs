@@ -2,8 +2,16 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFile, execFileSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import {
+  MAX_GATE_BUFFER,
+  isTestSuiteGate,
+  partitionGateWaves,
+  resolveValidatedGateSpec,
+  runWaveParallel,
+  runWaveSerial,
+} from './aegis-gate-runner.mjs';
 import {
   checkRuleFilesBudget,
   checkSkillsFrontmatterBudget,
@@ -14,8 +22,7 @@ import {
   listPorcelainEntries,
   recordGateStamp,
   resolveGitDir,
-  resolveWinExecutable,
-  validateSafeCommand,
+  writeJsonAtomic,
 } from './aegis-runtime-core.mjs';
 import { isSecuritySurfaceFile } from './blast-radius.mjs';
 import { runDifferentialMutationCheck } from './aegis-diff-mutator.mjs';
@@ -42,26 +49,6 @@ const CONTROLLED_HIDDEN_SURFACE_PARENTS = new Set(['.agents', '.agent', '.claude
 const AEGIS_SOURCE_SURFACE_RE = /^(?:bin\/(?:init-harness|mcp-setup)\.mjs|bin\/lib\/[^/]+\.mjs|templates\/scripts\/[^/]+\.mjs)$/;
 const ALLOWED_VACCINE_PREFIX_RE = /^(?:rules|tests|scripts|\.agents?\/scripts)\//;
 const VACCINE_ASSERT_RE = /\b(?:assert|expect|rule:|pattern:)/i;
-const MAX_GATE_BUFFER = 64 * 1024 * 1024;
-const HEARTBEAT_INTERVAL_MS = 30000;
-
-function resolveLocalRepoExecutable(rawBin, cwd) {
-  if (!rawBin.includes('/')) return rawBin;
-  if (process.platform === 'win32' && fs.existsSync(path.join(cwd, `${rawBin}.bat`))) {
-    return path.join(cwd, `${rawBin}.bat`);
-  }
-  const absCandidate = path.join(cwd, rawBin);
-  return fs.existsSync(absCandidate) ? absCandidate : rawBin;
-}
-
-function resolveValidatedGateSpec(command, cwd) {
-  const check = validateSafeCommand(command);
-  if (!check.ok) {
-    throw new Error(`Gate bloqueado: recebido ${JSON.stringify(command)}, esperado comando seguro (${check.reason}).`, { cause: 'unsafe_command' });
-  }
-  const localBin = resolveLocalRepoExecutable(check.bin, cwd);
-  return resolveWinExecutable(localBin, check.baseArgs);
-}
 
 function resolveGitCachePath(repoRoot) {
   try {
@@ -85,7 +72,7 @@ function loadGateCache(repoRoot) {
 function saveGateCache(cachePath, entries) {
   if (!cachePath) return;
   try {
-    fs.writeFileSync(cachePath, `${JSON.stringify(entries, null, 2)}\n`, 'utf8');
+    writeJsonAtomic(cachePath, entries);
   } catch {
     // Falha silenciosa ao gravar cache
   }
@@ -125,27 +112,6 @@ function runGateCommand(command, cwd) {
   return execFileSync(bin, finalArgs, { cwd, shell: false, timeout: TIMEOUT_MS, stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', maxBuffer: MAX_GATE_BUFFER });
 }
 
-function runGateCommandAsync(command, cwd, signal) {
-  let spec;
-  try {
-    spec = resolveValidatedGateSpec(command, cwd);
-  } catch (err) {
-    return Promise.reject(err);
-  }
-  return new Promise((resolve, reject) => {
-    execFile(spec.bin, spec.finalArgs, { cwd, shell: false, timeout: TIMEOUT_MS, encoding: 'utf8', maxBuffer: MAX_GATE_BUFFER, signal }, (err, stdout, stderr) => {
-      if (err) {
-        const errObj = /** @type {any} */ (err);
-        errObj.stdout = stdout;
-        errObj.stderr = stderr;
-        reject(errObj);
-        return;
-      }
-      resolve(stdout);
-    });
-  });
-}
-
 function reportGateFailure(err, currentIssueId) {
   const errObj = /** @type {any} */ (err);
   const combined = `${errObj.stdout ?? ''}\n${errObj.stderr ?? ''}\n${errObj.message ?? ''}`;
@@ -157,12 +123,6 @@ function reportGateFailure(err, currentIssueId) {
 
 function formatDurationSec(startedAt) {
   return `${((Date.now() - startedAt) / 1000).toFixed(1)}s`;
-}
-
-const TEST_SUITE_CMD_RE = /\b(?:npm|pnpm|yarn)\s+(?:--prefix\s+\S+\s+)?(?:run\s+)?test\b|\bnode\s+--test\b|\b(?:pytest|vitest|jest|phpunit|pest)\b|\b(?:go|cargo|mvn|gradle|dotnet|flutter|dart|swift)\s+test\b/i;
-
-function isTestSuiteGate(command) {
-  return TEST_SUITE_CMD_RE.test(String(command ?? ''));
 }
 
 function loadBaselineFile(repoRoot) {
@@ -217,108 +177,54 @@ function canAcceptByBaseline({ gate, cacheKey, err, baselineEntries }) {
   return { accepted: count <= limit, count, limit };
 }
 
-async function executeParallelGateItem({ item, cwd, controller, activeNames, cacheState, baselineEntries }) {
-  const gateStart = Date.now();
-  try {
-    const out = await runGateCommandAsync(item.gate.command, cwd, controller.signal);
-    activeNames.delete(item.label);
-    process.stdout.write(`[audit-verify] ✔ ${item.label} (${formatDurationSec(gateStart)})\n`);
-    if (item.hash) cacheState.entries[item.cacheKey] = item.hash;
-    return out;
-  } catch (err) {
-    activeNames.delete(item.label);
-    const ratchet = canAcceptByBaseline({ gate: item.gate, cacheKey: item.cacheKey, err, baselineEntries });
-    if (ratchet.accepted) {
-      process.stdout.write(`[audit-verify] ✔ ${item.label} [baseline-ratchet: ${ratchet.count}/${ratchet.limit}] (${formatDurationSec(gateStart)})\n`);
-      return '';
+function collectPendingGates({ gates, cwd, useCache, cacheEntries }) {
+  const pending = [];
+  for (let idx = 0; idx < gates.length; idx++) {
+    const gate = gates[idx];
+    if (!gate.command) {
+      process.stderr.write('Gate sem comando\n');
+      process.exit(1);
     }
-    if (!controller.signal.aborted) {
-      process.stderr.write(`[audit-verify] ✖ ${item.label} (${formatDurationSec(gateStart)})\n`);
-      controller.abort();
+    const label = gate.name || `Gate ${idx + 1}`;
+    const cacheKey = `${label}::${gate.command}`;
+    const hash = useCache ? computeGateScopeHash(cwd, gate) : null;
+    if (useCache && hash && typeof cacheEntries[cacheKey] === 'string' && cacheEntries[cacheKey] === hash) {
+      process.stdout.write(`[audit-verify] ✔ ${label} (cached)\n`);
+      continue;
     }
-    throw err;
+    pending.push({ gate, label, cacheKey, hash });
   }
-}
-
-async function runGatesParallel({ pendingGates, currentIssueId, cacheState, baselineEntries, cwd }) {
-  const controller = new AbortController();
-  const startedAt = Date.now();
-  const activeNames = new Set(pendingGates.map((item) => item.label));
-  process.stdout.write(`[audit-verify] ▶ Iniciando ${pendingGates.length} gate(s): ${Array.from(activeNames).join(', ')}\n`);
-  const timer = setInterval(() => {
-    if (activeNames.size > 0) {
-      process.stdout.write(`[audit-verify] ⏳ Aguardando (${formatDurationSec(startedAt)}): ${Array.from(activeNames).join(', ')}\n`);
-    }
-  }, HEARTBEAT_INTERVAL_MS);
-  timer.unref();
-  try {
-    const outputs = await Promise.all(
-      pendingGates.map((item) => executeParallelGateItem({ item, cwd, controller, activeNames, cacheState, baselineEntries }))
-    );
-    for (const out of outputs) {
-      if (out) process.stdout.write(out);
-    }
-  } catch (err) {
-    reportGateFailure(err, currentIssueId);
-  } finally {
-    clearInterval(timer);
-    saveGateCache(cacheState.cachePath, cacheState.entries);
-  }
-}
-
-function runGatesSerial({ pending, currentIssueId, cacheState, baselineEntries, cwd }) {
-  for (const item of pending) {
-    const gateStart = Date.now();
-    process.stdout.write(`[audit-verify] ▶ ${item.label}\n`);
-    try {
-      const out = runGateCommand(item.gate.command, cwd);
-      process.stdout.write(`[audit-verify] ✔ ${item.label} (${formatDurationSec(gateStart)})\n`);
-      if (out) process.stdout.write(out);
-      if (item.hash) cacheState.entries[item.cacheKey] = item.hash;
-    } catch (err) {
-      const ratchet = canAcceptByBaseline({ gate: item.gate, cacheKey: item.cacheKey, err, baselineEntries });
-      if (ratchet.accepted) {
-        process.stdout.write(`[audit-verify] ✔ ${item.label} [baseline-ratchet: ${ratchet.count}/${ratchet.limit}] (${formatDurationSec(gateStart)})\n`);
-        continue;
-      }
-      process.stderr.write(`[audit-verify] ✖ ${item.label} (${formatDurationSec(gateStart)})\n`);
-      saveGateCache(cacheState.cachePath, cacheState.entries);
-      reportGateFailure(err, currentIssueId);
-    }
-  }
-  saveGateCache(cacheState.cachePath, cacheState.entries);
+  return pending;
 }
 
 async function processGates(gates, currentIssueId, options = {}) {
   const parallel = options.parallel !== false;
   const useCache = options.useCache !== false;
   const cwd = options.repoRoot ?? process.cwd();
+  const config = options.config ?? {};
   const baselineEntries = loadBaselineFile(cwd).entries;
-  for (const gate of gates) {
-    if (!gate.command) {
-      process.stderr.write('Gate sem comando\n');
-      process.exit(1);
-    }
+  const cacheState = loadGateCache(cwd);
+  const pending = collectPendingGates({ gates, cwd, useCache, cacheEntries: cacheState.entries });
+  if (pending.length === 0) return { perfWarnings: [] };
+
+  const shared = {
+    cacheState,
+    cwd,
+    config,
+    saveCache: saveGateCache,
+    canAcceptByBaseline: (p) => canAcceptByBaseline({ ...p, baselineEntries }),
+    onFailure: (err) => reportGateFailure(err, currentIssueId),
+  };
+  const { staticWave, testWave } = partitionGateWaves(pending);
+  const perfWarnings = [];
+  if (staticWave.length > 0) {
+    const runner = parallel && staticWave.length > 1 ? runWaveParallel : runWaveSerial;
+    perfWarnings.push(...await runner({ ...shared, waveGates: staticWave, waveLabel: 'Onda 1 (estáticos)' }));
   }
-  const cacheState = useCache ? loadGateCache(cwd) : { cachePath: null, entries: {} };
-  const pending = [];
-  for (let idx = 0; idx < gates.length; idx++) {
-    const gate = gates[idx];
-    const label = gate.name || `Gate ${idx + 1}`;
-    const cacheKey = `${label}::${gate.command}`;
-    const hash = useCache ? computeGateScopeHash(cwd, gate) : null;
-    if (useCache && hash && cacheState.entries[cacheKey] === hash) {
-      process.stdout.write(`[audit-verify] ✔ ${label} (cached)\n`);
-      continue;
-    }
-    pending.push({ gate, label, cacheKey, hash });
+  if (testWave.length > 0) {
+    perfWarnings.push(...await runWaveSerial({ ...shared, waveGates: testWave, waveLabel: 'Onda 2 (testes)' }));
   }
-  if (pending.length === 0) return;
-  if (!parallel || pending.length === 1) {
-    runGatesSerial({ pending, currentIssueId, cacheState, baselineEntries, cwd });
-    return;
-  }
-  await runGatesParallel({ pendingGates: pending, currentIssueId, cacheState, baselineEntries, cwd });
+  return { perfWarnings };
 }
 
 function isAegisSourceRepository(rootDir) {
@@ -629,7 +535,7 @@ function runCrossCuttingSensors(repoRoot) {
   };
 }
 
-function assertPostGateChecks({ repoRoot, sensors, mutationRes }) {
+function assertWave0Sensors(sensors) {
   if (!sensors.ruleBudget.ok) process.exit(1);
   if (!sensors.threatRes.ok) {
     process.stderr.write(`${JSON.stringify({ event: 'threat_surface_failed', ...sensors.threatRes })}\n`);
@@ -639,6 +545,9 @@ function assertPostGateChecks({ repoRoot, sensors, mutationRes }) {
   if (!sensors.testIntegrityRes.ok) failWithRemediationList('test_integrity_failed', sensors.testIntegrityRes.violations);
   if (!sensors.mcpRes.ok) failWithRemediationList('mcp_config_audit_failed', sensors.mcpRes.violations);
   if (!sensors.hallmarkRes.ok) failWithRemediationList('hallmark_ui_failed', sensors.hallmarkRes.violations);
+}
+
+function assertPostGateChecks({ repoRoot, sensors, mutationRes, perfWarnings = [] }) {
   if (!mutationRes.ok) failWithRemediationList('differential_mutation_failed', mutationRes.violations);
 
   const allWarnings = [
@@ -647,6 +556,7 @@ function assertPostGateChecks({ repoRoot, sensors, mutationRes }) {
     ...(sensors.mcpRes.warnings ?? []),
     ...(sensors.hallmarkRes.warnings ?? []),
     ...(mutationRes.warnings ?? []),
+    ...perfWarnings,
   ];
   for (const warn of allWarnings) process.stderr.write(`[WARN] ${warn}\n`);
   if (sensors.skillsBudget.warn === true) process.stderr.write('[WARN] Limite de skills excedido\n');
@@ -661,18 +571,22 @@ async function main() {
 
   const { config, gates } = loadVerifiedConfig(repoRoot);
   if (process.argv.includes('--baseline')) return runBaselineCapture(gates, repoRoot);
+
+  // Onda 0 (Fail-Fast in-process < 1s): aborta antes de disparar gates externos se houver violação determinística
+  const sensors = runCrossCuttingSensors(repoRoot);
+  assertWave0Sensors(sensors);
+
   const issueArgIdx = process.argv.indexOf('--issue');
   const issueId = issueArgIdx >= 0 ? String(process.argv[issueArgIdx + 1] ?? '') : '';
   const gateOpts = {
     parallel: !process.argv.includes('--serial') && config.parallelGates !== false,
     useCache: !process.argv.includes('--no-cache') && config.gateCache !== false,
     repoRoot,
+    config,
   };
-  const gatesPromise = processGates(gates, issueId, gateOpts);
-  const sensors = runCrossCuttingSensors(repoRoot);
-  await gatesPromise;
+  const { perfWarnings } = await processGates(gates, issueId, gateOpts);
   const mutationRes = runDifferentialMutationCheck({ repoRoot });
-  assertPostGateChecks({ repoRoot, sensors, mutationRes });
+  assertPostGateChecks({ repoRoot, sensors, mutationRes, perfWarnings });
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

@@ -13,16 +13,23 @@ import { checkLivingDocsHealth } from '../../templates/scripts/living-docs-check
 import { auditMcpAndGovernanceConfigs } from '../../templates/scripts/mcp-config-audit.mjs';
 import { generateReviewDossier } from '../../templates/scripts/review.mjs';
 import { analyzeTestDiffIntegrity } from '../../templates/scripts/test-integrity-guard.mjs';
+import { createGitSeedFactory, removeTempDirSafe } from './helpers/git-seed.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const REPO_ROOT = path.resolve(path.dirname(__filename), '..', '..');
 const INIT_SCRIPT = path.join(REPO_ROOT, 'bin', 'init-harness.mjs');
 const SCAN_CLEAN_CODE = path.join(REPO_ROOT, 'skills', 'sovereign', 'clean-code-audit', 'scripts', 'scan-clean-code.mjs');
 
+const emptyGitSeed = createGitSeedFactory({
+  prefix: 'aegis-sensors-seed-',
+  initialCommit: false,
+  userEmail: 'aegis@example.com',
+});
+
 function initGitRepo(dir) {
-  execFileSync('git', ['init'], { cwd: dir, stdio: 'ignore', shell: false });
-  execFileSync('git', ['config', 'user.email', 'aegis@example.com'], { cwd: dir, stdio: 'ignore', shell: false });
-  execFileSync('git', ['config', 'user.name', 'Aegis Test'], { cwd: dir, stdio: 'ignore', shell: false });
+  const cloned = emptyGitSeed.clone('aegis-sensors-clone-');
+  fs.cpSync(path.join(cloned, '.git'), path.join(dir, '.git'), { recursive: true, force: true });
+  removeTempDirSafe(cloned);
 }
 
 function commitAll(dir, message) {
@@ -41,7 +48,8 @@ describe('Sensores Determinísticos Transversais v2.2 (BDD-01..BDD-06 / GF-01..G
   after(() => {
     if (prevOffline === undefined) delete process.env.AEGIS_FINOPS_OFFLINE;
     else process.env.AEGIS_FINOPS_OFFLINE = prevOffline;
-    for (const dir of tempDirs) fs.rmSync(dir, { recursive: true, force: true });
+    emptyGitSeed.cleanup();
+    for (const dir of tempDirs) removeTempDirSafe(dir);
   });
 
   it('BDD-01: bloqueia Test Tampering (.skip/.only mesmo após URL http:// e esvaziamento de asserts) e gera matriz BDD-ID', () => {

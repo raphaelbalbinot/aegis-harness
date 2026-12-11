@@ -11,7 +11,7 @@
     "node": ">=20.0.0"
   },
   "scripts": {
-    "test": "node --test --test-concurrency=8 tests/governance/*.test.mjs",
+    "test": "node scripts/run-tests.mjs",
     "simulate": "node scripts/simulate-efficacy.mjs",
     "sync:skills": "node scripts/sync-skills.mjs",
     "dogfood:skills": "node scripts/dogfood-skills.mjs",

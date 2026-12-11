@@ -1,5 +1,5 @@
 KB_SNAPSHOT: UNPINNED
-<!-- aegis-surface-hash: d8e171b0df05336f -->
+<!-- aegis-surface-hash: 128ee051e9d4090f -->
 # 🛡️ Modelo de Ameaças Vivo (Living Threat Model) — Aegis Harness
 
 - **Projeto:** `aegis-harness`
@@ -21,7 +21,7 @@ Intent: PRODUCTION
 - **TA-03:** Comando malformado ou entrada não confiável em `harness.config.json` / argumentos CLI tentando injeção de comandos no *host* (`CWE-78`).
 
 ## Ativos de Alto Risco (Risk Tiers)
-- **`CRITICAL`:** `templates/scripts/aegis-runtime-core.mjs`, `templates/scripts/aegis-hook-guard.mjs`, `templates/scripts/audit-verify.mjs`, `templates/scripts/review.mjs`, `templates/scripts/goldfish-verifier.mjs`, `templates/scripts/plan-collision.mjs`, `templates/scripts/aegis-diff-mutator.mjs`, `bin/init-harness.mjs`, `bin/lib/git-hooks.mjs`, `bin/lib/skill-sync.mjs`, `<agentDir>/scripts/` e `sources.manifest.json`.
+- **`CRITICAL`:** `templates/scripts/aegis-runtime-core.mjs`, `templates/scripts/aegis-hook-guard.mjs`, `templates/scripts/audit-verify.mjs`, `templates/scripts/aegis-gate-runner.mjs`, `templates/scripts/review.mjs`, `templates/scripts/goldfish-verifier.mjs`, `templates/scripts/plan-collision.mjs`, `templates/scripts/aegis-diff-mutator.mjs`, `bin/init-harness.mjs`, `bin/lib/git-hooks.mjs`, `bin/lib/skill-sync.mjs`, `<agentDir>/scripts/` e `sources.manifest.json`.
 - **`STANDARD`:** `templates/AGENTS.template.md`, `templates/rules/*.md`, `skills/sovereign/*` e `templates/scripts/compare-roi.mjs`.
 - **`LOW_CRITICALITY`:** `docs/presentation/*`, `README*.md` e *fixtures* de teste.
 
@@ -32,7 +32,7 @@ Intent: PRODUCTION
 | ID | Risco / CWE | Impacto | Controle Mitigador Obrigatório | Vacina Automática (Guardrail / Teste) |
 | :--- | :--- | :--- | :--- | :--- |
 | TM-CORE-01 | CWE-284 / OWASP ASI02: Agência Excessiva e Burla de Portões | Crítico | Interceptação física `PreToolUse` + `.git/hooks/pre-commit` exigindo carimbos criptográficos. | `builtin:aegis-hook-guard` |
-| TM-CORE-02 | CWE-78 / CWE-88: Injeção de Comandos em Subprocessos | Crítico | Execução estrita via `execFile`/`execFileSync` sem *shell* e lista branca `ALLOWED_BINS`. | `builtin:audit-verify` |
+| TM-CORE-02 | CWE-78 / CWE-88: Injeção de Comandos em Subprocessos | Crítico | Execução estrita via `spawn`/`execFile`/`execFileSync` sem *shell* (`aegis-gate-runner.mjs` / `audit-verify.mjs`), lista branca `ALLOWED_BINS` e encerramento seguro de árvore de processos no watchdog. | `builtin:audit-verify` |
 | TM-CORE-03 | CWE-22: Path Traversal e Edição Fora de Escopo | Crítico | *Hard Sandbox* SHA-256 por fatia DAG e canonicalização de caminhos. | `builtin:aegis-hook-guard` |
 | TM-CORE-04 | CWE-74 / OWASP ASI01: Prompt Injection e *Context Bloat* | Alto | Teto constitucional `< 22 KB` e auditoria em duas linhas (`skill-studio`). | `builtin:scan-clean-code` |
 | TM-CORE-05 | CWE-400 / OWASP LLM10: Consumo Irrestrito de Recursos/API | Alto | Portões determinísticos locais (0 *tokens*) e telemetria FinOps recursiva. | `builtin:ast-grep` |

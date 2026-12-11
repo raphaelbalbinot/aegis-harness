@@ -3,8 +3,9 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { describe, it } from 'node:test';
+import { after, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { createGitSeedFactory } from './helpers/git-seed.mjs';
 import { parseAegisCommitArgs, runAegisCommit } from '../../templates/scripts/aegis-commit.mjs';
 import { aggregateStepsIntoBuckets, loadLatestConversationSteps } from '../../templates/scripts/aegis-finops-telemetry.mjs';
 import * as compareRoiModule from '../../templates/scripts/compare-roi.mjs';
@@ -49,20 +50,22 @@ const TEMPLATE_HISTORY_DOC = [
   '',
 ].join('\n');
 
+const compareTrackedSeed = createGitSeedFactory({
+  prefix: 'aegis-compare-seed-tracked-',
+  files: { '.gitignore': 'scratch/\n', 'docs/FINOPS_HISTORY.md': TEMPLATE_HISTORY_DOC, 'README.md': '# temp repo\n' },
+  commitMessage: 'chore: init',
+  userEmail: 'test@aegis.local',
+});
+const compareIgnoredSeed = createGitSeedFactory({
+  prefix: 'aegis-compare-seed-ignored-',
+  files: { '.gitignore': 'scratch/\ndocs/FINOPS_HISTORY.md\n', 'README.md': '# temp repo\n' },
+  untrackedFiles: { 'docs/FINOPS_HISTORY.md': TEMPLATE_HISTORY_DOC },
+  commitMessage: 'chore: init',
+  userEmail: 'test@aegis.local',
+});
+
 function initTempGitRepo(prefix, { ignoreHistory = false } = {}) {
-  const repoDir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
-  execFileSync('git', ['init'], { cwd: repoDir, shell: false, stdio: 'ignore' });
-  execFileSync('git', ['config', 'user.email', 'test@aegis.local'], { cwd: repoDir, shell: false, stdio: 'ignore' });
-  execFileSync('git', ['config', 'user.name', 'Aegis Test'], { cwd: repoDir, shell: false, stdio: 'ignore' });
-  const gitignore = ignoreHistory ? 'scratch/\ndocs/FINOPS_HISTORY.md\n' : 'scratch/\n';
-  fs.writeFileSync(path.join(repoDir, '.gitignore'), gitignore, 'utf8');
-  fs.mkdirSync(path.join(repoDir, 'docs'), { recursive: true });
-  fs.writeFileSync(path.join(repoDir, 'docs', 'FINOPS_HISTORY.md'), TEMPLATE_HISTORY_DOC, 'utf8');
-  fs.writeFileSync(path.join(repoDir, 'README.md'), '# temp repo\n', 'utf8');
-  execFileSync('git', ['add', '.gitignore', 'README.md'], { cwd: repoDir, shell: false, stdio: 'ignore' });
-  if (!ignoreHistory) execFileSync('git', ['add', 'docs/FINOPS_HISTORY.md'], { cwd: repoDir, shell: false, stdio: 'ignore' });
-  execFileSync('git', ['commit', '-m', 'chore: init'], { cwd: repoDir, shell: false, stdio: 'ignore' });
-  return repoDir;
+  return (ignoreHistory ? compareIgnoredSeed : compareTrackedSeed).clone(prefix);
 }
 
 function writeSyntheticTranscript({ brainDir, id, steps, fileName = 'transcript.jsonl' }) {
@@ -688,5 +691,10 @@ describe('aegis-commit.mjs — Commit Cirúrgico Único + FinOps Pré-Commit (BD
       fs.rmSync(repoDir, { recursive: true, force: true });
       fs.rmSync(brainDir, { recursive: true, force: true });
     }
+  });
+
+  after(() => {
+    compareTrackedSeed.cleanup();
+    compareIgnoredSeed.cleanup();
   });
 });

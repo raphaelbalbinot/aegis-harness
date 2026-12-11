@@ -21,24 +21,23 @@ import {
   resolveHeadCommitInfo,
   runPostCommitFinOpsRecorder,
 } from '../../templates/scripts/finops-watermark.mjs';
+import { createGitSeedFactory, removeTempDirSafe } from './helpers/git-seed.mjs';
 
 const REPO_ROOT_SRC = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', '..');
 const TEMPLATE_HISTORY_DOC = `# FinOps History\n\n<!-- FINOPS-HISTORY:ROWS -->\n| Data | Cenário | Entrega | Chamadas | Subagentes | Input Novo | Cache Hit % | Output | Custo Real (US$) | Defeitos | Tempo (s) | Desvios (%) | Testes |\n| :--- | :---: | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |\n`;
 
+const trackedRepoSeed = createGitSeedFactory({
+  prefix: 'aegis-finops-seed-tracked-',
+  files: { '.gitignore': 'scratch/\n', 'docs/FINOPS_HISTORY.md': TEMPLATE_HISTORY_DOC, 'README.md': '# test\n' },
+});
+const ignoredRepoSeed = createGitSeedFactory({
+  prefix: 'aegis-finops-seed-ignored-',
+  files: { '.gitignore': 'docs/FINOPS_HISTORY.md\nscratch/\n', 'README.md': '# test\n' },
+  untrackedFiles: { 'docs/FINOPS_HISTORY.md': TEMPLATE_HISTORY_DOC },
+});
+
 function createTempGitRepo(prefix, { ignoreHistory = false } = {}) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
-  execFileSync('git', ['init'], { cwd: dir, stdio: 'ignore' });
-  execFileSync('git', ['config', 'user.email', 'aegis-test@example.com'], { cwd: dir, stdio: 'ignore' });
-  execFileSync('git', ['config', 'user.name', 'Aegis Test'], { cwd: dir, stdio: 'ignore' });
-  if (ignoreHistory) fs.writeFileSync(path.join(dir, '.gitignore'), 'docs/FINOPS_HISTORY.md\nscratch/\n', 'utf8');
-  else fs.writeFileSync(path.join(dir, '.gitignore'), 'scratch/\n', 'utf8');
-  fs.mkdirSync(path.join(dir, 'docs'), { recursive: true });
-  fs.writeFileSync(path.join(dir, 'docs', 'FINOPS_HISTORY.md'), TEMPLATE_HISTORY_DOC, 'utf8');
-  fs.writeFileSync(path.join(dir, 'README.md'), '# test\n', 'utf8');
-  execFileSync('git', ['add', '.gitignore', 'README.md'], { cwd: dir, stdio: 'ignore' });
-  if (!ignoreHistory) execFileSync('git', ['add', 'docs/FINOPS_HISTORY.md'], { cwd: dir, stdio: 'ignore' });
-  execFileSync('git', ['commit', '-m', 'chore: init repo'], { cwd: dir, stdio: 'ignore' });
-  return dir;
+  return (ignoreHistory ? ignoredRepoSeed : trackedRepoSeed).clone(prefix);
 }
 
 function installRepoFinOpsBundle(repo) {
@@ -84,7 +83,9 @@ describe('FinOps Post-Commit Watermark Auto-Recorder & Zero-Amend Integrity (GF-
   after(() => {
     if (prevOffline === undefined) delete process.env.AEGIS_FINOPS_OFFLINE;
     else process.env.AEGIS_FINOPS_OFFLINE = prevOffline;
-    for (const dir of createdDirs) fs.rmSync(dir, { recursive: true, force: true });
+    trackedRepoSeed.cleanup();
+    ignoredRepoSeed.cleanup();
+    for (const dir of createdDirs) removeTempDirSafe(dir);
   });
 
   it('1 conversa -> 2 commits sequenciais contabiliza apenas o delta (zero contagem dupla)', async () => {
