@@ -35,7 +35,7 @@ const DIAGRAM_FILE_EXT_RE = /\.(?:md|mmd|html|excalidraw)$/i;
 const DIAGRAM_SOURCES_RE = /<!--\s*aegis-diagram-sources:\s*([^>]+?)\s*-->/gi;
 const WINDOWS_DRIVE_PREFIX_RE = /^[A-Za-z]:/;
 
-const HARNESS_META_RE = /^(?:(?:\.agents?|\.claude|\.cursor|\.opencode|\.kiro|\.github|docs|rules|scratch|workspace|tests)\/|AGENTS\.md$|CLAUDE\.md$|README[^/]*\.md$|CHANGELOG\.md$|\.gitignore$|harness\.config\.json$)/i;
+const HARNESS_META_RE = /^(?:(?:\.agents?|\.claude|\.opencode|\.github|docs|rules|scratch|workspace|tests)\/|AGENTS\.md$|CLAUDE\.md$|README[^/]*\.md$|CHANGELOG\.md$|\.gitignore$|harness\.config\.json$)/i;
 
 function isAppendOnlyHeading(line) {
   return APPEND_HEADING_PATTERNS.some((rx) => rx.test(line));

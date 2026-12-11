@@ -427,4 +427,45 @@ describe('Sensor Reativo Hallmark UI (GF-07a / BDD-07 / BDD-07b)', () => {
     assert.equal(renameRes.ok, true);
     assert.equal(renameRes.skipped, true, 'Rename R não deve tratar origPath ou destino legado como novo arquivo A/??');
   });
+
+  it('Issue #2 (BDD-03 / BDD-04): audit-verify.mjs pula hallmark e livingDocs quando desabilitados e bloqueia quando habilitados em harness.config.json', () => {
+    const repo = createTempGitRepo('aegis-optin-verify-');
+    tempDirs.push(repo);
+    const auditScript = path.resolve(process.cwd(), 'templates', 'scripts', 'audit-verify.mjs');
+    fs.mkdirSync(path.join(repo, 'src'), { recursive: true });
+    fs.mkdirSync(path.join(repo, 'docs'), { recursive: true });
+    fs.writeFileSync(path.join(repo, 'src', 'ok.mjs'), 'export const ok = 1;\n', 'utf8');
+    commitAll(repo, 'chore: init');
+
+    // Novo CSS sem carimbo Hallmark + cabeçalho cronológico em docs/PRD.md
+    fs.writeFileSync(path.join(repo, 'src', 'landing.css'), 'body { color: #111; }\n', 'utf8');
+    fs.writeFileSync(path.join(repo, 'docs', 'PRD.md'), '# PRD\n## Atualização 2026-12-10\n', 'utf8');
+    const baseCfg = { gates: [{ name: 'Noop', command: 'node --version' }] };
+
+    // 1. Sem modules (ou false) -> audit-verify pula hallmark e livingDocs e aprova
+    fs.writeFileSync(path.join(repo, 'harness.config.json'), JSON.stringify(baseCfg), 'utf8');
+    execFileSync(process.execPath, [auditScript, '--root', repo, '--no-cache'], { cwd: repo, stdio: 'pipe', shell: false });
+
+    // 2. Com hallmark: true -> audit-verify executa checkHallmarkUiCompliance e bloqueia CSS sem carimbo
+    fs.writeFileSync(path.join(repo, 'harness.config.json'), JSON.stringify({ ...baseCfg, modules: { hallmark: true } }), 'utf8');
+    let hallmarkBlocked = false;
+    try {
+      execFileSync(process.execPath, [auditScript, '--root', repo, '--no-cache'], { cwd: repo, stdio: 'pipe', encoding: 'utf8', shell: false });
+    } catch (err) {
+      hallmarkBlocked = true;
+      assert.match(String(err.stderr ?? ''), /hallmark_ui_failed/);
+    }
+    assert.equal(hallmarkBlocked, true, 'audit-verify deve bloquear quando modules.hallmark = true');
+
+    // 3. Com livingDocs: true -> audit-verify executa checkLivingDocsHealth e bloqueia Anti-Tripona
+    fs.writeFileSync(path.join(repo, 'harness.config.json'), JSON.stringify({ ...baseCfg, modules: { livingDocs: true } }), 'utf8');
+    let livingDocsBlocked = false;
+    try {
+      execFileSync(process.execPath, [auditScript, '--root', repo, '--no-cache'], { cwd: repo, stdio: 'pipe', encoding: 'utf8', shell: false });
+    } catch (err) {
+      livingDocsBlocked = true;
+      assert.match(String(err.stderr ?? ''), /living_docs_failed/);
+    }
+    assert.equal(livingDocsBlocked, true, 'audit-verify deve bloquear quando modules.livingDocs = true');
+  });
 });

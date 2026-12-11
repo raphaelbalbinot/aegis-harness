@@ -28,9 +28,6 @@ const ENV_HOST_RULES = Object.freeze([
   { keys: ['CLAUDE_CODE', 'CLAUDE_CONFIG_DIR', 'CLAUDECODE'], host: 'claude' },
   { keys: ['CODEX_HOME', 'CODEX_SANDBOX'], host: 'codex' },
   { keys: ['OPENCODE', 'OPENCODE_DIR'], host: 'opencode' },
-  { keys: ['CURSOR_TRACE_ID', 'CURSOR_CLI'], host: 'cursor' },
-  { keys: ['GITHUB_COPILOT_CLI'], host: 'copilot' },
-  { keys: ['KIRO'], host: 'kiro' },
 ]);
 
 function normalizeHostName(rawHost) {

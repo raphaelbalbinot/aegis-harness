@@ -4,7 +4,7 @@
  * scripts/mcp-config-audit.mjs — Auditoria Determinística de Segurança MCP, Pinning & Unicode Stealth (OWASP ASI01/02/04)
  *
  * Detecta caracteres Unicode Bidi/Stealth (Trojan Source & Hidden Prompt Injection), padrões de Tool Poisoning
- * em `.mcp.json` / `.cursor/mcp.json` e pacotes `npx`/`uvx` sem versão semver fixada.
+ * em `.mcp.json` / `.gemini/settings.json` e pacotes `npx`/`uvx` sem versão semver fixada.
  */
 
 import crypto from 'node:crypto';
@@ -18,7 +18,7 @@ const SHELL_CHAIN_IN_CMD_RE = /[;&|`$<>]/;
 const SEMVER_PIN_RE = /.+@(?:v?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?|sha256:[0-9a-f]{64})$/i;
 const NPX_FLAG_RE = /^-/;
 
-const MCP_CONFIG_REL_PATHS = ['.mcp.json', '.cursor/mcp.json', '.gemini/settings.json'];
+const MCP_CONFIG_REL_PATHS = ['.mcp.json', '.gemini/settings.json'];
 const RULE_ROOT_FILES = ['AGENTS.md', 'CLAUDE.md'];
 const RULE_DIRS = ['rules', '.agents/rules', '.agent/rules'];
 

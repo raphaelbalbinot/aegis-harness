@@ -77,7 +77,6 @@ export function setupRecommendedMcps({ harnessRoot, targetDir, agentHost, setupM
   const missingGlobal = DEFAULT_ZERO_KEY_MCPS.filter((k) => !globalKeys.has(k));
 
   if (agentHost === 'claude' || agentHost === 'all') writeMergedConfig(path.join(targetDir, '.mcp.json'), templateConfig, globalKeys);
-  if (agentHost === 'cursor' || agentHost === 'all') writeMergedConfig(path.join(targetDir, '.cursor', 'mcp.json'), templateConfig, globalKeys);
 
   if (missingGlobal.length === 0) {
     print('✅ [MCP] MCP recomendado (chrome-devtools-mcp) já ativo globalmente.');

@@ -168,7 +168,6 @@ describe('JS/TS Zero-Deps Sensors (Architecture Boundaries & Dead Code)', () => 
         '.husky/pre-commit',
         '.githooks/pre-push',
         '.mcp.json',
-        '.cursor/mcp.json',
         '.claude/settings.json',
         'harness.config.json',
       ]) {

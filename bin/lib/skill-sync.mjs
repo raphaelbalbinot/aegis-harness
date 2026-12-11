@@ -399,6 +399,7 @@ export function consolidateSkillHubs(targetSkillsDir) {
 export function syncBootstrapSkills({ manifest, targetSkillsDir, opts, globalSkillNames, harnessRoot, print }) {
   if (opts.skipSkills) return;
   for (const upstream of manifest.upstreams ?? []) {
+    if (upstream.id === 'hallmark' && !opts.withHallmark && !opts.allSkills) continue;
     syncUpstreamSkills(upstream, targetSkillsDir, { ...opts, globalSkillNames, harnessRoot, print });
   }
   if (!opts.allSkills) consolidateSkillHubs(targetSkillsDir);

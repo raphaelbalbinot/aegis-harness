@@ -34,6 +34,7 @@ import {
   writeUpgradeDiffReport,
 } from './lib/upgrade-diff.mjs';
 import { discoverWorkspaceDirs } from '../templates/scripts/aegis-project-topology.mjs';
+import { DEFAULT_OPTIONAL_MODULES, resolveEffectiveModules } from '../templates/scripts/aegis-modules.mjs';
 import { verifyThreatSurfaceAndVaccines } from '../templates/scripts/audit-verify.mjs';
 
 export { consolidateMantisHubSkill, consolidateSkillHubs, installGitPostCommitHook, installGitPreCommitHook, migrateLegacyGitHooks };
@@ -45,12 +46,11 @@ const HARNESS_DISPLAY_VERSION = '2.3';
 const HARNESS_CONFIG_VERSION = '2.3.0';
 const MAX_TEST_DOMAINS = 8;
 
-const VALID_AGENT_HOSTS = new Set(['antigravity', 'claude', 'codex', 'opencode', 'kiro', 'cursor', 'all']);
+const VALID_AGENT_HOSTS = new Set(['antigravity', 'claude', 'codex', 'opencode', 'all']);
+const RETIRED_AGENT_HOSTS = new Set(['kiro', 'cursor']);
 const HOST_MARKERS = [
   ['claude', ['.claude', 'CLAUDE.md'], 'CLAUDE_CODE'],
   ['opencode', ['.opencode', 'opencode.json'], 'OPENCODE'],
-  ['kiro', ['.kiro'], ''],
-  ['cursor', ['.cursor'], ''],
   ['antigravity', ['.gemini', '.agents', '.agent'], ''],
   ['codex', [], 'CODEX_CLI'],
 ];
@@ -99,10 +99,22 @@ const CLI_BOOL_FLAGS = {
   '--commit': 'commit',
   '--skip-skills': 'skipSkills',
   '--with-finops': 'withFinops',
+  '--with-hallmark': 'withHallmark',
+  '--with-mutation': 'withMutation',
+  '--with-living-docs': 'withLivingDocs',
 };
 
 function cliPrint(message) {
   process.stdout.write(`${message}\n`);
+}
+
+function validateAgentCliOption(rawValue) {
+  const normalized = String(rawValue ?? '').trim().toLowerCase();
+  if (normalized === 'auto' || VALID_AGENT_HOSTS.has(normalized)) return normalized;
+  const supported = Array.from(VALID_AGENT_HOSTS).join(', ');
+  const label = normalized || '(vazio)';
+  process.stderr.write(`❌ [Aegis] Host --agent inválido: "${label}". Hosts oficiais Tier 1 suportados: ${supported} (ou auto).\n`);
+  process.exit(1);
 }
 
 function parseCliOptions(argv) {
@@ -115,7 +127,7 @@ function parseCliOptions(argv) {
       cliPrint('ℹ️  [Aegis] --strict-tools foi removido: sensores JS/TS zero-deps já são ativos por padrão e ferramentas opcionais (ast-grep/knip/depcruise) são detectadas automaticamente.');
     } else if (CLI_BOOL_FLAGS[arg]) opts[CLI_BOOL_FLAGS[arg]] = true;
     else if (arg === '--target' && argv[i + 1]) opts.target = path.resolve(argv[++i]);
-    else if (arg === '--agent' && argv[i + 1]) opts.agent = String(argv[++i]).toLowerCase();
+    else if (arg === '--agent') opts.agent = validateAgentCliOption(argv[++i]);
     else if (arg === '--runtime' && argv[i + 1]) {
       if (String(argv[++i]).toLowerCase() === 'python') {
         cliPrint('⚠️  [Aegis] --runtime python foi depreciado; o motor Aegis agora opera exclusivamente em Node.js.');
@@ -127,7 +139,7 @@ function parseCliOptions(argv) {
 }
 
 /**
- * Resolve o host agêntico do projeto alvo ('antigravity' | 'claude' | 'codex' | 'opencode' | 'kiro' | 'cursor' | 'all').
+ * Resolve o host agêntico do projeto alvo ('antigravity' | 'claude' | 'codex' | 'opencode' | 'all').
  * Exemplo: detectAgentHost(targetDir, 'antigravity') === 'antigravity'
  * @param {string} targetDir
  * @param {string} [requestedAgent]
@@ -586,25 +598,55 @@ export function installOpenCodeBridge(targetDir, { force = false } = {}) {
   copyFlatFiles(path.join(HARNESS_ROOT, 'templates', 'opencode', 'agents'), path.join(targetDir, '.opencode', 'agents'), { force, extFilter: '.md' });
 }
 
-/**
- * Instala Steering nativo do AWS Kiro em `.kiro/steering/aegis.md`.
- * Exemplo: installKiroBridge(targetDir, { force: false });
- * @param {string} targetDir
- * @param {{ force?: boolean }} [options]
- */
-export function installKiroBridge(targetDir, { force = false } = {}) {
-  copyFlatFiles(path.join(HARNESS_ROOT, 'templates', 'kiro', 'steering'), path.join(targetDir, '.kiro', 'steering'), { force, extFilter: '.md' });
+function isRegularNonSymlinkFile(absPath) {
+  try {
+    return fs.lstatSync(absPath).isFile();
+  } catch {
+    return false;
+  }
 }
 
-/**
- * Instala hooks nativos do Cursor em `.cursor/hooks.json`.
- * Exemplo: installCursorBridge(targetDir, { force: false });
- * @param {string} targetDir
- * @param {{ force?: boolean; agentDirName?: string }} [options]
- */
-export function installCursorBridge(targetDir, { force = false, agentDirName } = {}) {
-  const resolvedAgentDir = agentDirName ?? resolveAgentDirName(targetDir);
-  writeHookConfigFile(path.join(HARNESS_ROOT, 'templates', 'cursor', 'hooks.json'), path.join(targetDir, '.cursor', 'hooks.json'), { force, agentDirName: resolvedAgentDir });
+function removeDirIfEmpty(absDir) {
+  try {
+    if (fs.lstatSync(absDir).isDirectory() && fs.readdirSync(absDir).length === 0) fs.rmdirSync(absDir);
+  } catch {
+    // Diretório ausente ou não vazio
+  }
+}
+
+function isManagedCursorMcpOnly(absPath) {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(absPath, 'utf8').replace(/^\uFEFF/, ''));
+    const keys = Object.keys(parsed?.mcpServers ?? {});
+    return keys.length > 0 && keys.every((k) => k === 'chrome-devtools-mcp');
+  } catch {
+    return false;
+  }
+}
+
+function cleanupRetiredIdeArtifactsOnUpgrade(targetDir, print = cliPrint) {
+  const removed = [];
+  const cursorHooks = path.join(targetDir, '.cursor', 'hooks.json');
+  if (isRegularNonSymlinkFile(cursorHooks) && fs.readFileSync(cursorHooks, 'utf8').includes('aegis-hook-guard')) {
+    fs.rmSync(cursorHooks, { force: true });
+    removed.push('.cursor/hooks.json');
+  }
+  const cursorMcp = path.join(targetDir, '.cursor', 'mcp.json');
+  if (isRegularNonSymlinkFile(cursorMcp) && isManagedCursorMcpOnly(cursorMcp)) {
+    fs.rmSync(cursorMcp, { force: true });
+    removed.push('.cursor/mcp.json');
+  }
+  const kiroSteering = path.join(targetDir, '.kiro', 'steering', 'aegis.md');
+  if (isRegularNonSymlinkFile(kiroSteering) && /(?:aegis:managed|Aegis Engineering Harness)/i.test(fs.readFileSync(kiroSteering, 'utf8'))) {
+    fs.rmSync(kiroSteering, { force: true });
+    removed.push('.kiro/steering/aegis.md');
+  }
+  removeDirIfEmpty(path.join(targetDir, '.kiro', 'steering'));
+  removeDirIfEmpty(path.join(targetDir, '.kiro'));
+  removeDirIfEmpty(path.join(targetDir, '.cursor'));
+  if (removed.length > 0) {
+    print(`ℹ️  [Aegis --upgrade] Suporte a Kiro/Cursor foi removido (hosts oficiais Tier 1: antigravity, claude, codex, opencode). Removidos artefatos gerenciados: ${removed.join(', ')}.`);
+  }
 }
 
 async function reconcileMarkdownOnUpgrade({ targetPath, relPath, templateContent, force, upgrade, interactive, diffs }) {
@@ -720,23 +762,49 @@ function reconcileJsSensorGates(gates, stackGates) {
   return result;
 }
 
-function backfillMissingGatesOnUpgrade(cfgPath, stack, { agentDirName = '.agents', explicitAgentHost = '' } = {}) {
+function readExistingHarnessConfig(targetDir) {
+  const cfgPath = path.join(targetDir, 'harness.config.json');
+  if (!fs.existsSync(cfgPath)) return null;
+  try {
+    const parsed = JSON.parse(fs.readFileSync(cfgPath, 'utf8').replace(/^\uFEFF/, ''));
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function hasLegacyFinopsArtifacts(targetDir, agentDirName) {
+  return fs.existsSync(path.join(targetDir, 'configs', 'finops-pricing.json'))
+    || fs.existsSync(path.join(targetDir, agentDirName, 'scripts', 'compare-roi.mjs'));
+}
+
+function resolveUpgradedAgentHost(existingAgentHost, explicitAgentHost) {
+  if (explicitAgentHost) return explicitAgentHost;
+  const retired = typeof existingAgentHost === 'string' && RETIRED_AGENT_HOSTS.has(existingAgentHost.toLowerCase());
+  if (!retired) return '';
+  cliPrint(`ℹ️  [Aegis --upgrade] agentHost legado "${existingAgentHost}" migrado para "all" (hosts Tier 1: antigravity, claude, codex, opencode).`);
+  return 'all';
+}
+
+function migrateGateEntry(gate, agentDirName, managedNames) {
+  if (!gate || typeof gate.command !== 'string') return gate;
+  return { ...gate, command: migrateLegacyGateCommand(gate.command, agentDirName, managedNames) };
+}
+
+function backfillMissingGatesOnUpgrade(cfgPath, stack, { agentDirName = '.agents', explicitAgentHost = '', effectiveModules = DEFAULT_OPTIONAL_MODULES } = {}) {
   try {
     const existing = JSON.parse(fs.readFileSync(cfgPath, 'utf8').replace(/^\uFEFF/, ''));
     if (!existing || typeof existing !== 'object') return;
     const managedNames = getManagedScriptNames();
     const rawGates = Array.isArray(existing.gates) && existing.gates.length > 0 ? existing.gates : stack.gates;
-    const migratedGates = rawGates.map((gate) => (
-      gate && typeof gate.command === 'string'
-        ? { ...gate, command: migrateLegacyGateCommand(gate.command, agentDirName, managedNames) }
-        : gate
-    ));
-    const reconciledGates = reconcileJsSensorGates(migratedGates, stack.gates ?? []);
+    const migratedGates = rawGates.map((gate) => migrateGateEntry(gate, agentDirName, managedNames));
+    const nextAgentHost = resolveUpgradedAgentHost(existing.agentHost, explicitAgentHost);
     const nextCfg = {
       ...existing,
       ...(typeof existing.version === 'string' ? { version: HARNESS_CONFIG_VERSION } : {}),
-      ...(explicitAgentHost ? { agentHost: explicitAgentHost } : {}),
-      gates: reconciledGates,
+      ...(nextAgentHost ? { agentHost: nextAgentHost } : {}),
+      modules: { ...DEFAULT_OPTIONAL_MODULES, ...effectiveModules },
+      gates: reconcileJsSensorGates(migratedGates, stack.gates ?? []),
     };
     const serialized = JSON.stringify(nextCfg, null, 2);
     if (serialized !== JSON.stringify(existing, null, 2)) writeTextResilient(cfgPath, serialized);
@@ -745,7 +813,7 @@ function backfillMissingGatesOnUpgrade(cfgPath, stack, { agentDirName = '.agents
   }
 }
 
-function createHarnessConfigObject(stack, agentHost) {
+function createHarnessConfigObject(stack, agentHost, modules = DEFAULT_OPTIONAL_MODULES) {
   return {
     harness: 'aegis-harness',
     version: HARNESS_CONFIG_VERSION,
@@ -753,18 +821,19 @@ function createHarnessConfigObject(stack, agentHost) {
     agentHost,
     language: stack.language,
     stackSummary: stack.stackSummary,
+    modules: { ...DEFAULT_OPTIONAL_MODULES, ...modules },
     testDomains: stack.testDomains,
     blastRadius: { securityPatterns: [] },
     gates: stack.gates,
   };
 }
 
-async function writeHarnessAndConstitution(targetDir, stack, { force = false, upgrade = false, interactive = false, agentHost = 'all', explicitAgentHost = '', agentDirName = '.agents', diffs = [] } = {}) {
+async function writeHarnessAndConstitution(targetDir, stack, { force = false, upgrade = false, interactive = false, agentHost = 'all', explicitAgentHost = '', agentDirName = '.agents', effectiveModules = DEFAULT_OPTIONAL_MODULES, diffs = [] } = {}) {
   const cfgPath = path.join(targetDir, 'harness.config.json');
   if (!fs.existsSync(cfgPath) || force) {
-    writeTextResilient(cfgPath, JSON.stringify(createHarnessConfigObject(stack, agentHost), null, 2));
+    writeTextResilient(cfgPath, JSON.stringify(createHarnessConfigObject(stack, agentHost, effectiveModules), null, 2));
   } else if (upgrade) {
-    backfillMissingGatesOnUpgrade(cfgPath, stack, { agentDirName, explicitAgentHost });
+    backfillMissingGatesOnUpgrade(cfgPath, stack, { agentDirName, explicitAgentHost, effectiveModules });
   }
   const tpl = fs.readFileSync(path.join(HARNESS_ROOT, 'templates', 'AGENTS.template.md'), 'utf8');
   await reconcileMarkdownOnUpgrade({
@@ -781,8 +850,6 @@ async function writeHarnessAndConstitution(targetDir, stack, { force = false, up
 function installHostBridges({ opts, stack, agentHost, agentDirName, forceMotor }) {
   if (agentHost === 'claude' || agentHost === 'all') installMultiAgentBridge(opts.target, stack, { force: forceMotor, agentDirName });
   if (agentHost === 'opencode' || agentHost === 'all') installOpenCodeBridge(opts.target, { force: forceMotor });
-  if (agentHost === 'kiro' || agentHost === 'all') installKiroBridge(opts.target, { force: forceMotor });
-  if (agentHost === 'cursor' || agentHost === 'all') installCursorBridge(opts.target, { force: forceMotor, agentDirName });
 }
 
 function reportUpgradeDiffs(targetDir, upgradeDiffs) {
@@ -823,48 +890,77 @@ function ensureScratchGitignored(targetDir) {
   writeTextResilient(gitignorePath, `${prefix}scratch/\n`);
 }
 
-async function installCoreArtifacts({ opts, stack, agentHost, agentDirName, forceMotor, upgradeDiffs }) {
+async function installCoreArtifacts({ opts, stack, agentHost, agentDirName, forceMotor, effectiveModules, upgradeDiffs }) {
   const wasThreatClean = capturePreUpgradeThreatState(opts);
+  const withFinops = Boolean(effectiveModules.finops);
   ensureScratchGitignored(opts.target);
-  copyTemplateScripts(opts.target, { force: forceMotor, hasPython: Boolean(stack.hasPython), withFinops: Boolean(opts.withFinops), agentDirName });
+  copyTemplateScripts(opts.target, { force: forceMotor, hasPython: Boolean(stack.hasPython), withFinops, agentDirName });
   if (forceMotor) {
     cleanupDuplicateSiblingHooks(opts.target, agentDirName);
   }
   if (opts.upgrade) {
     cleanupLegacyRootScripts(opts.target);
     cleanupRetiredManagedScripts(opts.target, agentDirName);
+    cleanupRetiredIdeArtifactsOnUpgrade(opts.target);
   }
-  installDocsAndConfigs(opts.target, stack, { force: opts.force, upgrade: opts.upgrade, forceHooks: forceMotor, withFinops: Boolean(opts.withFinops), agentDirName });
+  installDocsAndConfigs(opts.target, stack, { force: opts.force, upgrade: opts.upgrade, forceHooks: forceMotor, withFinops, agentDirName });
   await installModularRules(opts.target, { force: opts.force, upgrade: opts.upgrade, interactive: opts.interactive, diffs: upgradeDiffs });
   const explicitAgentHost = opts.agent !== 'auto' ? agentHost : '';
-  await writeHarnessAndConstitution(opts.target, stack, { force: opts.force, upgrade: opts.upgrade, interactive: opts.interactive, agentHost, explicitAgentHost, agentDirName, diffs: upgradeDiffs });
+  await writeHarnessAndConstitution(opts.target, stack, { force: opts.force, upgrade: opts.upgrade, interactive: opts.interactive, agentHost, explicitAgentHost, agentDirName, effectiveModules, diffs: upgradeDiffs });
   installHostBridges({ opts, stack, agentHost, agentDirName, forceMotor });
   resyncThreatHashIfClean(opts.target, wasThreatClean);
 }
 
-async function runBootstrapCli() {
-  const opts = parseCliOptions(process.argv);
-  const gitState = inspectGitBootstrapState(opts.target);
-  const forceMotor = opts.force || opts.upgrade;
-  const agentHost = detectAgentHost(opts.target, opts.agent);
+function resolveBootstrapContext(argv) {
+  const opts = parseCliOptions(argv);
   const agentDirName = resolveAgentDirName(opts.target);
-  const stack = detectProjectStack(opts.target, { agentDirName });
+  const existingConfig = opts.force ? null : readExistingHarnessConfig(opts.target);
+  const effectiveModules = resolveEffectiveModules({
+    existingConfig,
+    cliOpts: opts,
+    hasLegacyFinops: !opts.force && hasLegacyFinopsArtifacts(opts.target, agentDirName),
+  });
+  const effectiveOpts = {
+    ...opts,
+    withFinops: effectiveModules.finops,
+    withHallmark: effectiveModules.hallmark,
+    withMutation: effectiveModules.mutation,
+    withLivingDocs: effectiveModules.livingDocs,
+  };
+  return {
+    effectiveOpts,
+    effectiveModules,
+    agentDirName,
+    agentHost: detectAgentHost(opts.target, opts.agent),
+    forceMotor: opts.force || opts.upgrade,
+    gitState: inspectGitBootstrapState(opts.target),
+    stack: detectProjectStack(opts.target, { agentDirName }),
+  };
+}
+
+function syncSkillsAndWarnDuplicates(targetDir, agentDirName, effectiveOpts) {
   const manifest = JSON.parse(fs.readFileSync(path.join(HARNESS_ROOT, 'sources.manifest.json'), 'utf8'));
   const globalSkillNames = collectInstalledGlobalSkillNames();
-  const targetSkillsDir = path.join(opts.target, agentDirName, 'skills');
+  const targetSkillsDir = path.join(targetDir, agentDirName, 'skills');
   fs.mkdirSync(targetSkillsDir, { recursive: true });
-  syncBootstrapSkills({ manifest, targetSkillsDir, opts, globalSkillNames, harnessRoot: HARNESS_ROOT, print: cliPrint });
+  syncBootstrapSkills({ manifest, targetSkillsDir, opts: effectiveOpts, globalSkillNames, harnessRoot: HARNESS_ROOT, print: cliPrint });
   const colliding = fs.readdirSync(targetSkillsDir).filter((name) => globalSkillNames.has(name));
-  if (colliding.length > 0 && !opts.skipGlobalDuplicates) {
+  if (colliding.length > 0 && !effectiveOpts.skipGlobalDuplicates) {
     cliPrint(`ℹ️  [Context Budget] Skills presentes também em ~/.gemini/config: ${colliding.join(', ')} (use --skip-global-duplicates em dev local se desejar).`);
   }
+}
+
+async function runBootstrapCli() {
+  const ctx = resolveBootstrapContext(process.argv);
+  const { effectiveOpts, effectiveModules, agentDirName, agentHost, forceMotor, gitState, stack } = ctx;
+  syncSkillsAndWarnDuplicates(effectiveOpts.target, agentDirName, effectiveOpts);
   const upgradeDiffs = [];
-  await installCoreArtifacts({ opts, stack, agentHost, agentDirName, forceMotor, upgradeDiffs });
-  setupRecommendedMcps({ harnessRoot: HARNESS_ROOT, targetDir: opts.target, agentHost, setupMcp: opts.setupMcp, mcpGlobalPath: opts.mcpGlobalPath, print: cliPrint });
-  finalizeBootstrapGitState({ targetDir: opts.target, opts, gitState, displayVersion: HARNESS_DISPLAY_VERSION, agentDirName, managedScriptNames: getManagedScriptNames(), print: cliPrint });
-  reportUpgradeDiffs(opts.target, upgradeDiffs);
-  cliPrint(`🎉 [Aegis Harness v${HARNESS_DISPLAY_VERSION} | host=${agentHost} | stack=${stack.language}] ${opts.upgrade ? 'Upgrade do motor concluído' : 'Instalação concluída'} em ${opts.target}!`);
-  const optionalToolsHint = formatOptionalToolsHint(opts.target);
+  await installCoreArtifacts({ opts: effectiveOpts, stack, agentHost, agentDirName, forceMotor, effectiveModules, upgradeDiffs });
+  setupRecommendedMcps({ harnessRoot: HARNESS_ROOT, targetDir: effectiveOpts.target, agentHost, setupMcp: effectiveOpts.setupMcp, mcpGlobalPath: effectiveOpts.mcpGlobalPath, print: cliPrint });
+  finalizeBootstrapGitState({ targetDir: effectiveOpts.target, opts: effectiveOpts, gitState, displayVersion: HARNESS_DISPLAY_VERSION, agentDirName, managedScriptNames: getManagedScriptNames(), print: cliPrint });
+  reportUpgradeDiffs(effectiveOpts.target, upgradeDiffs);
+  cliPrint(`🎉 [Aegis Harness v${HARNESS_DISPLAY_VERSION} | host=${agentHost} | stack=${stack.language}] ${effectiveOpts.upgrade ? 'Upgrade do motor concluído' : 'Instalação concluída'} em ${effectiveOpts.target}!`);
+  const optionalToolsHint = formatOptionalToolsHint(effectiveOpts.target);
   if (optionalToolsHint) cliPrint(optionalToolsHint);
 }
 

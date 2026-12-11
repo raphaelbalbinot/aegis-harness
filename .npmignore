@@ -5,9 +5,7 @@
 /.hallmark/
 /.agents/
 /.claude/
-/.cursor/
 /.opencode/
-/.kiro/
 /AGENTS.md
 /CLAUDE.md
 /harness.config.json

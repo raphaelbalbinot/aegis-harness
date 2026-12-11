@@ -2,7 +2,7 @@
 /**
  * templates/scripts/aegis-hook-guard.mjs — Fiscal Determinístico Multi-IDE do Aegis Harness
  *
- * Protege `PreToolUse` (Antigravity, Claude Code, Cursor), `--pre-commit` e `--check-rules`
+ * Protege `PreToolUse` (Antigravity, Claude Code, Codex CLI, OpenCode), `--pre-commit` e `--check-rules`
  * com política fail-closed, Shell Write & Bypass Guard (GF-03), Goldfish universal (I-01)
  * e verificação criptográfica de blobs via `aegis-runtime-core.mjs` (GF-01/GF-06/GF-07/GF-08).
  */
@@ -40,8 +40,8 @@ const MIN_MULTI_SLICE_COUNT = 2;
 const MIN_DAG_SLICES_FOR_BDD_CHECK = 3;
 const MANAGED_HEADER_READ_BYTES = 2048;
 const MANAGED_MARKER_RE = /^(?:\uFEFF)?\s*(?:<!--\s*aegis:managed\b|#\s*aegis:managed\b)/im;
-const MANAGED_SURFACE_RE = /^(?:AGENTS\.md|CLAUDE\.md|\.agents?\/rules\/[^/]+\.md|\.github\/ISSUE_TEMPLATE\/.+|\.kiro\/steering\/[^/]+\.md)$/i;
-const INLINE_MANAGED_CANDIDATE_RE = /[A-Za-z0-9_./\\:-]*(?:AGENTS\.md|CLAUDE\.md|\.agents?[/\\]rules[/\\][^\s"'`();,]+|\.github[/\\]ISSUE_TEMPLATE[/\\][^\s"'`();,]+|\.kiro[/\\]steering[/\\][^\s"'`();,]+)/gi;
+const MANAGED_SURFACE_RE = /^(?:AGENTS\.md|CLAUDE\.md|\.agents?\/rules\/[^/]+\.md|\.github\/ISSUE_TEMPLATE\/.+)$/i;
+const INLINE_MANAGED_CANDIDATE_RE = /[A-Za-z0-9_./\\:-]*(?:AGENTS\.md|CLAUDE\.md|\.agents?[/\\]rules[/\\][^\s"'`();,]+|\.github[/\\]ISSUE_TEMPLATE[/\\][^\s"'`();,]+)/gi;
 
 export const MAX_RULE_FILE_BYTES = RULE_BUDGET_KB * BYTES_PER_KB;
 
@@ -53,7 +53,6 @@ const PROTECTED_GUARDRAIL_SUFFIXES = [
   '.agents/scripts/',
   '.agent/scripts/',
   '.claude/settings.json',
-  '.cursor/hooks.json',
   '.opencode/plugins/',
   '.husky/',
   '.githooks/',
@@ -86,9 +85,9 @@ const HUMAN_DECISION_BLOCKER_RE = /(?:❓\s*)?Requer decis[aã]o humana|Requires
 const FINOPS_HISTORY_REL_PATH = 'docs/FINOPS_HISTORY.md';
 const FINOPS_ADDED_ROW_RE = /^\+\|\s*\d{4}-\d{2}-\d{2}\s*\|/;
 const DOC_OR_CHORE_STAGED_RE = /^(?:docs\/.+|\.agents?\/rules\/.+|README[^/]*\.md|CHANGELOG\.md|LICENSE(?:\.[^/]+)?|\.gitignore|\.editorconfig|.*\.md)$/i;
-const GOVERNANCE_STAGED_RE = /^(?:AGENTS\.md|CLAUDE\.md|harness\.config\.json|\.github\/workflows\/.*|\.agents?\/(?:hooks\.json|scripts\/.*)|\.claude\/settings\.json|\.cursor\/hooks\.json|\.opencode\/plugins\/.*|\.husky\/.*|\.githooks\/.*|scripts\/.*)$/i;
+const GOVERNANCE_STAGED_RE = /^(?:AGENTS\.md|CLAUDE\.md|harness\.config\.json|\.github\/workflows\/.*|\.agents?\/(?:hooks\.json|scripts\/.*)|\.claude\/settings\.json|\.opencode\/plugins\/.*|\.husky\/.*|\.githooks\/.*|scripts\/.*)$/i;
 const WRITE_TOOL_NAMES = new Set(['write_file', 'edit_file', 'multi_edit_file', 'Write', 'Edit', 'MultiEdit']);
-const PRE_PLAN_ALLOWED_DIR_RE = /^(?:docs|scratch|workspace|\.agents?|\.claude|\.cursor|\.opencode|\.kiro|\.github)\//i;
+const PRE_PLAN_ALLOWED_DIR_RE = /^(?:docs|scratch|workspace|\.agents?|\.claude|\.opencode|\.github)\//i;
 const PRE_PLAN_ALLOWED_FILE_RE = /^(?:implementation_plan\.md|README[^/]*\.md|CHANGELOG\.md|\.gitignore)$/i;
 
 const ENV_BYPASS_CMD_RE =
@@ -271,18 +270,12 @@ function buildDenyDecision(reason, host = 'antigravity') {
   if (host === 'claude') {
     return { decision: 'deny', reason, hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } };
   }
-  if (host === 'cursor') {
-    return { decision: 'deny', reason, permission: 'deny', user_message: reason, agent_message: reason };
-  }
   return { decision: 'deny', reason };
 }
 
 function buildAllowDecision(host = 'antigravity') {
   if (host === 'claude') {
     return { decision: 'allow', hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'allow' } };
-  }
-  if (host === 'cursor') {
-    return { decision: 'allow', permission: 'allow' };
   }
   return { decision: 'allow' };
 }
@@ -355,19 +348,7 @@ function normalizeHookPayload(payload) {
   if (payload.host === 'opencode') return normOpenCodePayload(payload);
   if (payload.toolCall && typeof payload.toolCall === 'object') return normAntigravityPayload(payload);
   if (typeof payload.tool_name === 'string') return normClaudePayload(payload);
-  const cursorBox = payload.beforeShellExecution ?? payload;
-  if (typeof cursorBox.command !== 'string') return null;
-  return {
-    host: 'cursor',
-    cwd: cursorBox.cwd ?? payload.cwd ?? process.cwd(),
-    tool: 'run_command',
-    filePath: '',
-    content: '',
-    targetText: '',
-    edits: [],
-    requestFeedback: undefined,
-    command: cursorBox.command,
-  };
+  return null;
 }
 
 function resolveCanonicalTarget(baseRoot, rawPath) {
@@ -974,8 +955,8 @@ function hasBannedCommitFlags(rawCommand) {
   return /(?:\s|^)(?:-[a-zA-Z]*[an][a-zA-Z]*|--all|--no-verify)(?=\s|$)/.test(stripped);
 }
 
-const HARNESS_META_COMMIT_RE = /^(?:(?:\.agents?|\.claude|\.cursor|\.opencode|\.kiro|\.github|\.husky|\.githooks|docs|rules|scripts|workspace)\/|AGENTS\.md$|CLAUDE\.md$|harness\.config\.json$|knip\.jsonc?$|\.dependency-cruiser\.c?js$|sgconfig\.yml$)/;
-const BOOTSTRAP_STAGED_RE = /^(?:(?:\.agents?|\.claude|\.cursor|\.opencode|\.kiro|\.github|\.husky|\.githooks|configs|docs|rules|scripts|workspace)\/|AGENTS\.md$|CLAUDE\.md$|harness\.config\.json$|\.mcp\.json$|\.gitignore$|knip\.jsonc?$|\.dependency-cruiser\.c?js$|sgconfig\.yml$|repomix\.config\.json$)/;
+const HARNESS_META_COMMIT_RE = /^(?:(?:\.agents?|\.claude|\.opencode|\.github|\.husky|\.githooks|docs|rules|scripts|workspace)\/|AGENTS\.md$|CLAUDE\.md$|harness\.config\.json$|knip\.jsonc?$|\.dependency-cruiser\.c?js$|sgconfig\.yml$)/;
+const BOOTSTRAP_STAGED_RE = /^(?:(?:\.agents?|\.claude|\.opencode|\.github|\.husky|\.githooks|configs|docs|rules|scripts|workspace)\/|\.cursor\/(?:hooks|mcp)\.json$|\.kiro\/steering\/aegis\.md$|AGENTS\.md$|CLAUDE\.md$|harness\.config\.json$|\.mcp\.json$|\.gitignore$|knip\.jsonc?$|\.dependency-cruiser\.c?js$|sgconfig\.yml$|repomix\.config\.json$)/;
 
 function isDocOrChoreStagedFile(relFile) {
   if (!relFile || GOVERNANCE_STAGED_RE.test(relFile)) return false;
@@ -1113,7 +1094,7 @@ function evaluateGitPreCommit(cwd = process.cwd()) {
 }
 
 /**
- * Avalia um evento `PreToolUse` (Antigravity, Claude Code, Cursor ou OpenCode) com política fail-closed.
+ * Avalia um evento `PreToolUse` (Antigravity, Claude Code, Codex CLI ou OpenCode) com política fail-closed.
  * Exemplo: const res = evaluatePreToolUseHook({ cwd, toolCall: { name: 'run_command', args: { CommandLine: 'git status' } } });
  * @param {Record<string, any>} payload
  */

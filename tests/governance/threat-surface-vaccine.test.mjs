@@ -216,7 +216,7 @@ describe('Auto-Imunização Mantis: Alarme de Porta Nova & Vacina Permanente (Fa
   });
 
   it('Cenário 8 (BDD-12 / GF-03): expande aegis-surface-hash (.opencode/plugins, .husky, .githooks, .mcp.json, repo-fonte Aegis) excluindo fallback-cache e valida TM-06', () => {
-    // 1. Repositório consumidor: monitora .opencode/plugins, .husky, .githooks, .mcp.json, .cursor/mcp.json, .claude/settings.json; ignora fallback-cache e bin/www
+    // 1. Repositório consumidor: monitora .opencode/plugins, .husky, .githooks, .mcp.json, .claude/settings.json; ignora fallback-cache e bin/www
     const consumerDir = createTempProject({
       'skills/fallback-cache/api/auth-helper.mjs': 'export const cached = 1;\n',
       'bin/www': '#!/usr/bin/env node\n',
@@ -224,7 +224,6 @@ describe('Auto-Imunização Mantis: Alarme de Porta Nova & Vacina Permanente (Fa
       '.husky/pre-commit': 'echo ok\n',
       '.githooks/pre-push': 'echo ok\n',
       '.mcp.json': '{"mcpServers":{}}\n',
-      '.cursor/mcp.json': '{"mcpServers":{}}\n',
       '.claude/settings.json': '{"hooks":{}}\n',
       '.claude/agents/reviewer.md': '# agent\n',
     });
@@ -234,7 +233,7 @@ describe('Auto-Imunização Mantis: Alarme de Porta Nova & Vacina Permanente (Fa
       assert.equal(consumerRes.surfaceFiles.includes('skills/fallback-cache/api/auth-helper.mjs'), false, 'fallback-cache nunca entra no hash');
       assert.equal(consumerRes.surfaceFiles.includes('bin/www'), false, 'GF-03: bin/www em repo consumidor não é monitorado como motor Aegis');
       assert.equal(consumerRes.surfaceFiles.includes('.claude/agents/reviewer.md'), false, '.claude/agents continua ignorado');
-      for (const expected of ['.opencode/plugins/aegis-guard.mjs', '.husky/pre-commit', '.githooks/pre-push', '.mcp.json', '.cursor/mcp.json', '.claude/settings.json']) {
+      for (const expected of ['.opencode/plugins/aegis-guard.mjs', '.husky/pre-commit', '.githooks/pre-push', '.mcp.json', '.claude/settings.json']) {
         assert.ok(consumerRes.surfaceFiles.includes(expected), `Deve monitorar ${expected}`);
       }
     } finally {

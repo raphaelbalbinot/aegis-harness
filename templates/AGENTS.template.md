@@ -25,7 +25,7 @@ Antes de planejar, refatorar ou codificar, obedeça a `AGENTS.md`, `.agents/rule
 ### 1.1 Sem Commit Proativo & Staging Cirúrgico
 - **NUNCA** rode `git commit`/`git push` sem ordem expressa. Proibido `git add .`/`-A` e `commit -a`.
 - Staging cirúrgico (`<type>(<scope>): <desc> (#<ID>)`) + `.agents/scripts/plan-collision.mjs release --issue <ID>`.
-- **FinOps (`--with-finops`):** use `node .agents/scripts/aegis-commit.mjs` (pré-commit, sem reescrever `HEAD`); `post-commit` grava JSONL.
+- **Módulos Opt-in (`harness.config.json` `modules`):** `--with-finops` (`node .agents/scripts/aegis-commit.mjs` pré-commit), `--with-hallmark`, `--with-mutation`, `--with-living-docs`. Núcleo + **Mantis** são obrigatórios.
 
 ### 1.2 Alinhamento, Confidence Gate (≥ 95%) & Gherkin
 - **NUNCA** inicie `BUILD` sem autorização expressa.

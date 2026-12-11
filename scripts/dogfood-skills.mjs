@@ -50,7 +50,7 @@ export function hydrateDogfoodSkills({
   syncBootstrapSkills({
     manifest,
     targetSkillsDir,
-    opts: { offline: true, skipSkills: false, refreshSkills: false, updateCache: false, skipGlobalDuplicates: false, allSkills: false },
+    opts: { offline: true, skipSkills: false, refreshSkills: false, updateCache: false, skipGlobalDuplicates: false, allSkills: false, withHallmark: true },
     globalSkillNames: new Set(),
     harnessRoot,
     print,

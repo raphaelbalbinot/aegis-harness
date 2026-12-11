@@ -432,7 +432,7 @@ describe('aegis-hook-guard.mjs — Guardrail Determinístico Nativo (GF-01, GF-0
     assert.doesNotMatch(markdown, /Últimas 5 Horas/i, 'Não deve existir Tabela 3 de janela renovável');
   });
 
-  it('Cenário 10: Multi-IDE (Claude Code Write/Bash, Cursor beforeShellExecution, OpenCode) + F-07 Guardrail Protection + GF-06 Deleted Blobs + Paridade Python', async () => {
+  it('Cenário 10: Multi-IDE (Claude Code Write/Bash, OpenCode) + F-07 Guardrail Protection + GF-06 Deleted Blobs', async () => {
     const { execFileSync } = await import('node:child_process');
     const { buildOpenCodeHookPayload } = await import('../../templates/opencode/plugins/aegis-hook-guard.mjs');
 
@@ -448,13 +448,14 @@ describe('aegis-hook-guard.mjs — Guardrail Determinístico Nativo (GF-01, GF-0
     assert.equal(claudeDeny.decision, 'deny');
     assert.equal(claudeDeny.hookSpecificOutput?.permissionDecision, 'deny');
 
-    // 2. Cursor beforeShellExecution top-level { command, cwd } com --no-verify -> permission = deny
-    const cursorDeny = evaluatePreToolUseHook({
-      command: 'git -C . commit --no-verify -m "feat: bypass"',
+    // 2. Claude Code Bash com --no-verify -> decision = deny
+    const claudeBashDeny = evaluatePreToolUseHook({
       cwd: REPO_ROOT,
+      tool_name: 'Bash',
+      tool_input: { command: 'git -C . commit --no-verify -m "feat: bypass"' },
     });
-    assert.equal(cursorDeny.decision, 'deny');
-    assert.equal(cursorDeny.permission, 'deny');
+    assert.equal(claudeBashDeny.decision, 'deny');
+    assert.equal(claudeBashDeny.hookSpecificOutput?.permissionDecision, 'deny');
 
     // 3. Mensagem citada mencionando "git commit -a" em outro comando ou commit NÃO causa falso positivo de flag -a
     const echoAllow = evaluatePreToolUseHook({
@@ -561,10 +562,12 @@ describe('aegis-hook-guard.mjs — Guardrail Determinístico Nativo (GF-01, GF-0
     if (fs.existsSync(hookPath)) {
       assert.match(fs.readFileSync(hookPath, 'utf8'), /aegis-hook-guard\.mjs --pre-commit/);
     }
-    // Dogfooding 100%: constituição, rules (< 22 KB), hooks multi-IDE e exclusão no .gitignore/.npmignore (GF-01..GF-03)
-    for (const rel of ['AGENTS.md', 'CLAUDE.md', '.agents/hooks.json', '.claude/settings.json', '.cursor/hooks.json', '.kiro/steering/aegis.md', '.opencode/plugins/aegis-hook-guard.mjs']) {
+    // Dogfooding 100%: constituição, rules (< 22 KB), hooks Tier 1 (Antigravity, Claude Code, Codex CLI, OpenCode) (GF-01..GF-03)
+    for (const rel of ['AGENTS.md', 'CLAUDE.md', '.agents/hooks.json', '.claude/settings.json', '.opencode/plugins/aegis-hook-guard.mjs']) {
       assert.ok(fs.existsSync(path.join(REPO_ROOT, rel)), `Dogfooding 100%: ${rel} deve existir na raiz`);
     }
+    assert.equal(fs.existsSync(path.join(REPO_ROOT, '.cursor', 'hooks.json')), false, 'Issue #2: .cursor/hooks.json removido');
+    assert.equal(fs.existsSync(path.join(REPO_ROOT, '.kiro', 'steering', 'aegis.md')), false, 'Issue #2: .kiro/steering/aegis.md removido');
     assert.equal(checkRuleFilesBudget(REPO_ROOT).ok, true, 'Orçamento de AGENTS.md + .agents/rules/ na raiz deve respeitar < 22 KB');
     const rootHooks = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, '.agents', 'hooks.json'), 'utf8'));
     const hookCmd = String(rootHooks['aegis-governance-guard']?.PreToolUse?.[0]?.hooks?.[0]?.command ?? '');

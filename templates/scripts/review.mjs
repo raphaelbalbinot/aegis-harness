@@ -12,7 +12,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { execFile, execFileSync } from 'node:child_process';
-import { recordGateStamp, resolveGitDir } from './aegis-runtime-core.mjs';
+import { isOptionalModuleEnabled } from './aegis-modules.mjs';
+import { readJsonSafe, recordGateStamp, resolveGitDir } from './aegis-runtime-core.mjs';
 import { buildLivingDocsAuditSection, checkDiagramSourcesStaleness } from './living-docs-check.mjs';
 import {
   buildReviewContextSignalsSection,
@@ -388,35 +389,40 @@ function buildDiagramStalenessSection(root, statusContent) {
   ].join('\n');
 }
 
-function buildUiUxSkillsChecklistSection(statusContent, diffContent) {
+function buildUiUxSkillsChecklistSection(statusContent, diffContent, { hallmarkEnabled = false } = {}) {
   const uiFiles = detectUiFilesTouched(statusContent, diffContent);
   if (uiFiles.length === 0) return '';
+  const skills = hallmarkEnabled ? UI_UX_MANDATORY_SKILLS : UI_UX_MANDATORY_SKILLS.filter((s) => s !== 'hallmark');
+  const hallmarkNote = hallmarkEnabled ? ', estética (`hallmark`)' : '';
   return [
     '### 🎨 CHECKLIST OBRIGATÓRIO DE SKILLS UI/UX (`web-frontend.md` + `ux-engineering`)',
     `- Arquivos de UI tocados (${uiFiles.length}): ${uiFiles.map((f) => `\`${f}\``).join(', ')}`,
-    `- Skills obrigatórias para verificação: ${UI_UX_MANDATORY_SKILLS.map((s) => `\`${s}\``).join(', ')}`,
-    '- Verificar conformidade: ergonomia/microcopy/estados vazios e de erro (`ux-engineering`), acessibilidade WCAG (`accessibility-engineering`), performance/CWV/SEO (`performance-optimization`, `core-web-vitals`, `seo`, `web-quality-audit`), padrões modernos (`modern-web-guidance`), estética (`hallmark`) e validação visual real (`browser-testing-with-devtools`).',
+    `- Skills obrigatórias para verificação: ${skills.map((s) => `\`${s}\``).join(', ')}`,
+    `- Verificar conformidade: ergonomia/microcopy/estados vazios e de erro (\`ux-engineering\`), acessibilidade WCAG (\`accessibility-engineering\`), performance/CWV/SEO (\`performance-optimization\`, \`core-web-vitals\`, \`seo\`, \`web-quality-audit\`), padrões modernos (\`modern-web-guidance\`)${hallmarkNote} e validação visual real (\`browser-testing-with-devtools\`).`,
   ].join('\n');
 }
 
-function assembleAuditSections({ root, statusContent, diffContent, planContent }) {
+function assembleAuditSections({ root, statusContent, diffContent, planContent, harnessConfig = {} }) {
   const wiringBase = buildWiringAndUiAuditSection(root, statusContent, diffContent);
-  const uiUxChecklist = buildUiUxSkillsChecklistSection(statusContent, diffContent);
+  const hallmarkEnabled = isOptionalModuleEnabled(harnessConfig, 'hallmark');
+  const livingDocsEnabled = isOptionalModuleEnabled(harnessConfig, 'livingDocs');
+  const uiUxChecklist = buildUiUxSkillsChecklistSection(statusContent, diffContent, { hallmarkEnabled });
   const contextSignals = buildReviewContextSignalsSection({ root, statusContent, diffContent, planContent });
-  const livingDocsSection = buildLivingDocsAuditSection(root, statusContent);
-  const diagramStaleness = buildDiagramStalenessSection(root, statusContent);
-  const driftSignal = buildArchitecturalDriftSignal(root, statusContent);
+  const livingDocsSection = livingDocsEnabled ? buildLivingDocsAuditSection(root, statusContent) : '';
+  const diagramStaleness = livingDocsEnabled ? buildDiagramStalenessSection(root, statusContent) : '';
+  const driftSignal = livingDocsEnabled ? buildArchitecturalDriftSignal(root, statusContent) : '';
   return [wiringBase, uiUxChecklist, contextSignals, livingDocsSection, diagramStaleness, driftSignal].filter(Boolean).join('\n\n');
 }
 
 function finalizeReviewDossier({ root, issueId, planPath, issueContent, planContent, bddChecklistContent, openIssuesContent, statusContent, diffContent, telemetryContent }) {
+  const harnessConfig = readJsonSafe(path.join(root, 'harness.config.json'), {});
   const issueOrPlanHeader = issueId
     ? `- Requisitos Exclusivos da Issue #${issueId}:`
     : planPath
       ? '- Requisitos Extraídos do Plano de Implementação:'
       : '- Contexto da Alteração Pontual (Sem Issue/Plano):';
 
-  const wiringAuditContent = assembleAuditSections({ root, statusContent, diffContent, planContent: planContent || issueContent });
+  const wiringAuditContent = assembleAuditSections({ root, statusContent, diffContent, planContent: planContent || issueContent, harnessConfig });
   const basePrompt = buildReviewPromptText({
     issueOrPlanHeader,
     issueOrPlanContent: issueId ? issueContent : planContent,
@@ -428,7 +434,8 @@ function finalizeReviewDossier({ root, issueId, planPath, issueContent, planCont
     wiringAuditContent,
     telemetryContent,
   });
-  const finopsSection = typeof finopsTelemetryMod?.computeIssueFinOpsMarkdown === 'function'
+  const finopsEnabled = isOptionalModuleEnabled(harnessConfig, 'finops');
+  const finopsSection = finopsEnabled && typeof finopsTelemetryMod?.computeIssueFinOpsMarkdown === 'function'
     ? finopsTelemetryMod.computeIssueFinOpsMarkdown(undefined, { rootDir: root })
     : '';
   const prompt = finopsSection ? `${basePrompt}\n\n${finopsSection}` : basePrompt;

@@ -119,23 +119,30 @@ test('BDD-06 / BDD-06b — review.mjs injeta DIAGRAM_STALENESS_CHECK e checklist
         fs.writeFileSync(path.join(tmpRepo, '.gitignore'), 'scratch/\n', 'utf8');
         fs.writeFileSync(path.join(tmpRepo, 'docs', 'diagrams', 'auth.mmd'), '<!-- aegis-diagram-sources: src/auth/ -->\nflowchart LR\n  A-->B\n', 'utf8');
         fs.writeFileSync(path.join(tmpRepo, 'src', 'auth', 'login.ts'), 'export const ok = 1;\n', 'utf8');
+        fs.writeFileSync(path.join(tmpRepo, 'harness.config.json'), JSON.stringify({ modules: { livingDocs: true, hallmark: true, finops: false, mutation: false } }), 'utf8');
         execFileSync('git', ['add', '.'], { cwd: tmpRepo, stdio: 'ignore' });
         execFileSync('git', ['commit', '-m', 'init'], { cwd: tmpRepo, stdio: 'ignore' });
 
-        // 1. Apenas backend (src/auth/login.ts) alterado -> injeta DIAGRAM_STALENESS_CHECK, NÃO injeta checklist UI/UX
+        // 1. Apenas backend (src/auth/login.ts) alterado -> injeta DIAGRAM_STALENESS_CHECK (livingDocs: true), NÃO injeta checklist UI/UX
         fs.writeFileSync(path.join(tmpRepo, 'src', 'auth', 'login.ts'), 'export const ok = 2;\n', 'utf8');
         const backendDossier = generateReviewDossier({ context: 'Backend auth change', rootDir: tmpRepo });
         assert.match(backendDossier, /DIAGRAM_STALENESS_CHECK/);
         assert.match(backendDossier, /docs\/diagrams\/auth\.mmd/);
         assert.doesNotMatch(backendDossier, /CHECKLIST OBRIGATÓRIO DE SKILLS UI\/UX/);
 
-        // 2. Toca arquivo de UI (.tsx) -> injeta checklist obrigatório com web-frontend.md + ux-engineering + hallmark
+        // 2. Toca arquivo de UI (.tsx) -> injeta checklist obrigatório com web-frontend.md + ux-engineering + hallmark (hallmark: true)
         fs.writeFileSync(path.join(tmpRepo, 'src', 'ui', 'Card.tsx'), 'export function Card() { return null; }\n', 'utf8');
         const uiDossier = generateReviewDossier({ context: 'UI change', rootDir: tmpRepo });
         assert.match(uiDossier, /CHECKLIST OBRIGATÓRIO DE SKILLS UI\/UX/);
         assert.match(uiDossier, /ux-engineering/);
         assert.match(uiDossier, /hallmark/);
         assert.match(uiDossier, /browser-testing-with-devtools/);
+
+        // 3. Issue #2 (BDD-03 / GF-07): quando livingDocs e hallmark estão desabilitados, review.mjs omite DIAGRAM_STALENESS_CHECK e hallmark
+        fs.writeFileSync(path.join(tmpRepo, 'harness.config.json'), JSON.stringify({ modules: { livingDocs: false, hallmark: false, finops: false, mutation: false } }), 'utf8');
+        const leanDossier = generateReviewDossier({ context: 'Lean change', rootDir: tmpRepo });
+        assert.doesNotMatch(leanDossier, /DIAGRAM_STALENESS_CHECK/);
+        assert.doesNotMatch(leanDossier, /`hallmark`/);
     } finally {
         fs.rmSync(tmpRepo, { recursive: true, force: true });
     }
@@ -366,6 +373,7 @@ test('BDD-01 (Issue #1): LIVING_DOCS_DRIFT_CHECK sinaliza mudanca arquitetural s
         fs.mkdirSync(path.join(tmpRepo, 'docs'), { recursive: true });
         fs.writeFileSync(path.join(tmpRepo, '.gitignore'), 'scratch/\n', 'utf8');
         fs.writeFileSync(path.join(tmpRepo, 'docs', 'ARCHITECTURE.md'), '# Arquitetura\nBanco: MariaDB\n', 'utf8');
+        fs.writeFileSync(path.join(tmpRepo, 'harness.config.json'), JSON.stringify({ modules: { livingDocs: true } }), 'utf8');
         fs.writeFileSync(path.join(tmpRepo, 'package.json'), JSON.stringify({ name: 'demo', dependencies: { mariadb: '1.0.0' } }), 'utf8');
         execFileSync('git', ['add', '.'], { cwd: tmpRepo, stdio: 'ignore' });
         execFileSync('git', ['commit', '-m', 'init'], { cwd: tmpRepo, stdio: 'ignore' });
@@ -558,7 +566,7 @@ test('BDD-08 / BDD-08b / GF-02: --verify-goldfish Multi-IDE síncrono (--host cl
         assert.match(scratchBlocked.reason ?? '', /scratch\/ bloqueado/i);
 
         // 4. BDD-08b: veredito externo FORA de scratch/ SEM SHA-256 do review_prompt.md é BLOQUEADO
-        const extVerdictPath = path.join(externalDir, 'cursor_verdict.md');
+        const extVerdictPath = path.join(externalDir, 'external_verdict.md');
         fs.writeFileSync(extVerdictPath, 'Revisão concluída. APROVADO\n', 'utf8');
         const missingShaRes = verifyGoldfishVerdict({ rootDir: repoDir, verdictFile: extVerdictPath });
         assert.equal(missingShaRes.ok, false);
@@ -568,7 +576,7 @@ test('BDD-08 / BDD-08b / GF-02: --verify-goldfish Multi-IDE síncrono (--host cl
         fs.writeFileSync(extVerdictPath, `Dossier SHA-256: ${dossierSha.slice(0, 24)}\nVeredito: APROVADO\n`, 'utf8');
         const validExtRes = verifyGoldfishVerdict({ rootDir: repoDir, verdictFile: extVerdictPath });
         assert.equal(validExtRes.ok, true);
-        assert.equal(validExtRes.verifier, 'verdict-file:cursor_verdict.md');
+        assert.equal(validExtRes.verifier, 'verdict-file:external_verdict.md');
 
         // 6. BDD-08: --verify-goldfish <id> --host claude (rejeita Haiku rápido e aprova Sonnet via CLI)
         const claudeDir = path.join(ideHomes, 'claude');

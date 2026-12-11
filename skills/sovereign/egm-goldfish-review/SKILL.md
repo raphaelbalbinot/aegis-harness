@@ -5,7 +5,7 @@ description: Protocolo EGM (Elephant-Goldfish Model) para Revisão Adversarial c
 
 # 🐘🐠 Padrão EGM (Elephant-Goldfish Model) — Revisão Adversarial
 
-Separa o agente executor com contexto acumulado (**🐘 Elephant**) do subagente auditor em contexto frio (**🐠 Goldfish**), com suporte Multi-OS (`node .agents/scripts/review.mjs`) e Multi-Host (`Antigravity`, `Claude Code`, `OpenAI Codex CLI`, `OpenCode`, `Cursor`/`Kiro`/`Copilot`).
+Separa o agente executor com contexto acumulado (**🐘 Elephant**) do subagente auditor em contexto frio (**🐠 Goldfish**), com suporte Multi-OS (`node .agents/scripts/review.mjs`) e aos 4 hosts oficiais Tier 1 (`Antigravity`, `Claude Code`, `OpenAI Codex CLI`, `OpenCode`).
 
 ## 🚦 1. Matriz de 3 Tiers de Cerimônia (`blast-radius.mjs`)
 
@@ -68,7 +68,7 @@ node .agents/scripts/review.mjs --verify-goldfish <session-id>
 node .agents/scripts/review.mjs --verify-goldfish <session-id> --host claude
 node .agents/scripts/review.mjs --verify-goldfish <session-id> --host codex
 node .agents/scripts/review.mjs --verify-goldfish <session-id> --host opencode
-# Fallback externo blindado (Cursor / Kiro / Copilot — FORA de scratch/ + SHA-256 >= 16 hex de scratch/review_prompt.md):
+# Fallback externo blindado (veredito fora de scratch/ + SHA-256 >= 16 hex de scratch/review_prompt.md):
 node .agents/scripts/review.mjs --verify-goldfish --verdict-file /tmp/goldfish_verdict.md
 ```
 > **Anti-Autoaprovação (`BDD-08b`):** caminhos dentro de `scratch/` (como `scratch/goldfish_verdict.md`) ou sem o SHA-256 exato de `scratch/review_prompt.md` são **bloqueados**.

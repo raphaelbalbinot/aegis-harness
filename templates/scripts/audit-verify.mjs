@@ -18,6 +18,7 @@ import {
   diagnoseParallelIssueBlocker,
 } from './aegis-hook-guard.mjs';
 import { discoverWorkspaceDirs } from './aegis-project-topology.mjs';
+import { isOptionalModuleEnabled } from './aegis-modules.mjs';
 import {
   listPorcelainEntries,
   recordGateStamp,
@@ -31,7 +32,7 @@ import { checkLivingDocsHealth } from './living-docs-check.mjs';
 import { auditMcpAndGovernanceConfigs } from './mcp-config-audit.mjs';
 import { analyzeTestDiffIntegrity } from './test-integrity-guard.mjs';
 
-export { checkLivingDocsHealth };
+export { checkLivingDocsHealth, isOptionalModuleEnabled };
 
 const TIMEOUT_MS = 600000;
 const SURFACE_HASH_LEN = 16;
@@ -44,8 +45,8 @@ const CORE_TM_IDS = new Set(['TM-CORE-01', 'TM-CORE-02', 'TM-CORE-03', 'TM-CORE-
 const SURFACE_HASH_RE = /<!--\s*aegis-surface-hash:\s*([a-z0-9_-]+)\s*-->/i;
 const MONITORED_AGENT_SCRIPTS_RE = /^\.agents?\/scripts(?:\/|$)/;
 const MONITORED_GOVERNANCE_DIRS_RE = /^(?:\.opencode\/plugins|\.husky|\.githooks)\/[^/]+/;
-const MONITORED_EXACT_SURFACE_FILES = new Set(['.mcp.json', '.cursor/mcp.json', '.claude/settings.json']);
-const CONTROLLED_HIDDEN_SURFACE_PARENTS = new Set(['.agents', '.agent', '.claude', '.cursor', '.opencode', '.husky', '.githooks']);
+const MONITORED_EXACT_SURFACE_FILES = new Set(['.mcp.json', '.claude/settings.json']);
+const CONTROLLED_HIDDEN_SURFACE_PARENTS = new Set(['.agents', '.agent', '.claude', '.opencode', '.husky', '.githooks']);
 const AEGIS_SOURCE_SURFACE_RE = /^(?:bin\/(?:init-harness|mcp-setup)\.mjs|bin\/lib\/[^/]+\.mjs|templates\/scripts\/[^/]+\.mjs)$/;
 const ALLOWED_VACCINE_PREFIX_RE = /^(?:rules|tests|scripts|\.agents?\/scripts)\//;
 const VACCINE_ASSERT_RE = /\b(?:assert|expect|rule:|pattern:)/i;
@@ -522,16 +523,22 @@ function collectGitTouchedRelPaths(repoRoot) {
   return listPorcelainEntries(repoRoot).map((entry) => entry.path).filter(Boolean);
 }
 
-function runCrossCuttingSensors(repoRoot) {
+const SKIPPED_SENSOR_RESULT = Object.freeze({ ok: true, skipped: true, violations: [], warnings: [] });
+
+function runCrossCuttingSensors(repoRoot, config = {}) {
   const touchedFiles = collectGitTouchedRelPaths(repoRoot);
   return {
     ruleBudget: checkRuleFilesBudget(repoRoot),
     threatRes: verifyThreatSurfaceAndVaccines(repoRoot),
     skillsBudget: checkSkillsFrontmatterBudget(repoRoot),
-    livingDocsRes: checkLivingDocsHealth(repoRoot, { touchedFiles }),
+    livingDocsRes: isOptionalModuleEnabled(config, 'livingDocs')
+      ? checkLivingDocsHealth(repoRoot, { touchedFiles })
+      : SKIPPED_SENSOR_RESULT,
     testIntegrityRes: analyzeTestDiffIntegrity({ repoRoot }),
     mcpRes: auditMcpAndGovernanceConfigs(repoRoot, { touchedFiles }),
-    hallmarkRes: checkHallmarkUiCompliance(repoRoot),
+    hallmarkRes: isOptionalModuleEnabled(config, 'hallmark')
+      ? checkHallmarkUiCompliance(repoRoot)
+      : SKIPPED_SENSOR_RESULT,
   };
 }
 
@@ -573,7 +580,7 @@ async function main() {
   if (process.argv.includes('--baseline')) return runBaselineCapture(gates, repoRoot);
 
   // Onda 0 (Fail-Fast in-process < 1s): aborta antes de disparar gates externos se houver violação determinística
-  const sensors = runCrossCuttingSensors(repoRoot);
+  const sensors = runCrossCuttingSensors(repoRoot, config);
   assertWave0Sensors(sensors);
 
   const issueArgIdx = process.argv.indexOf('--issue');
@@ -585,7 +592,9 @@ async function main() {
     config,
   };
   const { perfWarnings } = await processGates(gates, issueId, gateOpts);
-  const mutationRes = runDifferentialMutationCheck({ repoRoot });
+  const mutationRes = isOptionalModuleEnabled(config, 'mutation')
+    ? runDifferentialMutationCheck({ repoRoot })
+    : SKIPPED_SENSOR_RESULT;
   assertPostGateChecks({ repoRoot, sensors, mutationRes, perfWarnings });
 }
 

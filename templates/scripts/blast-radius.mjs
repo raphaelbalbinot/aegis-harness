@@ -98,7 +98,7 @@ const GOVERNANCE_AXIS_RULES = [
 const FALLBACK_CACHE_SEGMENT_REGEX = /(?:^|\/)fallback-cache(?:\/|$)/i;
 
 const GOVERNANCE_SURFACE_REGEX =
-  /^(?:harness\.config\.json|AGENTS\.md|CLAUDE\.md|\.github\/workflows\/.*|\.agents?\/hooks\.json|\.claude\/settings\.json|\.cursor\/hooks\.json|\.cursor\/mcp\.json|\.mcp\.json|\.agents?\/scripts\/.*|\.opencode\/plugins\/.*|\.husky\/.*|\.githooks\/.*|scripts\/aegis-.*)$/i;
+  /^(?:harness\.config\.json|AGENTS\.md|CLAUDE\.md|\.github\/workflows\/.*|\.agents?\/hooks\.json|\.claude\/settings\.json|\.mcp\.json|\.agents?\/scripts\/.*|\.opencode\/plugins\/.*|\.husky\/.*|\.githooks\/.*|scripts\/aegis-.*)$/i;
 
 const AEGIS_SOURCE_REPO_SURFACE_REGEX = /^(?:bin\/(?:init-harness|mcp-setup)\.mjs|bin\/lib\/.+|templates\/scripts\/.+)$/i;
 

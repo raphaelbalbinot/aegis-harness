@@ -590,7 +590,7 @@ describe('Aegis Harness v2.2 — Multi-Agent & Multi-OS Bootstrapper (Fatia 6)',
     }
   });
 
-  it('Regressão Windows cmd /c: hooks de Antigravity, Claude e Cursor usam chamada direta sem node -e e interpolam .agents/.agent', () => {
+  it('Regressão Windows cmd /c: hooks de Antigravity e Claude usam chamada direta sem node -e e interpolam .agents/.agent (sem .cursor/.kiro)', () => {
     const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-hooks-direct-'));
     try {
       const modernRepo = path.join(tmpRoot, 'modern');
@@ -598,18 +598,17 @@ describe('Aegis Harness v2.2 — Multi-Agent & Multi-OS Bootstrapper (Fatia 6)',
       execFileSync(process.execPath, [INIT_SCRIPT_MJS, '--target', modernRepo, '--agent', 'all', '--offline', '--skip-skills'], { stdio: 'ignore' });
       const agyHooks = JSON.parse(fs.readFileSync(path.join(modernRepo, '.agents', 'hooks.json'), 'utf8'));
       const claudeCfg = JSON.parse(fs.readFileSync(path.join(modernRepo, '.claude', 'settings.json'), 'utf8'));
-      const cursorCfg = JSON.parse(fs.readFileSync(path.join(modernRepo, '.cursor', 'hooks.json'), 'utf8'));
       assert.equal(agyHooks['aegis-governance-guard'].PreToolUse[0].hooks[0].command, 'node scripts/aegis-hook-guard.mjs');
       assert.equal(claudeCfg.hooks.PreToolUse[0].hooks[0].command, 'node .agents/scripts/aegis-hook-guard.mjs');
-      assert.equal(cursorCfg.hooks.beforeShellExecution[0].command, 'node .agents/scripts/aegis-hook-guard.mjs');
+      assert.equal(fs.existsSync(path.join(modernRepo, '.cursor')), false, 'BDD-01: .cursor/ não deve ser criado');
+      assert.equal(fs.existsSync(path.join(modernRepo, '.kiro')), false, 'BDD-01: .kiro/ não deve ser criado');
 
       const legacyRepo = path.join(tmpRoot, 'legacy');
       fs.mkdirSync(path.join(legacyRepo, '.agent'), { recursive: true });
       execFileSync(process.execPath, [INIT_SCRIPT_MJS, '--target', legacyRepo, '--agent', 'all', '--offline', '--skip-skills'], { stdio: 'ignore' });
       const legacyClaude = JSON.parse(fs.readFileSync(path.join(legacyRepo, '.claude', 'settings.json'), 'utf8'));
-      const legacyCursor = JSON.parse(fs.readFileSync(path.join(legacyRepo, '.cursor', 'hooks.json'), 'utf8'));
       assert.equal(legacyClaude.hooks.PreToolUse[0].hooks[0].command, 'node .agent/scripts/aegis-hook-guard.mjs');
-      assert.equal(legacyCursor.hooks.beforeShellExecution[0].command, 'node .agent/scripts/aegis-hook-guard.mjs');
+      assert.equal(fs.existsSync(path.join(legacyRepo, '.cursor')), false, 'BDD-01: .cursor/ não deve ser criado em repo .agent/');
     } finally {
       fs.rmSync(tmpRoot, { recursive: true, force: true });
     }
@@ -808,6 +807,87 @@ describe('Aegis Harness v2.2 — Multi-Agent & Multi-OS Bootstrapper (Fatia 6)',
       if (symlinkCreated) {
         assert.equal(fs.readFileSync(symlinkTarget, 'utf8'), symlinkRaw, 'BDD-04: alvo de symlink permanece intacto');
       }
+    } finally {
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('Issue #2 (BDD-01 / BDD-02 / GF-02): rejeita --agent kiro/cursor/vazio e limpa artefatos gerenciados no --upgrade preservando arquivos do usuário', () => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-issue2-ide-'));
+    try {
+      for (const badArgs of [['--agent', 'kiro'], ['--agent', 'cursor'], ['--agent']]) {
+        let failed = false;
+        try {
+          execFileSync(process.execPath, [INIT_SCRIPT_MJS, '--target', tmpRoot, ...badArgs, '--offline', '--skip-skills'], { stdio: 'pipe', encoding: 'utf8' });
+        } catch (err) {
+          failed = true;
+          assert.match(`${err.stderr ?? ''}\n${err.stdout ?? ''}`, /antigravity.*claude.*codex.*opencode/i);
+        }
+        assert.equal(failed, true, `CLI deve rejeitar ${badArgs.join(' ')}`);
+      }
+
+      // Simula repositório legado com Kiro/Cursor gerenciados + arquivo customizado do usuário
+      fs.mkdirSync(path.join(tmpRoot, '.cursor'), { recursive: true });
+      fs.mkdirSync(path.join(tmpRoot, '.kiro', 'steering'), { recursive: true });
+      fs.writeFileSync(path.join(tmpRoot, '.cursor', 'hooks.json'), JSON.stringify({ hooks: { beforeShellExecution: [{ command: 'node .agents/scripts/aegis-hook-guard.mjs' }] } }), 'utf8');
+      fs.writeFileSync(path.join(tmpRoot, '.cursor', 'mcp.json'), JSON.stringify({ mcpServers: { 'chrome-devtools-mcp': { command: 'npx' } } }), 'utf8');
+      fs.writeFileSync(path.join(tmpRoot, '.cursor', 'user-rules.json'), '{"custom":true}\n', 'utf8');
+      fs.writeFileSync(path.join(tmpRoot, '.kiro', 'steering', 'aegis.md'), '<!-- aegis:managed -->\n# Aegis Engineering Harness\n', 'utf8');
+      fs.writeFileSync(path.join(tmpRoot, 'harness.config.json'), JSON.stringify({ version: '2.3.0', agentHost: 'cursor', gates: [{ name: 'Test', command: 'npm test' }] }), 'utf8');
+
+      const out = execFileSync(process.execPath, [INIT_SCRIPT_MJS, '--target', tmpRoot, '--upgrade', '--offline', '--skip-skills'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+      assert.match(out, /Kiro\/Cursor/i, 'Deve avisar sobre remoção de suporte legado Kiro/Cursor');
+      assert.equal(fs.existsSync(path.join(tmpRoot, '.cursor', 'hooks.json')), false, 'Remove .cursor/hooks.json gerenciado');
+      assert.equal(fs.existsSync(path.join(tmpRoot, '.cursor', 'mcp.json')), false, 'Remove .cursor/mcp.json exclusivamente gerenciado');
+      assert.equal(fs.existsSync(path.join(tmpRoot, '.cursor', 'user-rules.json')), true, 'Preserva arquivo customizado do usuário em .cursor/');
+      assert.equal(fs.existsSync(path.join(tmpRoot, '.kiro')), false, 'Remove .kiro/steering/aegis.md gerenciado e diretórios vazios');
+      const migratedCfg = JSON.parse(fs.readFileSync(path.join(tmpRoot, 'harness.config.json'), 'utf8'));
+      assert.equal(migratedCfg.agentHost, 'all', 'Migra agentHost legado "cursor" para "all"');
+    } finally {
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('Issue #2 (BDD-03 / BDD-04 / GF-01 / GF-10): módulos opt-in desabilitados por padrão, ativáveis via CLI/config e preservados no --upgrade', async () => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-issue2-modules-'));
+    try {
+      // 1. Instalação padrão: todos os 4 módulos opt-in = false; hallmark skill pulada; Mantis THREAT_MODEL criado
+      const defRepo = path.join(tmpRoot, 'default-repo');
+      fs.mkdirSync(defRepo, { recursive: true });
+      fs.writeFileSync(path.join(defRepo, 'package.json'), JSON.stringify({ name: 'def-app', version: '1.0.0' }), 'utf8');
+      execFileSync(process.execPath, [INIT_SCRIPT_MJS, '--target', defRepo, '--offline', '--skip-global-duplicates'], { stdio: 'ignore' });
+      const defCfg = JSON.parse(fs.readFileSync(path.join(defRepo, 'harness.config.json'), 'utf8'));
+      assert.deepEqual(defCfg.modules, { finops: false, hallmark: false, mutation: false, livingDocs: false });
+      assert.equal(fs.existsSync(path.join(defRepo, 'workspace', 'kb', 'THREAT_MODEL.md')), true, 'Mantis é obrigatório');
+      assert.equal(fs.existsSync(path.join(defRepo, '.agents', 'skills', 'hallmark')), false, 'Skill hallmark não instalada sem --with-hallmark');
+
+      // 2. Instalação com --with-hallmark --with-mutation --with-living-docs --with-finops ativa todos e instala skill hallmark + scripts FinOps
+      const optRepo = path.join(tmpRoot, 'optin-repo');
+      fs.mkdirSync(optRepo, { recursive: true });
+      fs.writeFileSync(path.join(optRepo, 'package.json'), JSON.stringify({ name: 'opt-app', version: '1.0.0' }), 'utf8');
+      execFileSync(
+        process.execPath,
+        [INIT_SCRIPT_MJS, '--target', optRepo, '--offline', '--skip-global-duplicates', '--with-finops', '--with-hallmark', '--with-mutation', '--with-living-docs'],
+        { stdio: 'ignore' },
+      );
+      const optCfg = JSON.parse(fs.readFileSync(path.join(optRepo, 'harness.config.json'), 'utf8'));
+      assert.deepEqual(optCfg.modules, { finops: true, hallmark: true, mutation: true, livingDocs: true });
+      assert.equal(fs.existsSync(path.join(optRepo, '.agents', 'skills', 'hallmark', 'SKILL.md')), true, 'Skill hallmark instalada com --with-hallmark');
+      assert.equal(fs.existsSync(path.join(optRepo, '.agents', 'scripts', 'aegis-commit.mjs')), true, 'FinOps instalado com --with-finops');
+
+      // 3. GF-01: --upgrade sem flags preserva módulos já habilitados em harness.config.json
+      execFileSync(process.execPath, [INIT_SCRIPT_MJS, '--target', optRepo, '--upgrade', '--offline', '--skip-skills'], { stdio: 'ignore' });
+      const upgradedCfg = JSON.parse(fs.readFileSync(path.join(optRepo, 'harness.config.json'), 'utf8'));
+      assert.deepEqual(upgradedCfg.modules, { finops: true, hallmark: true, mutation: true, livingDocs: true });
+
+      // 4. GF-10 & Prototype Pollution: isOptionalModuleEnabled suporta config legado sem chave modules (default false), aliases e rejeita __proto__/constructor
+      const { isOptionalModuleEnabled } = await import('../../templates/scripts/aegis-modules.mjs');
+      assert.equal(isOptionalModuleEnabled({}, 'hallmark'), false);
+      assert.equal(isOptionalModuleEnabled(null, 'mutation'), false);
+      assert.equal(isOptionalModuleEnabled({ modules: { finops: true } }, 'constructor'), false);
+      assert.equal(isOptionalModuleEnabled({ modules: { finops: true } }, '__proto__'), false);
+      assert.equal(isOptionalModuleEnabled({ optionalModules: { 'living-docs': true } }, 'livingDocs'), true);
+      assert.equal(isOptionalModuleEnabled({ modules: { livingDocs: true } }, 'living-docs'), true);
     } finally {
       fs.rmSync(tmpRoot, { recursive: true, force: true });
     }
