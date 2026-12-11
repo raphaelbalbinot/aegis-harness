@@ -194,7 +194,7 @@ describe('Living Docs Governance — Estado Atual In-Place (Anti-Tripona & Stale
   });
 
   it('Cenário 7: BDD-13 & GF-12 — workflows GitHub Actions pinados por SHA-40, setup-python condicional e higiene de templates/README', () => {
-    for (const relPath of ['.github/workflows/ci.yml', '.github/workflows/sync-finops-pricing.yml', 'templates/github/workflows/audit.yml']) {
+    for (const relPath of ['.github/workflows/ci.yml', '.github/workflows/publish-npm.yml', '.github/workflows/sync-finops-pricing.yml', 'templates/github/workflows/audit.yml']) {
       assertWorkflowPinnedUses(relPath);
     }
     const ciYml = fs.readFileSync(path.join(REPO_ROOT, '.github/workflows/ci.yml'), 'utf8');
@@ -207,7 +207,7 @@ describe('Living Docs Governance — Estado Atual In-Place (Anti-Tripona & Stale
     const tmTemplate = fs.readFileSync(path.join(REPO_ROOT, 'templates/workspace/kb/THREAT_MODEL.template.md'), 'utf8');
     assert.match(tmTemplate, /node \.agents\/scripts\/audit-verify\.mjs --sync-threat/);
     assert.doesNotMatch(tmTemplate, /node scripts\/audit-verify\.mjs --sync-threat/);
-    assert.equal(JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'sources.manifest.json'), 'utf8')).version, '2.3.0');
+    assert.equal(JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'sources.manifest.json'), 'utf8')).version, '2.4.0');
     assert.doesNotMatch(fs.readFileSync(path.join(REPO_ROOT, 'README.pt-BR.md'), 'utf8'), /GEMINI_API_KEY="sua/);
     assert.doesNotMatch(fs.readFileSync(path.join(REPO_ROOT, 'README.md'), 'utf8'), /GEMINI_API_KEY="your-key"/);
   });

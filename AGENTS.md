@@ -1,4 +1,4 @@
-<!-- aegis:managed — Dogfooding Constitucional do próprio Aegis Harness v2.3.0 -->
+<!-- aegis:managed — Dogfooding Constitucional do próprio Aegis Harness v2.4.0 -->
 # 📜 Constituição de Governança & Skills — aegis-harness (Aegis Harness v2)
 
 Antes de planejar, refatorar ou codificar, obedeça a `AGENTS.md`, `.agents/rules/` e `docs/` (`PRD.md`, `ARCHITECTURE.md`, `DIRETRIZES_DOMINIO.md`).

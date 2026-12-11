@@ -4,11 +4,11 @@
 
 **Deterministic guardrails, cold adversarial reviews, and polyglot skills that turn AI coding agents into auditable senior engineers.**
 
-[![Version](https://img.shields.io/badge/Version-v2.3.0-informational)](#quick-start-30-seconds)
+[![Version](https://img.shields.io/badge/Version-v2.4.0-informational)](#quick-start-30-seconds)
 [![Node >= 20](https://img.shields.io/badge/Node.js-%3E%3D20-339933?logo=nodedotjs&logoColor=white)](#quick-start-30-seconds)
 [![Multi-Agent](https://img.shields.io/badge/Agents-4%20Tier%201%20Hosts-orange)](#works-with-your-ai-agent--stack)
 [![Skills](https://img.shields.io/badge/Agent%20Skills-82%20in%2015%20Hubs-blue)](#under-the-hood-7-blocks-in-your-repo)
-[![Tests](https://img.shields.io/badge/Governance%20Tests-27%20suites%20%C2%B7%20212%20passing-brightgreen)](#verify-it-yourself-zero-api-cost)
+[![Tests](https://img.shields.io/badge/Governance%20Tests-28%20suites%20%C2%B7%20218%20passing-brightgreen)](#verify-it-yourself-zero-api-cost)
 [![Dogfooding](https://img.shields.io/badge/Dogfooding-Self--governed%20by%20Aegis-success)](#verify-it-yourself-zero-api-cost)
 
 [Quick Start](#-quick-start-30-seconds) · [How It Works](#-how-it-works-the-6-stage-cycle) · [Under the Hood](#-under-the-hood-7-blocks-in-your-repo) · [Verify It Yourself](#-verify-it-yourself-zero-api-cost) · [Interactive Slides](#-interactive-presentation) · [🇧🇷 Português](README.pt-BR.md)
@@ -24,7 +24,7 @@
 
 Passive `.cursorrules` and prompt packs feel fast on **Day 1** and collapse by **Day 7**: agents forget instructions in long sessions, approve their own bugs (*self-review bias*), edit files outside scope, and commit untested code.
 
-**Aegis Harness v2.3.0** is not a prompt pack and not an app-level agent SDK. It is a **repository-native Engineering Harness** built on a deep shared runtime (`aegis-runtime-core.mjs`), deep 10-stack polyglot analysis, physical `PreToolUse` & Husky v8/v9 hooks, monorepo (`packages/*`/`apps/*`) support, cryptographic file sandboxes, proportional 3-tier ceremony, synchronous multi-IDE cold auditors, and daily security self-immunization.
+**Aegis Harness v2.4.0** is not a prompt pack and not an app-level agent SDK. It is a **repository-native Engineering Harness** built on a deep shared runtime (`aegis-runtime-core.mjs`), deep 10-stack polyglot analysis, physical `PreToolUse` & Husky v8/v9 hooks, monorepo (`packages/*`/`apps/*`) support, multi-OS CI (`ubuntu-latest` + `windows-latest`) & corporate GitLab CI templates, cryptographic file sandboxes, proportional 3-tier ceremony, synchronous multi-IDE cold auditors, and daily security self-immunization.
 
 | Category | What It Does | Real-World Limit / Role |
 | :--- | :--- | :--- |
@@ -51,13 +51,16 @@ Aegis solves the core failure modes of SDD by splitting the workflow into **two 
 
 **Prerequisites:** `Node.js >= 20` + `Git` *(unified Node.js engine installed cleanly inside `<agentDir>/scripts/` — `.agents/scripts/` or `.agent/scripts/` — for all 10 supported target languages; in Python/polyglot repos, Aegis also installs 2 native Python AST analyzers for architecture boundaries and dead code).*
 
-### Run directly via `npx` (no clone needed — pure HTTPS tarball, no SSH port 22 required)
+### Run directly via `npx` (versioned npm package — no clone needed)
 ```bash
-# Inside your project folder (run `git init` first on a brand-new repo; add `--commit` on a clean tree to create an isolated bootstrap commit; optional opt-in modules: `--with-finops`, `--with-hallmark`, `--with-mutation`, `--with-living-docs`):
-npx -y https://github.com/raphaelbalbinot/aegis-harness/archive/refs/heads/main.tar.gz --target . --agent all --commit
+# Inside your project folder (run `git init` first on a brand-new repo; add `--commit` on a clean tree to create an isolated bootstrap commit; optional opt-in modules: `--with-finops`, `--with-hallmark`, `--with-mutation`, `--with-living-docs`, `--with-gitlab-ci`):
+npx -y aegis-engineering-harness@latest --target . --agent all --commit
+
+# Or pin an immutable release version:
+npx -y aegis-engineering-harness@2.4.0 --target . --agent all --commit
 
 # Upgrade the engine and skills later with an automatic isolated commit (auto-migrates legacy `scripts/` -> `<agentDir>/scripts/`, cleans retired skills, and preserves your docs and config):
-npx -y https://github.com/raphaelbalbinot/aegis-harness/archive/refs/heads/main.tar.gz --target . --upgrade --commit
+npx -y aegis-engineering-harness@latest --target . --upgrade --commit
 ```
 
 ### Or clone once locally
@@ -119,7 +122,7 @@ node scripts/simulate-efficacy.mjs
 ```
 
 Also included:
-- **Governance Test Suite (21 files, 27 suites, 212 tests):** `npm test`
+- **Governance Test Suite (22 files, 28 suites, 218 tests):** `npm test`
 - **Audited Upstream Skill Sync (with interactive security gate):** `npm run sync:skills`
 - **Live LLM A/B Benchmark (Without Aegis vs. With Aegis v2):** `GEMINI_API_KEY="<YOUR_KEY>" node scripts/benchmark-ab.mjs`
 
@@ -198,7 +201,7 @@ All **74 external skills** are pinned by SHA-40 commit in `sources.manifest.json
 <details>
 <summary><strong>2. Abstract Model Profiles & Free-Tier Rotation Notes</strong></summary>
 
-Aegis v2.3.0 uses **abstract model profiles (`fast`, `default`, `reasoning`)** across operational skills and hooks instead of hardcoded transient model IDs:
+Aegis v2.4.0 uses **abstract model profiles (`fast`, `default`, `reasoning`)** across operational skills and hooks instead of hardcoded transient model IDs:
 
 | Cycle Phase | Abstract Profile | Role / Examples |
 | :--- | :--- | :--- |
@@ -222,7 +225,7 @@ Aegis v2.3.0 uses **abstract model profiles (`fast`, `default`, `reasoning`)** a
 | **`--with-hallmark` / `--with-mutation` / `--with-living-docs` *(opt-in)*** | Enables optional sensors in `harness.config.json` (`modules`: `hallmark`, `mutation`, `livingDocs`) — all off by default while the core engine and **Mantis** remain mandatory. | Existing repository docs, custom rules, and previously enabled modules on `--upgrade`. |
 | **`--commit` *(opt-in)*** | Creates an isolated bootstrap/upgrade commit **only** if the Git working tree was clean beforehand (surgical staging, zero `--no-verify`, auto-ignores `scratch/`, and safely passes Aegis's own pre-commit hook via scoped `AEGIS_BOOTSTRAP_COMMIT`). | Any dirty working tree or custom pre-commit hook (never forces commits). |
 | **`--refresh-skills` *(opt-in)*** | Re-fetches and verifies `SHA-40` pinned upstream repositories from GitHub instead of using the bundled `skills/fallback-cache/` snapshot. | Existing repository docs and custom rules. |
-| **`doctor` / `status` *(diagnostic)*** | Runs `aegis-doctor.mjs` (`npx aegis-harness doctor [--json]` or `node .agents/scripts/aegis-doctor.mjs`) — 1-screen health check of Git/Husky hooks, stamps, detected IDE, opt-in modules, enforcement mode, `< 22 KB` rule budget, and exact unblock commands. | Read-only (modifies nothing). |
+| **`doctor` / `status` *(diagnostic)*** | Runs `aegis-doctor.mjs` (`npx aegis-engineering-harness doctor [--json]` or `node .agents/scripts/aegis-doctor.mjs`) — 1-screen health check of Git/Husky hooks, stamps, detected IDE, opt-in modules, enforcement mode, `< 22 KB` rule budget, and exact unblock commands. | Read-only (modifies nothing). |
 | **`enforcement: "warn"` *(brownfield)*** | Set `"enforcement": "warn"` in `harness.config.json` (fail-closed default: `"enforce"`) to log `[WARN]` deviations without blocking commits or forging stamps on Day 1, while keeping hard security blocks (`CWE-78`, `F-07` guardrails, `aegis:managed`, `--no-verify`) always enforced. | Hard security guardrails remain 100% active. |
 | **`--force`** | Overwrites 100% of harness files. | Nothing (use on clean `git status`). |
 

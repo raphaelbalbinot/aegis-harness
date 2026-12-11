@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // @ts-check
 /**
- * bin/init-harness.mjs — Aegis Harness v2.3 Polyglot Node.js Bootstrapper
+ * bin/init-harness.mjs — Aegis Harness v2.4 Polyglot Node.js Bootstrapper
  *
  * Detecta stacks políglotas (10 linguagens + monorepos packages/*, apps/*, workspaces),
  * sincroniza Agent Skills consolidadas em Hubs idempotentes e instala o motor em `<agentDir>/scripts/`.
@@ -34,6 +34,7 @@ import {
   writeUpgradeDiffReport,
 } from './lib/upgrade-diff.mjs';
 import { discoverWorkspaceDirs } from '../templates/scripts/aegis-project-topology.mjs';
+import { resolveGitDirs } from '../templates/scripts/aegis-runtime-core.mjs';
 import { DEFAULT_ENFORCEMENT_MODE, DEFAULT_OPTIONAL_MODULES, resolveEffectiveModules, resolveEnforcementMode } from '../templates/scripts/aegis-modules.mjs';
 import { runDoctorCli } from '../templates/scripts/aegis-doctor.mjs';
 import { verifyThreatSurfaceAndVaccines } from '../templates/scripts/audit-verify.mjs';
@@ -43,8 +44,8 @@ export { consolidateMantisHubSkill, consolidateSkillHubs, installGitPostCommitHo
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const HARNESS_ROOT = path.resolve(__dirname, '..');
-const HARNESS_DISPLAY_VERSION = '2.3';
-const HARNESS_CONFIG_VERSION = '2.3.0';
+const HARNESS_DISPLAY_VERSION = '2.4';
+const HARNESS_CONFIG_VERSION = '2.4.0';
 const MAX_TEST_DOMAINS = 8;
 
 const VALID_AGENT_HOSTS = new Set(['antigravity', 'claude', 'codex', 'opencode', 'all']);
@@ -103,6 +104,7 @@ const CLI_BOOL_FLAGS = {
   '--with-hallmark': 'withHallmark',
   '--with-mutation': 'withMutation',
   '--with-living-docs': 'withLivingDocs',
+  '--with-gitlab-ci': 'withGitlabCi',
 };
 
 function cliPrint(message) {
@@ -557,7 +559,43 @@ function installTriadDocs(targetDir, stack, { force, withFinops }) {
   }
 }
 
-function installDocsAndConfigs(targetDir, stack, { force = false, upgrade = false, forceHooks = force, withFinops = false, agentDirName = undefined } = {}) {
+function readGitRemoteUrls(targetDir) {
+  if (!fs.existsSync(path.join(targetDir, '.git'))) return [];
+  const { commonGitDir } = resolveGitDirs(targetDir);
+  const cfgPath = path.join(commonGitDir, 'config');
+  if (!fs.existsSync(cfgPath)) return [];
+  const lines = fs.readFileSync(cfgPath, 'utf8').split(/\r?\n/);
+  const urls = [];
+  let inRemote = false;
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (line.startsWith('[')) {
+      inRemote = /^\[remote\s+"[^"]+"\]$/i.test(line);
+      continue;
+    }
+    if (!inRemote) continue;
+    const match = line.match(/^url\s*=\s*(.+)$/i);
+    if (match?.[1]) urls.push(match[1].trim());
+  }
+  return urls;
+}
+
+function detectCiPlatform(targetDir, { withGitlabCi = false } = {}) {
+  const remoteUrls = readGitRemoteUrls(targetDir);
+  const hasGitlabRemote = remoteUrls.some((url) => /gitlab/i.test(url));
+  const hasGithubRemote = remoteUrls.some((url) => /github\.com/i.test(url));
+  const hasGitlabMarker = Boolean(
+    withGitlabCi
+    || hasGitlabRemote
+    || fs.existsSync(path.join(targetDir, '.gitlab'))
+    || fs.existsSync(path.join(targetDir, '.gitlab-ci.yml')),
+  );
+  const hasGithubDir = fs.existsSync(path.join(targetDir, '.github'));
+  const isPureGitlab = hasGitlabMarker && !hasGithubDir && !hasGithubRemote;
+  return { installGitlab: hasGitlabMarker, installGithub: !isPureGitlab };
+}
+
+function installDocsAndConfigs(targetDir, stack, { force = false, upgrade = false, forceHooks = force, withFinops = false, withGitlabCi = false, agentDirName = undefined } = {}) {
   const cfgDir = path.join(HARNESS_ROOT, 'templates', 'configs');
   const resolvedAgentDir = agentDirName ?? resolveAgentDirName(targetDir);
   const agentDir = path.join(targetDir, resolvedAgentDir);
@@ -565,7 +603,13 @@ function installDocsAndConfigs(targetDir, stack, { force = false, upgrade = fals
   if (withFinops) installFinopsPricingCatalog(path.join(cfgDir, 'finops-pricing.json'), path.join(targetDir, 'configs', 'finops-pricing.json'), { force, upgrade });
   copyFileIfAllowed(path.join(cfgDir, 'mcp-servers.template.json'), path.join(agentDir, 'mcp-servers.template.json'), force);
   writeHookConfigFile(path.join(HARNESS_ROOT, 'templates', 'hooks.template.json'), path.join(agentDir, 'hooks.json'), { force: forceHooks, agentDirName: resolvedAgentDir });
-  copyDirRecursive(path.join(HARNESS_ROOT, 'templates', 'github'), path.join(targetDir, '.github'), { force });
+  const ciPlatform = detectCiPlatform(targetDir, { withGitlabCi });
+  if (ciPlatform.installGithub) {
+    copyDirRecursive(path.join(HARNESS_ROOT, 'templates', 'github'), path.join(targetDir, '.github'), { force });
+  }
+  if (ciPlatform.installGitlab) {
+    copyFileIfAllowed(path.join(HARNESS_ROOT, 'templates', 'gitlab', '.gitlab-ci.yml'), path.join(targetDir, '.gitlab-ci.yml'), force);
+  }
   installTriadDocs(targetDir, stack, { force, withFinops });
   installWorkspaceThreatModel(targetDir, stack, force);
 }
@@ -906,7 +950,7 @@ async function installCoreArtifacts({ opts, stack, agentHost, agentDirName, forc
     cleanupRetiredManagedScripts(opts.target, agentDirName);
     cleanupRetiredIdeArtifactsOnUpgrade(opts.target);
   }
-  installDocsAndConfigs(opts.target, stack, { force: opts.force, upgrade: opts.upgrade, forceHooks: forceMotor, withFinops, agentDirName });
+  installDocsAndConfigs(opts.target, stack, { force: opts.force, upgrade: opts.upgrade, forceHooks: forceMotor, withFinops, withGitlabCi: Boolean(opts.withGitlabCi), agentDirName });
   await installModularRules(opts.target, { force: opts.force, upgrade: opts.upgrade, interactive: opts.interactive, diffs: upgradeDiffs });
   const explicitAgentHost = opts.agent !== 'auto' ? agentHost : '';
   await writeHarnessAndConstitution(opts.target, stack, { force: opts.force, upgrade: opts.upgrade, interactive: opts.interactive, agentHost, explicitAgentHost, agentDirName, effectiveModules, diffs: upgradeDiffs });

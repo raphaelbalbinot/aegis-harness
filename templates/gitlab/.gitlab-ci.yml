@@ -1,0 +1,35 @@
+# Aegis Harness — GitLab CI Deterministic Governance Pipeline
+# Uses official Debian-based node:22 image (includes git required by audit-verify.mjs).
+# For Python/polyglot repositories, extend this image or add a job with Python 3.12+.
+
+image: node:22
+
+stages:
+  - verify
+
+variables:
+  AEGIS_FINOPS_OFFLINE: "1"
+
+aegis-audit-verify:
+  stage: verify
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+  script:
+    - |
+      if [ -f package-lock.json ]; then
+        npm ci
+      elif [ -f package.json ]; then
+        npm install
+      fi
+    - |
+      if [ -f .agents/scripts/audit-verify.mjs ]; then
+        node .agents/scripts/audit-verify.mjs
+      elif [ -f .agent/scripts/audit-verify.mjs ]; then
+        node .agent/scripts/audit-verify.mjs
+      elif [ -f scripts/audit-verify.mjs ]; then
+        node scripts/audit-verify.mjs
+      else
+        echo "Erro fail-closed: audit-verify.mjs nao encontrado em .agents/scripts/, .agent/scripts/ ou scripts/." >&2
+        exit 1
+      fi

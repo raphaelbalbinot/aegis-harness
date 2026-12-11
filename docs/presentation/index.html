@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Aegis Engineering Harness: Apresentação</title>
-  <meta name="description" content="Apresentação interativa em 16 slides (Teams-ready) sobre o Aegis Engineering Harness v2.3.0: fundação aegis-runtime-core.mjs, poliglotismo profundo nas 10 stacks, Husky v8/v9, monorepos, 82 skills em 15 hubs e verificação síncrona multi-IDE Goldfish.">
+  <meta name="description" content="Apresentação interativa em 16 slides (Teams-ready) sobre o Aegis Engineering Harness v2.4.0: fundação aegis-runtime-core.mjs, poliglotismo profundo nas 10 stacks, Husky v8/v9, monorepos, 82 skills em 15 hubs e verificação síncrona multi-IDE Goldfish.">
   <link rel="preconnect" href="https://api.fontshare.com" crossorigin>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -659,7 +659,7 @@
           </div>
 
           <div class="diagram-well">
-            <svg class="diagram-svg" width="100%" viewBox="0 0 1560 404" role="img" aria-label="Arquitetura de 7 blocos do Aegis v2.3.0 no repositório: Constituição no topo conecta Docs Vivos, Skills Soberanas Aegis (8) e Ecossistema (74 em 15 Hubs), que disparam Motores Determinísticos sobre aegis-runtime-core em agentDir/scripts, gravando provas em Estado, Carimbos e Worktree, validados por Fiscais de Execução incluindo Husky v8/v9 guiados pelas travas da Constituição">
+            <svg class="diagram-svg" width="100%" viewBox="0 0 1560 404" role="img" aria-label="Arquitetura de 7 blocos do Aegis v2.4.0 no repositório: Constituição no topo conecta Docs Vivos, Skills Soberanas Aegis (8) e Ecossistema (74 em 15 Hubs), que disparam Motores Determinísticos sobre aegis-runtime-core em agentDir/scripts, gravando provas em Estado, Carimbos e Worktree, validados por Fiscais de Execução incluindo Husky v8/v9 guiados pelas travas da Constituição">
               <!-- Nível 1: Hub Central (1. Constituição) -->
               <rect x="530" y="12" width="500" height="84" rx="14" fill="var(--color-paper)" stroke="var(--color-rule)" stroke-width="1.5"/>
               <text x="780" y="48" text-anchor="middle" font-size="21" font-weight="500" class="svg-ink">1. Constituição</text>
@@ -732,7 +732,7 @@
             <span class="tech-tag">8 skills soberanas</span>
             <span class="tech-tag">74 skills upstream (SHA-40) · ~10,8 MB offline</span>
             <span class="tech-tag">82 Skills em 15 Hubs (-81,7% contexto)</span>
-            <span class="tech-tag">27 suítes · 212 testes verdes</span>
+            <span class="tech-tag">28 suítes · 218 testes verdes</span>
           </div>
         </section>
 
@@ -783,7 +783,7 @@
           <div class="cmd-well">
             <div>
               <code class="cmd-code" id="installCmd">node bin/init-harness.mjs --target ../meu-projeto --agent all --commit</code>
-              <p class="slide-caption">Via npx: <code>npx -y https://github.com/raphaelbalbinot/aegis-harness/archive/refs/heads/main.tar.gz --target . --agent all --commit</code> <em>(opt-in: <code>--with-finops</code>, <code>--with-hallmark</code>, <code>--with-mutation</code>, <code>--with-living-docs</code>; núcleo + Mantis obrigatórios)</em></p>
+              <p class="slide-caption">Via npx: <code>npx -y aegis-engineering-harness@latest --target . --agent all --commit</code> <em>(ou fixo <code>aegis-engineering-harness@2.4.0</code>; opt-in: <code>--with-finops</code>, <code>--with-hallmark</code>, <code>--with-mutation</code>, <code>--with-living-docs</code>, <code>--with-gitlab-ci</code>; núcleo + Mantis obrigatórios)</em></p>
             </div>
             <button class="btn btn--ghost" type="button" id="copyBtn">Copiar comando</button>
           </div>
@@ -908,7 +908,7 @@
                 <button class="btn btn--ghost" type="button" data-copy-target="promptGreenfield">Copiar prompt</button>
               </div>
               <p class="prompt-card__quote" id="promptGreenfield">Quero criar do zero um serviço web simples para o time compartilhar links internos com prazo de expiração e senha opcional. Antes de escolher stack ou escrever código, quero explorar as melhores opções.</p>
-              <p class="prompt-card__setup">PowerShell: mkdir link-vault; cd link-vault; git init; npx -y https://github.com/raphaelbalbinot/aegis-harness/archive/refs/heads/main.tar.gz --target . --agent all --commit<br>Bash / CMD: mkdir link-vault &amp;&amp; cd link-vault &amp;&amp; git init &amp;&amp; npx -y https://github.com/raphaelbalbinot/aegis-harness/archive/refs/heads/main.tar.gz --target . --agent all --commit</p>
+              <p class="prompt-card__setup">PowerShell: mkdir link-vault; cd link-vault; git init; npx -y aegis-engineering-harness@latest --target . --agent all --commit<br>Bash / CMD: mkdir link-vault &amp;&amp; cd link-vault &amp;&amp; git init &amp;&amp; npx -y aegis-engineering-harness@latest --target . --agent all --commit</p>
             </div>
 
             <div class="prompt-card">
@@ -917,7 +917,7 @@
                 <button class="btn btn--ghost" type="button" data-copy-target="promptBrownfield">Copiar prompt</button>
               </div>
               <p class="prompt-card__quote" id="promptBrownfield">Quero criar uma nova rota /api/webhooks/alerts para receber eventos externos e avisar o time quando houver falhas críticas. Antes de qualquer código, quero explorar as melhores opções de desenho.</p>
-              <p class="prompt-card__setup">Setup: npx -y https://github.com/raphaelbalbinot/aegis-harness/archive/refs/heads/main.tar.gz --target . --agent all<br>DX Brownfield: use <code>"enforcement": "warn"</code> no <code>harness.config.json</code> no Dia 1 e diagnostique em 1 tela com <code>npx aegis-harness doctor</code>.</p>
+              <p class="prompt-card__setup">Setup: npx -y aegis-engineering-harness@latest --target . --agent all<br>DX Brownfield: use <code>"enforcement": "warn"</code> no <code>harness.config.json</code> no Dia 1 e diagnostique em 1 tela com <code>npx aegis-engineering-harness doctor</code>.</p>
             </div>
           </div>
 

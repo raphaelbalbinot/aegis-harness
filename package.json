@@ -1,12 +1,45 @@
 {
-  "name": "aegis-harness",
-  "version": "2.3.0",
+  "name": "aegis-engineering-harness",
+  "version": "2.4.0",
   "description": "Adversarial Engineering Governance & Intelligent Skills — Polyglot AI Engineering Harness",
   "license": "MIT",
   "type": "module",
-  "bin": {
-    "aegis-harness": "./bin/init-harness.mjs"
+  "author": "Raphael Balbinot",
+  "homepage": "https://github.com/raphaelbalbinot/aegis-harness#readme",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/raphaelbalbinot/aegis-harness.git"
   },
+  "bugs": {
+    "url": "https://github.com/raphaelbalbinot/aegis-harness/issues"
+  },
+  "keywords": [
+    "ai-agents",
+    "engineering-harness",
+    "governance",
+    "agent-skills",
+    "antigravity",
+    "claude-code",
+    "codex",
+    "opencode",
+    "tdd",
+    "clean-code",
+    "security"
+  ],
+  "bin": {
+    "aegis-engineering-harness": "./bin/init-harness.mjs"
+  },
+  "files": [
+    "bin/",
+    "templates/",
+    "skills/",
+    "sources.manifest.json",
+    "SKILL.md",
+    "README.md",
+    "README.pt-BR.md",
+    "LICENSE",
+    "THIRD_PARTY_LICENSES.md"
+  ],
   "engines": {
     "node": ">=20.0.0"
   },

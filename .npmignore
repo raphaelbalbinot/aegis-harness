@@ -2,6 +2,8 @@
 /scratch/
 /tests/
 /docs/
+/.github/
+/scripts/
 /.hallmark/
 /.agents/
 /.claude/
@@ -10,10 +12,12 @@
 /CLAUDE.md
 /harness.config.json
 /workspace/
-/scripts/dogfood-skills.mjs
 /.git/
+**/.git/
 *.log
 .env
 .env.*
 __pycache__/
+**/__pycache__/
 *.pyc
+**/*.pyc

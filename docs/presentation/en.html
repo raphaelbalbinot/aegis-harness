@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Aegis Engineering Harness: Presentation</title>
-  <meta name="description" content="Interactive 16-slide widescreen presentation on Aegis Engineering Harness v2.3.0: shared aegis-runtime-core.mjs foundation, deep 10-stack polyglotism, Husky v8/v9, monorepos, 82 skills in 15 hubs, and synchronous multi-IDE Goldfish verification.">
+  <meta name="description" content="Interactive 16-slide widescreen presentation on Aegis Engineering Harness v2.4.0: shared aegis-runtime-core.mjs foundation, deep 10-stack polyglotism, Husky v8/v9, monorepos, 82 skills in 15 hubs, and synchronous multi-IDE Goldfish verification.">
   <link rel="preconnect" href="https://api.fontshare.com" crossorigin>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -654,7 +654,7 @@
           </div>
 
           <div class="diagram-well">
-            <svg class="diagram-svg" width="100%" viewBox="0 0 1560 404" role="img" aria-label="7-block repository architecture for Aegis v2.3.0: Constitution at top connects Living Docs, Aegis Sovereign Skills (8), and Ecosystem Skills (74 across 15 Hubs), which drive Deterministic Engines on aegis-runtime-core in agentDir/scripts, writing proofs to State, Stamps and Worktree, verified by Execution Guards including Husky v8/v9 guided by Constitution locks">
+            <svg class="diagram-svg" width="100%" viewBox="0 0 1560 404" role="img" aria-label="7-block repository architecture for Aegis v2.4.0: Constitution at top connects Living Docs, Aegis Sovereign Skills (8), and Ecosystem Skills (74 across 15 Hubs), which drive Deterministic Engines on aegis-runtime-core in agentDir/scripts, writing proofs to State, Stamps and Worktree, verified by Execution Guards including Husky v8/v9 guided by Constitution locks">
               <rect x="530" y="12" width="500" height="84" rx="14" fill="var(--color-paper)" stroke="var(--color-rule)" stroke-width="1.5"/>
               <text x="780" y="48" text-anchor="middle" font-size="21" font-weight="500" class="svg-ink">1. Constitution</text>
               <text x="780" y="74" text-anchor="middle" font-size="15" class="svg-muted">AGENTS.md (&lt; 6 KB) + .agents/rules/ (&lt; 22 KB)</text>
@@ -721,7 +721,7 @@
             <span class="tech-tag">8 sovereign skills</span>
             <span class="tech-tag">74 upstream skills (SHA-40) · ~10.8 MB offline</span>
             <span class="tech-tag">82 Skills in 15 Hubs (-81.7% context)</span>
-            <span class="tech-tag">27 suites · 212 passing tests</span>
+            <span class="tech-tag">28 suites · 218 passing tests</span>
           </div>
         </section>
 
@@ -772,7 +772,7 @@
           <div class="cmd-well">
             <div>
               <code class="cmd-code" id="installCmd">node bin/init-harness.mjs --target ../my-project --agent all --commit</code>
-              <p class="slide-caption">Via npx: <code>npx -y https://github.com/raphaelbalbinot/aegis-harness/archive/refs/heads/main.tar.gz --target . --agent all --commit</code> <em>(opt-in: <code>--with-finops</code>, <code>--with-hallmark</code>, <code>--with-mutation</code>, <code>--with-living-docs</code>; core + Mantis mandatory)</em></p>
+              <p class="slide-caption">Via npx: <code>npx -y aegis-engineering-harness@latest --target . --agent all --commit</code> <em>(or pinned <code>aegis-engineering-harness@2.4.0</code>; opt-in: <code>--with-finops</code>, <code>--with-hallmark</code>, <code>--with-mutation</code>, <code>--with-living-docs</code>, <code>--with-gitlab-ci</code>; core + Mantis mandatory)</em></p>
             </div>
             <button class="btn btn--ghost" type="button" id="copyBtn">Copy command</button>
           </div>
@@ -897,7 +897,7 @@
                 <button class="btn btn--ghost" type="button" data-copy-target="promptGreenfield">Copy prompt</button>
               </div>
               <p class="prompt-card__quote" id="promptGreenfield">I want to build from scratch a simple web service for our team to share internal links with an expiration time and optional password. Before picking a stack or writing code, help me explore the best design options.</p>
-              <p class="prompt-card__setup">PowerShell: mkdir link-vault; cd link-vault; git init; npx -y https://github.com/raphaelbalbinot/aegis-harness/archive/refs/heads/main.tar.gz --target . --agent all --commit<br>Bash / CMD: mkdir link-vault &amp;&amp; cd link-vault &amp;&amp; git init &amp;&amp; npx -y https://github.com/raphaelbalbinot/aegis-harness/archive/refs/heads/main.tar.gz --target . --agent all --commit</p>
+              <p class="prompt-card__setup">PowerShell: mkdir link-vault; cd link-vault; git init; npx -y aegis-engineering-harness@latest --target . --agent all --commit<br>Bash / CMD: mkdir link-vault &amp;&amp; cd link-vault &amp;&amp; git init &amp;&amp; npx -y aegis-engineering-harness@latest --target . --agent all --commit</p>
             </div>
 
             <div class="prompt-card">
@@ -906,7 +906,7 @@
                 <button class="btn btn--ghost" type="button" data-copy-target="promptBrownfield">Copy prompt</button>
               </div>
               <p class="prompt-card__quote" id="promptBrownfield">I want to add a new /api/webhooks/alerts route to receive external events and alert our team on critical failures. Before writing any code, help me explore the best design options.</p>
-              <p class="prompt-card__setup">Setup: npx -y https://github.com/raphaelbalbinot/aegis-harness/archive/refs/heads/main.tar.gz --target . --agent all<br>Brownfield DX: set <code>"enforcement": "warn"</code> in <code>harness.config.json</code> on Day 1 and diagnose in 1 screen with <code>npx aegis-harness doctor</code>.</p>
+              <p class="prompt-card__setup">Setup: npx -y aegis-engineering-harness@latest --target . --agent all<br>Brownfield DX: set <code>"enforcement": "warn"</code> in <code>harness.config.json</code> on Day 1 and diagnose in 1 screen with <code>npx aegis-engineering-harness doctor</code>.</p>
             </div>
           </div>
 

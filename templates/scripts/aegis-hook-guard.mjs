@@ -595,7 +595,8 @@ function evaluatePlanSubmission(normReq) {
 function isAegisSourceRepository(repoRoot) {
   if (!fs.existsSync(path.join(repoRoot, 'bin', 'init-harness.mjs'))) return false;
   if (!fs.existsSync(path.join(repoRoot, 'templates', 'AGENTS.template.md'))) return false;
-  return readJsonSafe(path.join(repoRoot, 'package.json'), null)?.name === 'aegis-harness';
+  const pkgName = readJsonSafe(path.join(repoRoot, 'package.json'), null)?.name;
+  return pkgName === 'aegis-engineering-harness' || pkgName === 'aegis-harness';
 }
 
 function readFileHeaderBytes(absFile, maxBytes = MANAGED_HEADER_READ_BYTES) {

@@ -13,9 +13,13 @@ permissions:
 
 jobs:
   governance:
-    name: "Governance Gates & Adversarial Simulation"
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    name: "Governance Gates & Adversarial Simulation (${{ matrix.os }})"
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
     env:
       AEGIS_FINOPS_OFFLINE: '1'
 

@@ -29,7 +29,7 @@ describe('Aegis Harness v2.2 — Multi-Agent & Multi-OS Bootstrapper (Fatia 6)',
     if (sharedDir) fs.rmSync(sharedDir, { recursive: true, force: true });
   });
 
-  it('Deve instalar AGENTS.md, subagentes, motor em .agents/scripts/ (sem FinOps por padrão, com clean-code-polyglot e finops-ide-adapters) e version 2.3.0 (Idempotência, BDD-08, GF-02, GF-06)', () => {
+  it('Deve instalar AGENTS.md, subagentes, motor em .agents/scripts/ (sem FinOps por padrão, com clean-code-polyglot e finops-ide-adapters) e version 2.4.0 (Idempotência, BDD-08, GF-02, GF-06)', () => {
     assert.ok(fs.existsSync(path.join(sharedDir, 'AGENTS.md')), 'AGENTS.md criado');
     assert.ok(fs.existsSync(path.join(sharedDir, '.claude', 'agents', 'goldfish-auditor.md')), 'goldfish-auditor criado');
     assert.equal(fs.existsSync(path.join(sharedDir, 'scripts')), false, 'BDD-08: root scripts/ não deve ser criado por padrão');
@@ -46,7 +46,7 @@ describe('Aegis Harness v2.2 — Multi-Agent & Multi-OS Bootstrapper (Fatia 6)',
     assert.equal(fs.existsSync(path.join(sharedDir, 'docs', 'FINOPS_HISTORY.md')), false, 'Sem --with-finops não cria docs/FINOPS_HISTORY.md');
 
     const cfg = JSON.parse(fs.readFileSync(path.join(sharedDir, 'harness.config.json'), 'utf8'));
-    assert.equal(cfg.version, '2.3.0', 'harness.config.json deve registrar version 2.3.0');
+    assert.equal(cfg.version, '2.4.0', 'harness.config.json deve registrar version 2.4.0');
     assert.equal(cfg.cleanCodeProfile, 'general', 'harness.config.json deve registrar cleanCodeProfile general');
 
     // Verifica idempotência
@@ -374,7 +374,7 @@ describe('Aegis Harness v2.2 — Multi-Agent & Multi-OS Bootstrapper (Fatia 6)',
       // BDD-02 + GF-01 + GF-08: --commit em repo recém-inicializado (0 commits) cria commit limpo incluindo .mcp.json e deixa árvore limpa
       const outCommit = runInit(repoClean, ['--agent', 'all', '--commit']);
       assert.match(outCommit, /Commit isolado criado/i, 'BDD-02: deve confirmar commit isolado');
-      assert.equal(gitExec(repoClean, ['log', '-1', '--pretty=%s']).trim(), 'chore(aegis): install Aegis Harness v2.3');
+      assert.equal(gitExec(repoClean, ['log', '-1', '--pretty=%s']).trim(), 'chore(aegis): install Aegis Harness v2.4');
       assert.equal(gitExec(repoClean, ['status', '--porcelain=v1']).trim(), '', 'GF-01/GF-08: árvore Git deve ficar 100% limpa após --commit');
       assert.ok(fs.existsSync(path.join(repoClean, '.git', 'hooks', 'pre-commit')), 'Hook pre-commit deve ser instalado após commit inicial');
       assert.equal(fs.existsSync(path.join(repoClean, '.git', 'hooks', 'post-commit')), false, 'Sem --with-finops não instala post-commit hook');
@@ -666,7 +666,7 @@ describe('Aegis Harness v2.2 — Multi-Agent & Multi-OS Bootstrapper (Fatia 6)',
       assert.equal(fs.existsSync(path.join(tmpRoot, '.agent', 'hooks.json')), false, 'Deve remover .agent/hooks.json duplicado quando .agents/ já existe');
 
       const upgradedCfg = JSON.parse(fs.readFileSync(path.join(tmpRoot, 'harness.config.json'), 'utf8'));
-      assert.equal(upgradedCfg.version, '2.3.0');
+      assert.equal(upgradedCfg.version, '2.4.0');
       assert.equal(upgradedCfg.customFlag, true);
       assert.equal(upgradedCfg.gates[0].command, 'npx ast-grep scan');
       assert.equal(upgradedCfg.gates[1].command, 'node .agents/scripts/check-lockfile-sync.mjs');
@@ -676,7 +676,7 @@ describe('Aegis Harness v2.2 — Multi-Agent & Multi-OS Bootstrapper (Fatia 6)',
       const bomCfgPath = path.join(tmpRoot, 'harness.config.json');
       fs.writeFileSync(bomPkgPath, `\uFEFF${JSON.stringify({ name: 'bom-app', scripts: { test: 'node --test' } })}`, 'utf8');
       fs.writeFileSync(bomCfgPath, `\uFEFF${fs.readFileSync(bomCfgPath, 'utf8')}`, 'utf8');
-      assert.equal(readJsonSafe(bomCfgPath, null)?.version, '2.3.0', 'readJsonSafe deve aceitar UTF-8 BOM');
+      assert.equal(readJsonSafe(bomCfgPath, null)?.version, '2.4.0', 'readJsonSafe deve aceitar UTF-8 BOM');
       assert.equal(detectProjectStack(tmpRoot).language, 'javascript', 'detectProjectStack deve aceitar package.json com UTF-8 BOM');
       assert.ok(Array.isArray(syncDetectedStacksToConfig(tmpRoot, bomCfgPath)), 'syncDetectedStacksToConfig deve aceitar harness.config.json/package.json com UTF-8 BOM');
       assert.equal(checkJsDeadCode(tmpRoot).ok, true, 'checkJsDeadCode deve aceitar package.json/harness.config.json com UTF-8 BOM');

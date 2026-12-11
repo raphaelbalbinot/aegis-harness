@@ -240,15 +240,15 @@ function collectConfigAndHookRemediations({ harnessConfig, gitHooks, modules, ru
   /** @type {Array<{ code: string; severity: 'blocker' | 'warn' | 'info'; message: string; command: string }>} */
   const list = [];
   if (!harnessConfig.found) {
-    list.push({ code: 'MISSING_HARNESS_CONFIG', severity: 'blocker', message: 'harness.config.json ausente no repositório.', command: 'npx aegis-harness' });
+    list.push({ code: 'MISSING_HARNESS_CONFIG', severity: 'blocker', message: 'harness.config.json ausente no repositório.', command: 'npx aegis-engineering-harness' });
   } else if (harnessConfig.parseError) {
-    list.push({ code: 'INVALID_HARNESS_CONFIG', severity: 'blocker', message: 'harness.config.json contém JSON inválido (fail-closed em enforce).', command: 'npx aegis-harness --upgrade' });
+    list.push({ code: 'INVALID_HARNESS_CONFIG', severity: 'blocker', message: 'harness.config.json contém JSON inválido (fail-closed em enforce).', command: 'npx aegis-engineering-harness --upgrade' });
   }
   if (gitHooks.isGitRepo && !gitHooks.preCommitInstalled) {
-    list.push({ code: 'MISSING_PRE_COMMIT_HOOK', severity: 'blocker', message: 'Hook Git pre-commit do Aegis não instalado.', command: 'npx aegis-harness --upgrade' });
+    list.push({ code: 'MISSING_PRE_COMMIT_HOOK', severity: 'blocker', message: 'Hook Git pre-commit do Aegis não instalado.', command: 'npx aegis-engineering-harness --upgrade' });
   }
   if (gitHooks.isGitRepo && modules.finops && !gitHooks.postCommitInstalled) {
-    list.push({ code: 'MISSING_POST_COMMIT_HOOK', severity: 'warn', message: 'Módulo FinOps ativo sem hook Git post-commit instalado.', command: 'npx aegis-harness --upgrade --with-finops' });
+    list.push({ code: 'MISSING_POST_COMMIT_HOOK', severity: 'warn', message: 'Módulo FinOps ativo sem hook Git post-commit instalado.', command: 'npx aegis-engineering-harness --upgrade --with-finops' });
   }
   if (!ruleBudget.ok) {
     list.push({ code: 'RULE_BUDGET_EXCEEDED', severity: 'blocker', message: 'Arquivo de regras excede o teto de 22 KB.', command: `node ${scriptsPrefix}/aegis-hook-guard.mjs --check-rules` });

@@ -25,7 +25,7 @@ const HUSKY_PRE_START = '# >>> AEGIS-HARNESS PRE-COMMIT (managed) >>>';
 const HUSKY_PRE_END = '# <<< AEGIS-HARNESS PRE-COMMIT <<<';
 const HUSKY_POST_START = '# >>> AEGIS-HARNESS POST-COMMIT (managed) >>>';
 const HUSKY_POST_END = '# <<< AEGIS-HARNESS POST-COMMIT <<<';
-const RESUMABLE_UPGRADE_DIRTY_RE = /^(?:(?:\.agents?|\.claude|\.opencode|\.github|\.husky|\.githooks|configs|rules|scripts)\/|\.cursor\/(?:hooks|mcp)\.json$|\.kiro\/steering\/aegis\.md$|docs\/FINOPS_HISTORY\.md$|workspace\/kb\/THREAT_MODEL\.md$|AGENTS\.md$|CLAUDE\.md$|harness\.config\.json$|\.mcp\.json$|\.gitignore$|knip\.jsonc?$|\.dependency-cruiser\.c?js$|sgconfig\.yml$|repomix\.config\.json$)/;
+const RESUMABLE_UPGRADE_DIRTY_RE = /^(?:(?:\.agents?|\.claude|\.opencode|\.github|\.husky|\.githooks|configs|rules|scripts)\/|\.gitlab-ci\.yml$|\.cursor\/(?:hooks|mcp)\.json$|\.kiro\/steering\/aegis\.md$|docs\/FINOPS_HISTORY\.md$|workspace\/kb\/THREAT_MODEL\.md$|AGENTS\.md$|CLAUDE\.md$|harness\.config\.json$|\.mcp\.json$|\.gitignore$|knip\.jsonc?$|\.dependency-cruiser\.c?js$|sgconfig\.yml$|repomix\.config\.json$)/;
 
 const HUSKY_PRE_COMMIT_BLOCK = [
   HUSKY_PRE_START,
@@ -429,7 +429,7 @@ function resolveCommitSkipNotice(opts, gitState) {
 
 /**
  * Finaliza a instalação de hooks Git e, quando `--commit` é solicitado em árvore limpa, cria commit isolado sem `--no-verify`.
- * Exemplo: finalizeBootstrapGitState({ targetDir, opts, gitState, displayVersion: '2.3', print });
+ * Exemplo: finalizeBootstrapGitState({ targetDir, opts, gitState, displayVersion: '2.4', print });
  * @param {{ targetDir: string; opts: Record<string, any>; gitState: Record<string, any>; displayVersion: string; print: (msg: string) => void }} params
  */
 export function finalizeBootstrapGitState({ targetDir, opts, gitState, displayVersion, agentDirName = '.agents', managedScriptNames = new Set(), print }) {

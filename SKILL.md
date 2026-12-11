@@ -1,20 +1,20 @@
 ---
 name: aegis-harness
-description: Instala e configura automaticamente o Aegis Engineering Harness v2.3.0 (Motor Unificado Node.js >= 20 com `aegis-runtime-core.mjs` em `<agentDir>/scripts/`, análise políglota profunda nas 10 stacks — `blast-radius-polyglot`, `clean-code-polyglot`, `aegis-diff-mutator` —, suporte a Husky v8/v9 e monorepos `packages/*`/`apps/*`, 3 tiers proporcionais, verificação síncrona multi-IDE Goldfish, Auto-Imunização Mantis, 82 Agent Skills em 15 Hubs e FinOps opt-in `--with-finops`). Use quando o usuário pedir "instale o aegis-harness", "inicialize meu harness neste projeto" ou "atualize o engineering harness aqui".
+description: Instala e configura automaticamente o Aegis Engineering Harness v2.4.0 (Motor Unificado Node.js >= 20 com `aegis-runtime-core.mjs` em `<agentDir>/scripts/`, análise políglota profunda nas 10 stacks — `blast-radius-polyglot`, `clean-code-polyglot`, `aegis-diff-mutator` —, suporte a Husky v8/v9, monorepos `packages/*`/`apps/*`, CI multi-OS + GitLab CI, `aegis doctor`, modo `enforcement: "warn"`, 3 tiers proporcionais, verificação síncrona multi-IDE Goldfish, Auto-Imunização Mantis, 82 Agent Skills em 15 Hubs e módulos opt-in `--with-finops`/`--with-hallmark`/`--with-mutation`/`--with-living-docs`). Use quando o usuário pedir "instale o aegis-harness", "inicialize meu harness neste projeto" ou "atualize o engineering harness aqui".
 ---
 
 # 🛡️ Aegis Harness — Inicializador Políglota de Governança & Skills
 
-Esta skill instala o **Aegis Engineering Harness v2.3.0** em qualquer repositório ou monorepo (`packages/*`/`apps/*`) em 10 stacks (TypeScript/JavaScript, Python, Go, Rust, PHP, Java, Kotlin, C#/.NET, Flutter/Dart ou Swift).
+Esta skill instala o **Aegis Engineering Harness v2.4.0** em qualquer repositório ou monorepo (`packages/*`/`apps/*`) em 10 stacks (TypeScript/JavaScript, Python, Go, Rust, PHP, Java, Kotlin, C#/.NET, Flutter/Dart ou Swift).
 
 ## Como Executar a Instalação Automática
 
 1. **Executar o Bootstrapper Políglota (com Auto-Detecção ou Flag `--agent`):**
    Rode o comando abaixo apontando `--target` para a raiz do projeto atual do usuário e informando a ferramenta agêntica oficial Tier 1 (`--agent antigravity`, `--agent claude`, `--agent codex`, `--agent opencode` ou `--agent all`; módulos *opt-in* disponíveis: `--with-finops`, `--with-hallmark`, `--with-mutation`, `--with-living-docs` — núcleo e Mantis são obrigatórios):
-   ```powershell
-   node "C:\Users\s023319089\Documents\Projetos\aegis-harness\bin\init-harness.mjs" --target "." --agent antigravity
+   ```bash
+   npx -y aegis-engineering-harness@latest --target . --agent antigravity
    ```
-   *(Se o repositório estiver clonado em `~/.gemini/config/skills/aegis-harness`, use `~/.gemini/config/skills/aegis-harness/bin/init-harness.mjs`; também funciona direto via `npx -y https://github.com/raphaelbalbinot/aegis-harness/archive/refs/heads/main.tar.gz --target . --agent all --commit`).*
+   *(Para versão imutável fixada, use `npx -y aegis-engineering-harness@2.4.0 --target . --agent all --commit`; se o repositório estiver clonado localmente em `~/.gemini/config/skills/aegis-harness`, também funciona via `node ~/.gemini/config/skills/aegis-harness/bin/init-harness.mjs --target . --agent antigravity`.)*
 
 2. **O que o Bootstrapper faz sozinho:**
    - **Auto-Detecção Cirúrgica de Host Agêntico (`detectAgentHost`), Husky v8/v9 & `<agentDir>/scripts/`:** Quando `--agent antigravity` (ou `--agent codex`) é utilizado ou auto-detectado via `.gemini`/`.agents`/`.agent`, cria apenas `AGENTS.md`, `.agents/skills/`, `.agents/hooks.json` e **`.agents/scripts/`** (ou `.agent/scripts/`) — **sem poluir o repositório com `CLAUDE.md` nem `.claude/agents/`**. Gerencia hooks via `bin/lib/git-hooks.mjs` (suporte a Husky v8/v9 `.husky/pre-commit` LF sem `exec`, submodules e preservação de `.git/hooks/pre-commit` customizado). No modo `--upgrade`, migra automaticamente scripts legados de `scripts/` para `<agentDir>/scripts/` e limpa `RETIRED_SKILLS` e o legado `review-context-signals.mjs`. Quando `--agent claude` ou `--agent all` é solicitado, instala também a ponte `CLAUDE.md` + `.claude/agents/{goldfish-auditor,slice-executor}.md`.
