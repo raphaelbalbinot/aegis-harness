@@ -10,8 +10,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { writeTextResilient } from './skill-sync.mjs';
+import {
+  HOOK_EXECUTABLE_MODE,
+  migrateLegacyGitHooks as migrateLegacyGitHooksDir,
+  normalizeComparePath,
+  tryChmodExecutable,
+} from './git-hook-migrator.mjs';
 
-const HOOK_EXECUTABLE_MODE = 0o755;
 const MIN_PORCELAIN_ENTRY_LEN = 4;
 const GIT_ROLLBACK_CHUNK_SIZE = 50;
 const MAX_COMMIT_ERROR_LINES = 2;
@@ -92,21 +97,6 @@ const POST_COMMIT_HOOK_SCRIPT = [
   'exit 0',
   '',
 ].join('\n');
-
-function normalizeComparePath(p) {
-  const norm = path.resolve(p).replace(/\\/g, '/');
-  return process.platform === 'win32' ? norm.toLowerCase() : norm;
-}
-
-function tryChmodExecutable(hookPath) {
-  try {
-    fs.chmodSync(hookPath, HOOK_EXECUTABLE_MODE);
-  } catch (err) {
-    if (process.env.AEGIS_DEBUG) {
-      process.stderr.write(`[debug] chmodSync ignorado em ${hookPath}: ${String(err?.message ?? err)}\n`);
-    }
-  }
-}
 
 /**
  * Executa comandos `git` de forma segura (`shell: false`), retornando `{ ok, stdout, error }` sem lançar exceção.
@@ -320,16 +310,19 @@ function parsePorcelainZPaths(rawOutput, { unstagedOnly = false } = {}) {
   return Array.from(seen);
 }
 
+const RESUMABLE_HOOK_NAMES = new Set(['pre-commit', 'post-commit', 'pre-push', 'commit-msg', 'prepare-commit-msg']);
+
+function isResumableCustomHookPath(rel, hooksRel) {
+  if (!hooksRel || hooksRel === '.' || hooksRel.startsWith('..') || !rel.startsWith(`${hooksRel}/`)) return false;
+  return RESUMABLE_HOOK_NAMES.has(rel.slice(hooksRel.length + 1));
+}
+
 function isResumableUpgradeDirtyState(targetDir, rawStatus) {
   const dirtyPaths = parsePorcelainZPaths(rawStatus).map((p) => p.replace(/\\/g, '/'));
   if (dirtyPaths.length === 0) return false;
   const eff = resolveEffectiveHooksTarget(targetDir);
   const hooksRel = eff ? path.relative(targetDir, eff.hooksDir).replace(/\\/g, '/').replace(/\/+$/, '') : '';
-  return dirtyPaths.every(
-    (rel) =>
-      RESUMABLE_UPGRADE_DIRTY_RE.test(rel) ||
-      (Boolean(hooksRel) && !hooksRel.startsWith('..') && (rel === `${hooksRel}/pre-commit` || rel === `${hooksRel}/post-commit`)),
-  );
+  return dirtyPaths.every((rel) => RESUMABLE_UPGRADE_DIRTY_RE.test(rel) || isResumableCustomHookPath(rel, hooksRel));
 }
 
 /**
@@ -403,8 +396,23 @@ function commitBootstrapChanges({ targetDir, mode, displayVersion, print }) {
   return { committed: true, reason: '' };
 }
 
-function installBootstrapGitHooks(targetDir, opts) {
+/**
+ * Migra referências legadas de scripts Aegis em hooks Git ativos do repositório (ex.: `pre-push`, `.githooks/pre-push`).
+ * Exemplo: migrateLegacyGitHooks(targetDir, { agentDirName: '.agents', managedScriptNames });
+ * @param {string} targetDir
+ * @param {{ agentDirName?: string; managedScriptNames?: Set<string>; print?: (msg: string) => void }} [options]
+ */
+export function migrateLegacyGitHooks(targetDir, { agentDirName = '.agents', managedScriptNames = new Set(), print } = {}) {
+  const hooksTarget = resolveEffectiveHooksTarget(targetDir);
+  const gitHooksDir = resolveGitHooksDir(targetDir);
+  return migrateLegacyGitHooksDir(targetDir, { hooksTarget, gitHooksDir, agentDirName, managedScriptNames, print });
+}
+
+function installBootstrapGitHooks(targetDir, opts, { agentDirName = '.agents', managedScriptNames = new Set(), print } = {}) {
   const hookOpts = { force: opts.force, upgrade: opts.upgrade };
+  if (opts.upgrade || opts.force) {
+    migrateLegacyGitHooks(targetDir, { agentDirName, managedScriptNames, print });
+  }
   installGitPreCommitHook(targetDir, hookOpts);
   if (opts.withFinops) installGitPostCommitHook(targetDir, hookOpts);
 }
@@ -424,14 +432,15 @@ function resolveCommitSkipNotice(opts, gitState) {
  * Exemplo: finalizeBootstrapGitState({ targetDir, opts, gitState, displayVersion: '2.3', print });
  * @param {{ targetDir: string; opts: Record<string, any>; gitState: Record<string, any>; displayVersion: string; print: (msg: string) => void }} params
  */
-export function finalizeBootstrapGitState({ targetDir, opts, gitState, displayVersion, print }) {
+export function finalizeBootstrapGitState({ targetDir, opts, gitState, displayVersion, agentDirName = '.agents', managedScriptNames = new Set(), print }) {
   const skipNotice = resolveCommitSkipNotice(opts, gitState);
+  const hookContext = { agentDirName, managedScriptNames, print };
   if (skipNotice) {
-    installBootstrapGitHooks(targetDir, opts);
+    installBootstrapGitHooks(targetDir, opts, hookContext);
     print(skipNotice);
     return;
   }
   const mode = opts.upgrade ? 'upgrade' : 'install';
-  installBootstrapGitHooks(targetDir, opts);
+  installBootstrapGitHooks(targetDir, opts, hookContext);
   commitBootstrapChanges({ targetDir, mode, displayVersion, print });
 }

@@ -5,7 +5,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { consolidateSkillHubs, copyTemplateScripts, detectAllProjectStacks, detectProjectStack, formatOptionalToolsHint, installGitPreCommitHook } from '../../bin/init-harness.mjs';
+import { consolidateSkillHubs, copyTemplateScripts, detectAllProjectStacks, detectProjectStack, formatOptionalToolsHint, installGitPreCommitHook, migrateLegacyGitHooks } from '../../bin/init-harness.mjs';
 import { readJsonSafe } from '../../templates/scripts/aegis-runtime-core.mjs';
 import { syncDetectedStacksToConfig } from '../../templates/scripts/audit-verify.mjs';
 import { checkJsDeadCode } from '../../templates/scripts/check-dead-code.mjs';
@@ -681,6 +681,133 @@ describe('Aegis Harness v2.2 — Multi-Agent & Multi-OS Bootstrapper (Fatia 6)',
       assert.equal(detectProjectStack(tmpRoot).language, 'javascript', 'detectProjectStack deve aceitar package.json com UTF-8 BOM');
       assert.ok(Array.isArray(syncDetectedStacksToConfig(tmpRoot, bomCfgPath)), 'syncDetectedStacksToConfig deve aceitar harness.config.json/package.json com UTF-8 BOM');
       assert.equal(checkJsDeadCode(tmpRoot).ok, true, 'checkJsDeadCode deve aceitar package.json/harness.config.json com UTF-8 BOM');
+    } finally {
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('Deve migrar hooks Git legados (pre-push, .py, .githooks, .agent/) preservando customizados e segurança CWE-22 (BDD-01..BDD-04)', () => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-hook-migrate-'));
+    const gitExec = (cwd, args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    const initGitRepo = (dir) => {
+      fs.mkdirSync(dir, { recursive: true });
+      gitExec(dir, ['init']);
+      gitExec(dir, ['config', 'user.email', 'ci@aegis.local']);
+      gitExec(dir, ['config', 'user.name', 'Aegis CI']);
+    };
+    try {
+      // BDD-01: Happy Path (.git/hooks/pre-push com BOM/CRLF + script customizado + costura real + commit-msg CRLF intacto)
+      const repo1 = path.join(tmpRoot, 'repo-bdd01');
+      initGitRepo(repo1);
+      fs.writeFileSync(path.join(repo1, 'package.json'), JSON.stringify({ name: 'bdd01-app', version: '1.0.0' }), 'utf8');
+      fs.writeFileSync(path.join(repo1, 'package-lock.json'), JSON.stringify({ name: 'bdd01-app', lockfileVersion: 3, packages: { '': { name: 'bdd01-app' } } }), 'utf8');
+      const prePush1 = path.join(repo1, '.git', 'hooks', 'pre-push');
+      const commitMsg1 = path.join(repo1, '.git', 'hooks', 'commit-msg');
+      const commitMsgRaw = '#!/usr/bin/env sh\r\necho "custom hook"\r\n';
+      fs.writeFileSync(prePush1, '\uFEFF#!/usr/bin/env sh\r\nnode scripts/check-lockfile-sync.mjs\r\nnode scripts/deploy-app.mjs\r\n', 'utf8');
+      fs.writeFileSync(commitMsg1, commitMsgRaw, 'utf8');
+      execFileSync(process.execPath, [INIT_SCRIPT_MJS, '--target', repo1, '--upgrade', '--offline', '--skip-skills'], { encoding: 'utf8' });
+      const migratedPrePush1 = fs.readFileSync(prePush1, 'utf8');
+      assert.equal(migratedPrePush1.startsWith('\uFEFF'), false, 'BDD-01/GF-04: remove UTF-8 BOM no hook efetivamente migrado');
+      assert.equal(migratedPrePush1.includes('\r\n'), false, 'BDD-01: hook migrado deve usar LF');
+      assert.match(migratedPrePush1, /node \.agents\/scripts\/check-lockfile-sync\.mjs/, 'BDD-01: migra scripts/check-lockfile-sync.mjs para .agents/scripts/');
+      assert.match(migratedPrePush1, /node scripts\/deploy-app\.mjs/, 'BDD-01: preserva script customizado do usuário');
+      assert.equal(fs.readFileSync(commitMsg1, 'utf8'), commitMsgRaw, 'BDD-01/GF-04: hook customizado sem referências Aegis permanece byte-a-byte intacto');
+      execFileSync(process.execPath, ['.agents/scripts/check-lockfile-sync.mjs'], { cwd: repo1, stdio: 'pipe' });
+
+      // BDD-02: Legacy Python + guarda [ -f ...py ] + .agent/
+      const repo2 = path.join(tmpRoot, 'repo-bdd02');
+      initGitRepo(repo2);
+      fs.mkdirSync(path.join(repo2, '.agent'), { recursive: true });
+      const prePush2 = path.join(repo2, '.git', 'hooks', 'pre-push');
+      fs.writeFileSync(
+        prePush2,
+        '#!/usr/bin/env sh\nif [ -f "scripts/check-lockfile-sync.py" ]; then python3 scripts/check-lockfile-sync.py; fi\nif [ -f "./scripts/audit-verify.mjs" ]; then node ./scripts/audit-verify.mjs; fi\n',
+        'utf8',
+      );
+      const migrated2 = migrateLegacyGitHooks(repo2, {
+        agentDirName: '.agent',
+        managedScriptNames: new Set(['check-lockfile-sync.py', 'check-lockfile-sync.mjs', 'audit-verify.mjs']),
+      });
+      assert.deepEqual(migrated2, ['pre-push'], 'BDD-02: reporta pre-push migrado');
+      const migratedPrePush2 = fs.readFileSync(prePush2, 'utf8');
+      assert.match(migratedPrePush2, /\[ -f "\.agent\/scripts\/check-lockfile-sync\.mjs" \]/, 'BDD-02/GF-02: migra guarda [ -f ...py ] para .agent/scripts/.mjs');
+      assert.match(migratedPrePush2, /node \.agent\/scripts\/check-lockfile-sync\.mjs/, 'BDD-02: migra python3 ...py para node .agent/scripts/.mjs');
+      assert.match(migratedPrePush2, /\[ -f "\.agent\/scripts\/audit-verify\.mjs" \]/, 'BDD-02: migra guarda ./scripts/audit-verify.mjs');
+      assert.match(migratedPrePush2, /node \.agent\/scripts\/audit-verify\.mjs/, 'BDD-02: migra node ./scripts/audit-verify.mjs');
+
+      // BDD-03: core.hooksPath = .githooks + --upgrade --commit + idempotência + .sample + preservação de elif fallback
+      const repo3 = path.join(tmpRoot, 'repo-bdd03');
+      initGitRepo(repo3);
+      gitExec(repo3, ['config', 'core.hooksPath', '.githooks']);
+      fs.mkdirSync(path.join(repo3, '.githooks'), { recursive: true });
+      fs.writeFileSync(path.join(repo3, 'package.json'), JSON.stringify({ name: 'bdd03-app' }), 'utf8');
+      const githookPrePush = path.join(repo3, '.githooks', 'pre-push');
+      const githookSample = path.join(repo3, '.githooks', 'pre-push.sample');
+      fs.writeFileSync(githookPrePush, '#!/usr/bin/env sh\nnode scripts/check-lockfile-sync.mjs\n', 'utf8');
+      fs.writeFileSync(githookSample, '#!/usr/bin/env sh\nnode scripts/check-lockfile-sync.mjs\n', 'utf8');
+      gitExec(repo3, ['add', 'package.json', '.githooks/pre-push', '.githooks/pre-push.sample']);
+      gitExec(repo3, ['commit', '-m', 'init']);
+      execFileSync(process.execPath, [INIT_SCRIPT_MJS, '--target', repo3, '--upgrade', '--commit', '--offline', '--skip-skills'], { encoding: 'utf8' });
+      assert.match(fs.readFileSync(githookPrePush, 'utf8'), /node \.agents\/scripts\/check-lockfile-sync\.mjs/, 'BDD-03: migra .githooks/pre-push');
+      assert.equal(fs.readFileSync(githookSample, 'utf8'), '#!/usr/bin/env sh\nnode scripts/check-lockfile-sync.mjs\n', 'BDD-03: não modifica *.sample');
+      assert.match(fs.readFileSync(path.join(repo3, '.githooks', 'pre-commit'), 'utf8'), /elif \[ -f "scripts\/aegis-hook-guard\.mjs" \]/, 'BDD-03: preserva elif fallback do pre-commit canônico');
+      assert.equal(gitExec(repo3, ['status', '--porcelain=v1']).trim(), '', 'BDD-03/GF-06: --upgrade --commit deixa git status 100% limpo');
+      assert.deepEqual(
+        migrateLegacyGitHooks(repo3, { agentDirName: '.agents', managedScriptNames: new Set(['check-lockfile-sync.mjs', 'aegis-hook-guard.mjs']) }),
+        [],
+        'BDD-03: 2ª execução da migração é 100% idempotente',
+      );
+      assert.equal(gitExec(repo3, ['status', '--porcelain=v1']).trim(), '', 'BDD-03: árvore permanece 100% limpa após 2ª passagem');
+
+      // BDD-04: Segurança CWE-22 (core.hooksPath externo, caminho absoluto, binário e symlink)
+      const externalHooks = path.join(tmpRoot, 'external-shared-hooks');
+      fs.mkdirSync(externalHooks, { recursive: true });
+      const externalPrePush = path.join(externalHooks, 'pre-push');
+      const externalRaw = '#!/usr/bin/env sh\nnode scripts/check-lockfile-sync.mjs\n';
+      fs.writeFileSync(externalPrePush, externalRaw, 'utf8');
+      const repo4Ext = path.join(tmpRoot, 'repo-bdd04-ext');
+      initGitRepo(repo4Ext);
+      gitExec(repo4Ext, ['config', 'core.hooksPath', externalHooks]);
+      const warnings = [];
+      const extMigrated = migrateLegacyGitHooks(repo4Ext, {
+        agentDirName: '.agents',
+        managedScriptNames: new Set(['check-lockfile-sync.mjs']),
+        print: (msg) => warnings.push(msg),
+      });
+      assert.deepEqual(extMigrated, [], 'BDD-04/GF-01: core.hooksPath externo fora de targetDir não pode ser migrado');
+      assert.equal(fs.readFileSync(externalPrePush, 'utf8'), externalRaw, 'BDD-04/GF-01: hook externo permanece intacto');
+      assert.ok(warnings.some((w) => /core\.hooksPath|fora do repositório/i.test(w)), 'BDD-04/GF-01: emite aviso ao pular core.hooksPath externo');
+
+      const repo4Safe = path.join(tmpRoot, 'repo-bdd04-safe');
+      initGitRepo(repo4Safe);
+      const absHook = path.join(repo4Safe, '.git', 'hooks', 'pre-push');
+      const binHook = path.join(repo4Safe, '.git', 'hooks', 'post-merge');
+      const symlinkTarget = path.join(tmpRoot, 'symlink-hook-target.sh');
+      const symlinkHook = path.join(repo4Safe, '.git', 'hooks', 'post-checkout');
+      const absRaw = '#!/usr/bin/env sh\nnode /opt/custom/scripts/check-lockfile-sync.mjs\n';
+      const binRaw = Buffer.from('\0node scripts/check-lockfile-sync.mjs\n', 'utf8');
+      const symlinkRaw = '#!/usr/bin/env sh\nnode scripts/check-lockfile-sync.mjs\n';
+      fs.writeFileSync(absHook, absRaw, 'utf8');
+      fs.writeFileSync(binHook, binRaw);
+      fs.writeFileSync(symlinkTarget, symlinkRaw, 'utf8');
+      let symlinkCreated = false;
+      try {
+        fs.symlinkSync(symlinkTarget, symlinkHook);
+        symlinkCreated = true;
+      } catch (err) {
+        if (err?.code !== 'EPERM') throw err;
+      }
+      const safeMigrated = migrateLegacyGitHooks(repo4Safe, {
+        agentDirName: '.agents',
+        managedScriptNames: new Set(['check-lockfile-sync.mjs']),
+      });
+      assert.deepEqual(safeMigrated, [], 'BDD-04: não migra caminho absoluto, binário nem symlink');
+      assert.equal(fs.readFileSync(absHook, 'utf8'), absRaw, 'BDD-04: caminho absoluto permanece intacto');
+      assert.equal(Buffer.compare(fs.readFileSync(binHook), binRaw), 0, 'BDD-04: arquivo binário permanece intacto');
+      if (symlinkCreated) {
+        assert.equal(fs.readFileSync(symlinkTarget, 'utf8'), symlinkRaw, 'BDD-04: alvo de symlink permanece intacto');
+      }
     } finally {
       fs.rmSync(tmpRoot, { recursive: true, force: true });
     }

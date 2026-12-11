@@ -15,6 +15,7 @@ import {
   inspectGitBootstrapState,
   installGitPostCommitHook,
   installGitPreCommitHook,
+  migrateLegacyGitHooks,
 } from './lib/git-hooks.mjs';
 import {
   collectInstalledGlobalSkillNames,
@@ -35,7 +36,7 @@ import {
 import { discoverWorkspaceDirs } from '../templates/scripts/aegis-project-topology.mjs';
 import { verifyThreatSurfaceAndVaccines } from '../templates/scripts/audit-verify.mjs';
 
-export { consolidateMantisHubSkill, consolidateSkillHubs, installGitPostCommitHook, installGitPreCommitHook };
+export { consolidateMantisHubSkill, consolidateSkillHubs, installGitPostCommitHook, installGitPreCommitHook, migrateLegacyGitHooks };
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -860,7 +861,7 @@ async function runBootstrapCli() {
   const upgradeDiffs = [];
   await installCoreArtifacts({ opts, stack, agentHost, agentDirName, forceMotor, upgradeDiffs });
   setupRecommendedMcps({ harnessRoot: HARNESS_ROOT, targetDir: opts.target, agentHost, setupMcp: opts.setupMcp, mcpGlobalPath: opts.mcpGlobalPath, print: cliPrint });
-  finalizeBootstrapGitState({ targetDir: opts.target, opts, gitState, displayVersion: HARNESS_DISPLAY_VERSION, print: cliPrint });
+  finalizeBootstrapGitState({ targetDir: opts.target, opts, gitState, displayVersion: HARNESS_DISPLAY_VERSION, agentDirName, managedScriptNames: getManagedScriptNames(), print: cliPrint });
   reportUpgradeDiffs(opts.target, upgradeDiffs);
   cliPrint(`🎉 [Aegis Harness v${HARNESS_DISPLAY_VERSION} | host=${agentHost} | stack=${stack.language}] ${opts.upgrade ? 'Upgrade do motor concluído' : 'Instalação concluída'} em ${opts.target}!`);
   const optionalToolsHint = formatOptionalToolsHint(opts.target);
