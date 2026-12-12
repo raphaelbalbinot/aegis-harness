@@ -125,6 +125,7 @@ Também incluído:
 - **Suíte de Testes de Governança (22 arquivos, 28 suítes, 218 testes):** `npm test`
 - **Sincronização Auditada de Skills Externas (com confirmação interativa em falhas):** `npm run sync:skills`
 - **Benchmark A/B com LLM Real (`Sem Aegis` vs. `Com Aegis v2`):** `GEMINI_API_KEY="<SUA_CHAVE>" node scripts/benchmark-ab.mjs`
+- **Benchmark Empírico Multi-Turn no Antigravity (v2.4.0, 5 tarefas pareadas / 10 sessões + 6 Goldfish):** [`docs/BENCHMARK_RESULTS.md`](./docs/BENCHMARK_RESULTS.md) — **violações Clean Code zeradas de 21 → 0 (-100%)**, **+30,8% testes escritos (34 vs. 26)** e **83,6% de cache hit**, com registro transparente do overhead real de **3,61× em custo USD** (\$1,09 vs. \$0,30/tarefa) e **4,77× em tempo** em tarefas pequenas de 1–3 arquivos.
 
 ---
 
