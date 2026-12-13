@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { consolidateSkillHubs } from '../../bin/init-harness.mjs';
 import { runDifferentialMutationCheck } from '../../templates/scripts/aegis-diff-mutator.mjs';
 import { recordGateStamp } from '../../templates/scripts/aegis-hook-guard.mjs';
+import { verifyThreatSurfaceAndVaccines } from '../../templates/scripts/audit-verify.mjs';
 import { checkLivingDocsHealth } from '../../templates/scripts/living-docs-check.mjs';
 import { auditMcpAndGovernanceConfigs } from '../../templates/scripts/mcp-config-audit.mjs';
 import { generateReviewDossier } from '../../templates/scripts/review.mjs';
@@ -304,5 +305,41 @@ describe('Sensores Determinísticos Transversais v2.2 (BDD-01..BDD-06 / GF-01..G
     execFileSync(process.execPath, [INIT_SCRIPT, '--target', repo, '--upgrade', '--agent', 'all', '--offline', '--skip-skills'], { stdio: 'ignore', shell: false });
     const checkOut = execFileSync(process.execPath, [auditVerifyPath, '--check-threat'], { cwd: repo, encoding: 'utf8', shell: false });
     assert.match(checkOut, /"threat_surface_ok"/);
+  });
+
+  it('BDD-01 (Issue #10 / GF-01): instalação inicial pré-sincroniza aegis-surface-hash em THREAT_MODEL.md inclusive com --agent all e .mcp.json', () => {
+    const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-bootstrap-hash-'));
+    tempDirs.push(repo);
+    initGitRepo(repo);
+    fs.writeFileSync(path.join(repo, 'package.json'), JSON.stringify({ name: 'zero-deps-demo' }), 'utf8');
+
+    execFileSync(process.execPath, [INIT_SCRIPT, '--target', repo, '--agent', 'all', '--offline', '--skip-skills'], { stdio: 'ignore', shell: false });
+
+    const tmContent = fs.readFileSync(path.join(repo, 'workspace', 'kb', 'THREAT_MODEL.md'), 'utf8');
+    assert.doesNotMatch(tmContent, /<!--\s*aegis-surface-hash:\s*bootstrap\s*-->/i, 'Não deve permanecer com marcador bootstrap');
+    assert.match(tmContent, /<!--\s*aegis-surface-hash:\s*[0-9a-f]{16}\s*-->/i, 'Deve conter hash SHA real pré-sincronizado');
+
+    const threatRes = verifyThreatSurfaceAndVaccines(repo);
+    assert.equal(threatRes.ok, true, `Deve aprovar imediatamente sem --sync-threat: ${JSON.stringify(threatRes.errors)}`);
+    assert.ok(threatRes.surfaceFiles.includes('.mcp.json'), 'Hash sincronizado deve cobrir .mcp.json criado por setupRecommendedMcps');
+  });
+
+  it('BDD-02 (Issue #10): --upgrade não sobrescreve hash real divergente em THREAT_MODEL.md', () => {
+    const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-upg-divergent-'));
+    tempDirs.push(repo);
+    initGitRepo(repo);
+    fs.writeFileSync(path.join(repo, 'package.json'), JSON.stringify({ name: 'demo' }), 'utf8');
+
+    execFileSync(process.execPath, [INIT_SCRIPT, '--target', repo, '--offline', '--skip-skills'], { stdio: 'ignore', shell: false });
+    const tmPath = path.join(repo, 'workspace', 'kb', 'THREAT_MODEL.md');
+    const staleHash = 'deadbeefcafebabe';
+    const tampered = fs.readFileSync(tmPath, 'utf8').replace(/<!--\s*aegis-surface-hash:\s*[a-z0-9_-]+\s*-->/i, `<!-- aegis-surface-hash: ${staleHash} -->`);
+    fs.writeFileSync(tmPath, tampered, 'utf8');
+
+    execFileSync(process.execPath, [INIT_SCRIPT, '--target', repo, '--upgrade', '--offline', '--skip-skills'], { stdio: 'ignore', shell: false });
+
+    const afterTm = fs.readFileSync(tmPath, 'utf8');
+    assert.match(afterTm, new RegExp(`<!--\\s*aegis-surface-hash:\\s*${staleHash}\\s*-->`, 'i'), 'Hash divergente real não deve ser sobrescrito silenciosamente');
+    assert.equal(verifyThreatSurfaceAndVaccines(repo).ok, false, 'Alarme de Porta Nova deve permanecer ativo após --upgrade');
   });
 });

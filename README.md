@@ -8,7 +8,7 @@
 [![Node >= 20](https://img.shields.io/badge/Node.js-%3E%3D20-339933?logo=nodedotjs&logoColor=white)](#quick-start-30-seconds)
 [![Multi-Agent](https://img.shields.io/badge/Agents-4%20Tier%201%20Hosts-orange)](#works-with-your-ai-agent--stack)
 [![Skills](https://img.shields.io/badge/Agent%20Skills-82%20in%2015%20Hubs-blue)](#under-the-hood-7-blocks-in-your-repo)
-[![Tests](https://img.shields.io/badge/Governance%20Tests-28%20suites%20%C2%B7%20218%20passing-brightgreen)](#verify-it-yourself-zero-api-cost)
+[![Tests](https://img.shields.io/badge/Governance%20Tests-28%20suites%20%C2%B7%20221%20passing-brightgreen)](#verify-it-yourself-zero-api-cost)
 [![Dogfooding](https://img.shields.io/badge/Dogfooding-Self--governed%20by%20Aegis-success)](#verify-it-yourself-zero-api-cost)
 
 [Quick Start](#-quick-start-30-seconds) · [How It Works](#-how-it-works-the-6-stage-cycle) · [Under the Hood](#-under-the-hood-7-blocks-in-your-repo) · [Verify It Yourself](#-verify-it-yourself-zero-api-cost) · [Interactive Slides](#-interactive-presentation) · [🇧🇷 Português](README.pt-BR.md)
@@ -122,7 +122,7 @@ node scripts/simulate-efficacy.mjs
 ```
 
 Also included:
-- **Governance Test Suite (22 files, 28 suites, 218 tests):** `npm test`
+- **Governance Test Suite (22 files, 28 suites, 221 tests):** `npm test`
 - **Audited Upstream Skill Sync (with interactive security gate):** `npm run sync:skills`
 - **Live LLM A/B Benchmark (Without Aegis vs. With Aegis v2):** `GEMINI_API_KEY="<YOUR_KEY>" node scripts/benchmark-ab.mjs`
 - **Multi-Turn Empirical Benchmark on Antigravity (v2.4.0, 5 paired tasks / 10 runs + 6 Goldfish):** [`docs/BENCHMARK_RESULTS.md`](./docs/BENCHMARK_RESULTS.md) — **Clean Code violations reduced 21 → 0 (-100%)**, **+30.8% tests written (34 vs. 26)**, **83.6% prompt cache hit**, with transparent **3.61× API cost** (\$1.09 vs. \$0.30/task) and **4.77× wall-time** overhead on small 1–3 file tasks.

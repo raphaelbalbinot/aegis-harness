@@ -13,6 +13,7 @@ import { discoverWorkspaceDirs } from './aegis-project-topology.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const JS_ALT_LOCKFILES = ['pnpm-lock.yaml', 'yarn.lock', 'bun.lock', 'bun.lockb'];
+const JS_DEP_FIELDS = ['dependencies', 'devDependencies', 'optionalDependencies'];
 const GO_MOD_REQUIRE_RE = /^\s*require\s+(?:\(\s*[^\s)]|\S)/m;
 const SINGLE_PAIR_SPECS = [
   ['composer.json', 'composer.lock'],
@@ -151,18 +152,42 @@ function validateAlternativeJsLock(rootDir, rootPkgPath, altLockName) {
     .map((ws) => `[LOCKFILE] ${altLockName} desatualizado em relação a ${ws}/package.json.`);
 }
 
+function hasDeclaredJsDependencies(pkgPath) {
+  try {
+    const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8').replace(/^\uFEFF/, ''));
+    if (!pkg || typeof pkg !== 'object' || Array.isArray(pkg)) return true;
+    return JS_DEP_FIELDS.some((field) => {
+      const deps = pkg[field];
+      if (deps === undefined) return false;
+      if (deps === null || typeof deps !== 'object' || Array.isArray(deps)) return true;
+      return Object.keys(deps).length > 0;
+    });
+  } catch {
+    return true;
+  }
+}
+
+function hasAnyDeclaredJsDependencies(rootDir, rootPkgPath) {
+  if (hasDeclaredJsDependencies(rootPkgPath)) return true;
+  const workspaces = discoverJsPackageWorkspaces(rootDir);
+  return workspaces.some((ws) => hasDeclaredJsDependencies(path.join(rootDir, ws, 'package.json')));
+}
+
 function collectJsLockErrors(rootDir, rootPkgPath) {
   const npmLockPath = path.join(rootDir, 'package-lock.json');
-  if (!fs.existsSync(npmLockPath)) {
-    const presentAlts = JS_ALT_LOCKFILES.filter((name) => fs.existsSync(path.join(rootDir, name)));
-    if (presentAlts.length === 0) {
-      return { errors: ['[LOCKFILE] package-lock.json (ou pnpm-lock.yaml/yarn.lock/bun.lock/bun.lockb) ausente na raiz do projeto.'] };
-    }
+  if (fs.existsSync(npmLockPath)) {
+    const lockfile = JSON.parse(fs.readFileSync(npmLockPath, 'utf8').replace(/^\uFEFF/, ''));
+    const workspaces = discoverJsPackageWorkspaces(rootDir);
+    return { errors: collectWorkspaceErrors(rootDir, workspaces, lockfile.packages ?? {}), lockfile: 'package-lock.json' };
+  }
+  const presentAlts = JS_ALT_LOCKFILES.filter((name) => fs.existsSync(path.join(rootDir, name)));
+  if (presentAlts.length > 0) {
     return { errors: presentAlts.flatMap((alt) => validateAlternativeJsLock(rootDir, rootPkgPath, alt)), lockfile: presentAlts[0] };
   }
-  const lockfile = JSON.parse(fs.readFileSync(npmLockPath, 'utf8').replace(/^\uFEFF/, ''));
-  const workspaces = discoverJsPackageWorkspaces(rootDir);
-  return { errors: collectWorkspaceErrors(rootDir, workspaces, lockfile.packages ?? {}), lockfile: 'package-lock.json' };
+  if (!hasAnyDeclaredJsDependencies(rootDir, rootPkgPath)) {
+    return { errors: [], skipped: true, reason: 'zero_deps' };
+  }
+  return { errors: ['[LOCKFILE] package-lock.json (ou pnpm-lock.yaml/yarn.lock/bun.lock/bun.lockb) ausente na raiz do projeto.'] };
 }
 
 /**
@@ -179,6 +204,15 @@ export function checkLockfileSync(rootDir = process.cwd()) {
   }
   const jsResult = collectJsLockErrors(rootDir, rootPkgPath);
   const allErrors = [...polyglot.errors, ...jsResult.errors];
+  if (allErrors.length === 0 && jsResult.skipped) {
+    return {
+      ok: true,
+      skipped: !polyglot.checkedAny,
+      reason: polyglot.checkedAny ? 'polyglot_lockfiles_ok' : jsResult.reason,
+      lockfile: jsResult.lockfile,
+      errors: [],
+    };
+  }
   return { ok: allErrors.length === 0, lockfile: jsResult.lockfile, errors: allErrors };
 }
 
@@ -188,5 +222,5 @@ if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(__filename
     process.stderr.write(`${JSON.stringify({ event: 'lockfile_drift', errors: result.errors })}\n`);
     process.exit(1);
   }
-  process.stdout.write(`${JSON.stringify({ event: 'lockfile_sync_ok', skipped: result.skipped ?? false })}\n`);
+  process.stdout.write(`${JSON.stringify({ event: 'lockfile_sync_ok', skipped: result.skipped ?? false, ...(result.reason ? { reason: result.reason } : {}) })}\n`);
 }

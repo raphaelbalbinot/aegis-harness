@@ -430,17 +430,17 @@ function resolveCommitSkipNotice(opts, gitState) {
 /**
  * Finaliza a instalação de hooks Git e, quando `--commit` é solicitado em árvore limpa, cria commit isolado sem `--no-verify`.
  * Exemplo: finalizeBootstrapGitState({ targetDir, opts, gitState, displayVersion: '2.4', print });
- * @param {{ targetDir: string; opts: Record<string, any>; gitState: Record<string, any>; displayVersion: string; print: (msg: string) => void }} params
+ * @param {{ targetDir: string; opts: Record<string, any>; gitState: Record<string, any>; displayVersion: string; agentDirName?: string; managedScriptNames?: Set<string>; print: (msg: string) => void; beforeCommit?: (() => void) | null }} params
  */
-export function finalizeBootstrapGitState({ targetDir, opts, gitState, displayVersion, agentDirName = '.agents', managedScriptNames = new Set(), print }) {
+export function finalizeBootstrapGitState({ targetDir, opts, gitState, displayVersion, agentDirName = '.agents', managedScriptNames = new Set(), print, beforeCommit = null }) {
   const skipNotice = resolveCommitSkipNotice(opts, gitState);
   const hookContext = { agentDirName, managedScriptNames, print };
+  installBootstrapGitHooks(targetDir, opts, hookContext);
+  if (typeof beforeCommit === 'function') beforeCommit();
   if (skipNotice) {
-    installBootstrapGitHooks(targetDir, opts, hookContext);
     print(skipNotice);
     return;
   }
   const mode = opts.upgrade ? 'upgrade' : 'install';
-  installBootstrapGitHooks(targetDir, opts, hookContext);
   commitBootstrapChanges({ targetDir, mode, displayVersion, print });
 }

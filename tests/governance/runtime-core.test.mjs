@@ -316,9 +316,9 @@ describe('aegis-runtime-core.mjs & Sensores Políglotas 10-Stack (BDD-01, BDD-01
       assert.equal(checkLockfileSync(projDir).ok, true, `Deve aprovar quando ${lockFile} está atualizado`);
     };
 
-    assertLockFreshnessCycle('package.json', '{"name":"p"}', 'pnpm-lock.yaml');
-    assertLockFreshnessCycle('package.json', '{"name":"y"}', 'yarn.lock');
-    assertLockFreshnessCycle('package.json', '{"name":"b"}', 'bun.lock');
+    assertLockFreshnessCycle('package.json', '{"name":"p","dependencies":{"zod":"^3.23.0"}}', 'pnpm-lock.yaml');
+    assertLockFreshnessCycle('package.json', '{"name":"y","dependencies":{"zod":"^3.23.0"}}', 'yarn.lock');
+    assertLockFreshnessCycle('package.json', '{"name":"b","dependencies":{"zod":"^3.23.0"}}', 'bun.lock');
     assertLockFreshnessCycle('Cargo.toml', '[package]\nname = "demo"\n', 'Cargo.lock');
     assertLockFreshnessCycle('pubspec.yaml', 'name: flutter_app\n', 'pubspec.lock');
     assertLockFreshnessCycle('go.mod', 'module example.com/m\n\ngo 1.23\n\nrequire golang.org/x/sync v0.8.0\n', 'go.sum');
@@ -327,6 +327,92 @@ describe('aegis-runtime-core.mjs & Sensores Políglotas 10-Stack (BDD-01, BDD-01
     const pureGoDir = createSandboxDir('aegis-pure-go-');
     fs.writeFileSync(path.join(pureGoDir, 'go.mod'), 'module example.com/stdlib\n\ngo 1.23\n', 'utf8');
     assert.equal(checkLockfileSync(pureGoDir).ok, true);
+  });
+
+  it('BDD-03 / BDD-04 (Issue #10 / GF-02..GF-04): check-lockfile-sync isenta JS zero-deps (raiz e workspaces) mas bloqueia qualquer dep, JSON/campo corrompido e lockfile desatualizado/dessincronizado', () => {
+    const nowMs = Date.now();
+    const olderDate = new Date(nowMs - STALE_OFFSET_MS);
+    const newerDate = new Date(nowMs + FRESH_OFFSET_MS);
+
+    // 1. Raiz zero-deps sem lockfile -> aprovado com skipped: true e reason: 'zero_deps'
+    const zeroRootDir = createSandboxDir('aegis-zero-root-');
+    fs.writeFileSync(path.join(zeroRootDir, 'package.json'), JSON.stringify({ name: 'zero-root', scripts: { test: 'node --test' } }), 'utf8');
+    const zeroRootRes = checkLockfileSync(zeroRootDir);
+    assert.equal(zeroRootRes.ok, true);
+    assert.equal(zeroRootRes.skipped, true);
+    assert.equal(zeroRootRes.reason, 'zero_deps');
+
+    // 2. Monorepo zero-deps (raiz + workspace sem deps) sem lockfile -> aprovado
+    const zeroMonoDir = createSandboxDir('aegis-zero-mono-');
+    fs.mkdirSync(path.join(zeroMonoDir, 'packages', 'core'), { recursive: true });
+    fs.writeFileSync(path.join(zeroMonoDir, 'package.json'), JSON.stringify({ name: 'mono', private: true, workspaces: ['packages/*'] }), 'utf8');
+    fs.writeFileSync(path.join(zeroMonoDir, 'packages', 'core', 'package.json'), JSON.stringify({ name: '@mono/core', dependencies: {}, devDependencies: {} }), 'utf8');
+    const zeroMonoRes = checkLockfileSync(zeroMonoDir);
+    assert.equal(zeroMonoRes.ok, true);
+    assert.equal(zeroMonoRes.skipped, true);
+    assert.equal(zeroMonoRes.reason, 'zero_deps');
+
+    // 3. GF-02: Políglota (JS zero-deps + Cargo) preserva semântica de skipped/reason
+    const polyOkDir = createSandboxDir('aegis-poly-zero-ok-');
+    fs.writeFileSync(path.join(polyOkDir, 'package.json'), JSON.stringify({ name: 'poly-js' }), 'utf8');
+    fs.writeFileSync(path.join(polyOkDir, 'Cargo.toml'), '[package]\nname = "demo"\n', 'utf8');
+    fs.writeFileSync(path.join(polyOkDir, 'Cargo.lock'), '# lock\n', 'utf8');
+    fs.utimesSync(path.join(polyOkDir, 'Cargo.toml'), olderDate, olderDate);
+    fs.utimesSync(path.join(polyOkDir, 'Cargo.lock'), newerDate, newerDate);
+    const polyOkRes = checkLockfileSync(polyOkDir);
+    assert.equal(polyOkRes.ok, true);
+    assert.equal(polyOkRes.skipped, false);
+    assert.equal(polyOkRes.reason, 'polyglot_lockfiles_ok');
+
+    const polyFailDir = createSandboxDir('aegis-poly-zero-fail-');
+    fs.writeFileSync(path.join(polyFailDir, 'package.json'), JSON.stringify({ name: 'poly-js' }), 'utf8');
+    fs.writeFileSync(path.join(polyFailDir, 'Cargo.toml'), '[package]\nname = "demo"\n', 'utf8');
+    const polyFailRes = checkLockfileSync(polyFailDir);
+    assert.equal(polyFailRes.ok, false);
+    assert.equal(polyFailRes.reason, undefined, 'GF-02: erro políglota não deve vazar reason: zero_deps');
+
+    // 4. BDD-04: Qualquer dep em dependencies, devDependencies ou optionalDependencies exige lockfile
+    for (const field of ['dependencies', 'devDependencies', 'optionalDependencies']) {
+      const depDir = createSandboxDir(`aegis-dep-${field}-`);
+      fs.writeFileSync(path.join(depDir, 'package.json'), JSON.stringify({ name: 'has-dep', [field]: { zod: '^3.23.0' } }), 'utf8');
+      const res = checkLockfileSync(depDir);
+      assert.equal(res.ok, false, `Deve bloquear ausência de lockfile quando ${field} não está vazio`);
+    }
+
+    // 5. BDD-04: Workspace com dep declarada exige lockfile mesmo com raiz zero-deps
+    const wsDepDir = createSandboxDir('aegis-ws-dep-');
+    fs.mkdirSync(path.join(wsDepDir, 'packages', 'api'), { recursive: true });
+    fs.writeFileSync(path.join(wsDepDir, 'package.json'), JSON.stringify({ name: 'mono', private: true, workspaces: ['packages/*'] }), 'utf8');
+    fs.writeFileSync(path.join(wsDepDir, 'packages', 'api', 'package.json'), JSON.stringify({ name: '@mono/api', optionalDependencies: { fsevents: '^2.3.0' } }), 'utf8');
+    assert.equal(checkLockfileSync(wsDepDir).ok, false, 'Workspace com optionalDependencies exige lockfile');
+
+    // 6. GF-03: JSON inválido ou campos de dependência não-objeto são fail-closed
+    const badJsonDir = createSandboxDir('aegis-bad-json-');
+    fs.writeFileSync(path.join(badJsonDir, 'package.json'), '{ invalid json', 'utf8');
+    assert.equal(checkLockfileSync(badJsonDir).ok, false, 'JSON inválido deve ser fail-closed');
+
+    for (const invalidVal of ['lodash', 123, null, ['zod']]) {
+      const corruptDir = createSandboxDir('aegis-corrupt-deps-');
+      fs.writeFileSync(path.join(corruptDir, 'package.json'), JSON.stringify({ name: 'corrupt', dependencies: invalidVal }), 'utf8');
+      assert.equal(checkLockfileSync(corruptDir).ok, false, `GF-03: dependencies=${JSON.stringify(invalidVal)} deve ser fail-closed`);
+    }
+
+    // 7. GF-04: Zero-deps com lockfile alternativo stale ou package-lock.json estruturalmente dessincronizado -> bloqueado
+    const staleZeroDir = createSandboxDir('aegis-stale-zero-');
+    const pkgPath = path.join(staleZeroDir, 'package.json');
+    const pnpmLockPath = path.join(staleZeroDir, 'pnpm-lock.yaml');
+    fs.writeFileSync(pkgPath, JSON.stringify({ name: 'zero-stale' }), 'utf8');
+    fs.writeFileSync(pnpmLockPath, 'lockfileVersion: 9.0\n', 'utf8');
+    fs.utimesSync(pnpmLockPath, olderDate, olderDate);
+    fs.utimesSync(pkgPath, newerDate, newerDate);
+    assert.equal(checkLockfileSync(staleZeroDir).ok, false, 'GF-04: pnpm-lock.yaml desatualizado em projeto zero-deps deve reprovar');
+
+    const driftZeroDir = createSandboxDir('aegis-drift-zero-');
+    fs.mkdirSync(path.join(driftZeroDir, 'packages', 'core'), { recursive: true });
+    fs.writeFileSync(path.join(driftZeroDir, 'package.json'), JSON.stringify({ name: 'mono', private: true, workspaces: ['packages/*'] }), 'utf8');
+    fs.writeFileSync(path.join(driftZeroDir, 'packages', 'core', 'package.json'), JSON.stringify({ name: '@mono/core' }), 'utf8');
+    fs.writeFileSync(path.join(driftZeroDir, 'package-lock.json'), JSON.stringify({ lockfileVersion: 3, packages: { '': { name: 'mono' } } }), 'utf8');
+    assert.equal(checkLockfileSync(driftZeroDir).ok, false, 'GF-04: package-lock.json sem workspace declarado em projeto zero-deps deve reprovar');
   });
 
   it('BDD-01 / GF-01 / GF-07: aegis-project-topology cobre JSONC+BOM, workspaces (pnpm/npm/globs/segurança), 10 stacks + Flutter integration_test e imports TS/NodeNext', () => {

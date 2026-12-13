@@ -914,14 +914,28 @@ function reportUpgradeDiffs(targetDir, upgradeDiffs) {
   }
 }
 
+const BOOTSTRAP_SURFACE_HASH_RE = /<!--\s*aegis-surface-hash:\s*bootstrap\s*-->/i;
+
 function capturePreUpgradeThreatState(opts) {
   if (!opts.upgrade) return false;
   const prev = verifyThreatSurfaceAndVaccines(opts.target);
   return !prev.skipped && prev.ok;
 }
 
+function hasBootstrapThreatHashMarker(targetDir) {
+  const tmPath = path.join(targetDir, 'workspace', 'kb', 'THREAT_MODEL.md');
+  if (!fs.existsSync(tmPath)) return false;
+  try {
+    return BOOTSTRAP_SURFACE_HASH_RE.test(fs.readFileSync(tmPath, 'utf8'));
+  } catch {
+    return false;
+  }
+}
+
 function resyncThreatHashIfClean(targetDir, wasCleanBeforeUpgrade) {
-  if (wasCleanBeforeUpgrade) verifyThreatSurfaceAndVaccines(targetDir, { sync: true });
+  if (wasCleanBeforeUpgrade || hasBootstrapThreatHashMarker(targetDir)) {
+    verifyThreatSurfaceAndVaccines(targetDir, { sync: true });
+  }
 }
 
 function ensureScratchGitignored(targetDir) {
@@ -938,7 +952,6 @@ function ensureScratchGitignored(targetDir) {
 }
 
 async function installCoreArtifacts({ opts, stack, agentHost, agentDirName, forceMotor, effectiveModules, upgradeDiffs }) {
-  const wasThreatClean = capturePreUpgradeThreatState(opts);
   const withFinops = Boolean(effectiveModules.finops);
   ensureScratchGitignored(opts.target);
   copyTemplateScripts(opts.target, { force: forceMotor, hasPython: Boolean(stack.hasPython), withFinops, agentDirName });
@@ -955,7 +968,6 @@ async function installCoreArtifacts({ opts, stack, agentHost, agentDirName, forc
   const explicitAgentHost = opts.agent !== 'auto' ? agentHost : '';
   await writeHarnessAndConstitution(opts.target, stack, { force: opts.force, upgrade: opts.upgrade, interactive: opts.interactive, agentHost, explicitAgentHost, agentDirName, effectiveModules, diffs: upgradeDiffs });
   installHostBridges({ opts, stack, agentHost, agentDirName, forceMotor });
-  resyncThreatHashIfClean(opts.target, wasThreatClean);
 }
 
 function resolveBootstrapContext(argv) {
@@ -1005,11 +1017,21 @@ async function runBootstrapCli() {
   }
   const ctx = resolveBootstrapContext(process.argv);
   const { effectiveOpts, effectiveModules, agentDirName, agentHost, forceMotor, gitState, stack } = ctx;
+  const wasThreatClean = capturePreUpgradeThreatState(effectiveOpts);
   syncSkillsAndWarnDuplicates(effectiveOpts.target, agentDirName, effectiveOpts);
   const upgradeDiffs = [];
   await installCoreArtifacts({ opts: effectiveOpts, stack, agentHost, agentDirName, forceMotor, effectiveModules, upgradeDiffs });
   setupRecommendedMcps({ harnessRoot: HARNESS_ROOT, targetDir: effectiveOpts.target, agentHost, setupMcp: effectiveOpts.setupMcp, mcpGlobalPath: effectiveOpts.mcpGlobalPath, print: cliPrint });
-  finalizeBootstrapGitState({ targetDir: effectiveOpts.target, opts: effectiveOpts, gitState, displayVersion: HARNESS_DISPLAY_VERSION, agentDirName, managedScriptNames: getManagedScriptNames(), print: cliPrint });
+  finalizeBootstrapGitState({
+    targetDir: effectiveOpts.target,
+    opts: effectiveOpts,
+    gitState,
+    displayVersion: HARNESS_DISPLAY_VERSION,
+    agentDirName,
+    managedScriptNames: getManagedScriptNames(),
+    print: cliPrint,
+    beforeCommit: () => resyncThreatHashIfClean(effectiveOpts.target, wasThreatClean),
+  });
   reportUpgradeDiffs(effectiveOpts.target, upgradeDiffs);
   cliPrint(`🎉 [Aegis Harness v${HARNESS_DISPLAY_VERSION} | host=${agentHost} | stack=${stack.language}] ${effectiveOpts.upgrade ? 'Upgrade do motor concluído' : 'Instalação concluída'} em ${effectiveOpts.target}!`);
   const optionalToolsHint = formatOptionalToolsHint(effectiveOpts.target);
