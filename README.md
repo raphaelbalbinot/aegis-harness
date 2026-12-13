@@ -125,7 +125,7 @@ Also included:
 - **Governance Test Suite (22 files, 28 suites, 221 tests):** `npm test`
 - **Audited Upstream Skill Sync (with interactive security gate):** `npm run sync:skills`
 - **Live LLM A/B Benchmark (Without Aegis vs. With Aegis v2):** `GEMINI_API_KEY="<YOUR_KEY>" node scripts/benchmark-ab.mjs`
-- **Multi-Turn Empirical Benchmark on Antigravity (v2.4.0, 5 paired tasks / 10 runs + 6 Goldfish):** [`docs/BENCHMARK_RESULTS.md`](./docs/BENCHMARK_RESULTS.md) — **Clean Code violations reduced 21 → 0 (-100%)**, **+30.8% tests written (34 vs. 26)**, **83.6% prompt cache hit**, with transparent **3.61× API cost** (\$1.09 vs. \$0.30/task) and **4.77× wall-time** overhead on small 1–3 file tasks.
+- **Longitudinal 10-Stage Empirical Benchmark on Antigravity (`OrderFlow`, v2.4.0, 21 audited sessions):** [`docs/BENCHMARK_RESULTS.md`](./docs/BENCHMARK_RESULTS.md) — **Clean Code debt curve 7 → 15 → 27 violations (4 critical) vs. 0 → 0 → 0 (-100%)**, **10/10 vs. 9/10 PO spec adherence (zero Spec Drift on Stage 9)**, **+39.1% tests (64 vs. 46)**, **10 cold Goldfish audits catching real bugs**, and **96.9% prompt cache hit**, with transparent **4.42× API cost** (\$14.37 vs. \$3.25) and **4.04× wall-time** overhead when all 10 stages run in `FULL_EGM_DAG`.
 
 ---
 
