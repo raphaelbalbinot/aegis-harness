@@ -238,7 +238,7 @@ test('Mantis F-21 / F-22 / F-34 / GF-01 / GF-08 — Lockfile Poliglota, Porcelai
         // GF-01: lockfile poliglota (Python uv.lock e PHP composer.lock)
         const pyLockTmp = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-pylock-'));
         try {
-            fs.writeFileSync(path.join(pyLockTmp, 'pyproject.toml'), '[project]\nname = "api"\n', 'utf8');
+            fs.writeFileSync(path.join(pyLockTmp, 'pyproject.toml'), '[project]\nname = "api"\ndependencies = ["fastapi"]\n', 'utf8');
             assert.equal(checkLockfileSync(pyLockTmp).ok, false, 'GF-01: pyproject.toml sem uv.lock/poetry.lock deve reprovar');
             fs.writeFileSync(path.join(pyLockTmp, 'uv.lock'), 'version = 1\n', 'utf8');
             assert.equal(checkLockfileSync(pyLockTmp).ok, true, 'GF-01: pyproject.toml + uv.lock sincronizado deve aprovar');
@@ -247,7 +247,7 @@ test('Mantis F-21 / F-22 / F-34 / GF-01 / GF-08 — Lockfile Poliglota, Porcelai
         }
         const phpLockTmp = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-phplock-'));
         try {
-            fs.writeFileSync(path.join(phpLockTmp, 'composer.json'), '{"name":"app/php"}\n', 'utf8');
+            fs.writeFileSync(path.join(phpLockTmp, 'composer.json'), '{"name":"app/php","require":{"monolog/monolog":"^3.0"}}\n', 'utf8');
             assert.equal(checkLockfileSync(phpLockTmp).ok, false, 'GF-01: composer.json sem composer.lock deve reprovar');
             fs.writeFileSync(path.join(phpLockTmp, 'composer.lock'), '{}\n', 'utf8');
             assert.equal(checkLockfileSync(phpLockTmp).ok, true, 'GF-01: composer.json + composer.lock deve aprovar');

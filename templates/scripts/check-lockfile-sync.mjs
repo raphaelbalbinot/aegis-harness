@@ -10,15 +10,21 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { discoverWorkspaceDirs } from './aegis-project-topology.mjs';
+import {
+  hasDeclaredCargoDependencies,
+  hasDeclaredComposerDependencies,
+  hasDeclaredPubspecDependencies,
+  hasDeclaredPythonDependencies,
+} from './lockfile-manifest-deps.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const JS_ALT_LOCKFILES = ['pnpm-lock.yaml', 'yarn.lock', 'bun.lock', 'bun.lockb'];
 const JS_DEP_FIELDS = ['dependencies', 'devDependencies', 'optionalDependencies'];
 const GO_MOD_REQUIRE_RE = /^\s*require\s+(?:\(\s*[^\s)]|\S)/m;
 const SINGLE_PAIR_SPECS = [
-  ['composer.json', 'composer.lock'],
-  ['Cargo.toml', 'Cargo.lock'],
-  ['pubspec.yaml', 'pubspec.lock'],
+  ['composer.json', 'composer.lock', hasDeclaredComposerDependencies],
+  ['Cargo.toml', 'Cargo.lock', hasDeclaredCargoDependencies],
+  ['pubspec.yaml', 'pubspec.lock', hasDeclaredPubspecDependencies],
 ];
 
 function isStaleLockfile(manifestPath, lockPath) {
@@ -79,17 +85,19 @@ function collectWorkspaceErrors(rootDir, workspaces, lockPackages) {
   return errors;
 }
 
-function validateManifestLockPair(rootDir, manifestName, lockName) {
+function validateManifestLockPair(rootDir, spec) {
+  const [manifestName, lockName, hasDepsFn] = spec;
   const manifestPath = path.join(rootDir, manifestName);
   if (!fs.existsSync(manifestPath)) return { checked: false, errors: [] };
   const lockPath = path.join(rootDir, lockName);
-  if (!fs.existsSync(lockPath)) {
-    return { checked: true, errors: [`[LOCKFILE] ${manifestName} existe mas ${lockName} não foi encontrado.`] };
+  if (fs.existsSync(lockPath)) {
+    const staleErr = isStaleLockfile(manifestPath, lockPath)
+      ? [`[LOCKFILE] ${lockName} desatualizado em relação a ${manifestName}.`]
+      : [];
+    return { checked: true, errors: staleErr };
   }
-  if (isStaleLockfile(manifestPath, lockPath)) {
-    return { checked: true, errors: [`[LOCKFILE] ${lockName} desatualizado em relação a ${manifestName}.`] };
-  }
-  return { checked: true, errors: [] };
+  if (typeof hasDepsFn === 'function' && !hasDepsFn(manifestPath)) return { checked: true, errors: [] };
+  return { checked: true, errors: [`[LOCKFILE] ${manifestName} existe mas ${lockName} não foi encontrado.`] };
 }
 
 function collectPythonLockErrors(rootDir) {
@@ -98,7 +106,9 @@ function collectPythonLockErrors(rootDir) {
   const uvLock = path.join(rootDir, 'uv.lock');
   const poetryLock = path.join(rootDir, 'poetry.lock');
   const reqTxt = path.join(rootDir, 'requirements.txt');
-  if (!fs.existsSync(uvLock) && !fs.existsSync(poetryLock) && !fs.existsSync(reqTxt)) {
+  const hasAnyLock = fs.existsSync(uvLock) || fs.existsSync(poetryLock) || fs.existsSync(reqTxt);
+  if (!hasAnyLock) {
+    if (!hasDeclaredPythonDependencies(pyproject)) return { checked: true, errors: [] };
     return {
       checked: true,
       errors: ['[LOCKFILE] pyproject.toml existe mas nenhum lockfile Python (uv.lock/poetry.lock/requirements.txt) foi encontrado.'],
@@ -133,7 +143,7 @@ function collectPolyglotLockStatus(rootDir) {
   const checks = [
     collectPythonLockErrors(rootDir),
     collectGoLockErrors(rootDir),
-    ...SINGLE_PAIR_SPECS.map(([manifest, lock]) => validateManifestLockPair(rootDir, manifest, lock)),
+    ...SINGLE_PAIR_SPECS.map((spec) => validateManifestLockPair(rootDir, spec)),
   ];
   return {
     checkedAny: checks.some((item) => item.checked),

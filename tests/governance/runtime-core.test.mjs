@@ -319,8 +319,8 @@ describe('aegis-runtime-core.mjs & Sensores Políglotas 10-Stack (BDD-01, BDD-01
     assertLockFreshnessCycle('package.json', '{"name":"p","dependencies":{"zod":"^3.23.0"}}', 'pnpm-lock.yaml');
     assertLockFreshnessCycle('package.json', '{"name":"y","dependencies":{"zod":"^3.23.0"}}', 'yarn.lock');
     assertLockFreshnessCycle('package.json', '{"name":"b","dependencies":{"zod":"^3.23.0"}}', 'bun.lock');
-    assertLockFreshnessCycle('Cargo.toml', '[package]\nname = "demo"\n', 'Cargo.lock');
-    assertLockFreshnessCycle('pubspec.yaml', 'name: flutter_app\n', 'pubspec.lock');
+    assertLockFreshnessCycle('Cargo.toml', '[package]\nname = "demo"\n\n[dependencies]\nserde = "1.0"\n', 'Cargo.lock');
+    assertLockFreshnessCycle('pubspec.yaml', 'name: flutter_app\ndependencies:\n  http: ^1.2.0\n', 'pubspec.lock');
     assertLockFreshnessCycle('go.mod', 'module example.com/m\n\ngo 1.23\n\nrequire golang.org/x/sync v0.8.0\n', 'go.sum');
 
     // go.mod puro sem require não exige go.sum
@@ -366,7 +366,7 @@ describe('aegis-runtime-core.mjs & Sensores Políglotas 10-Stack (BDD-01, BDD-01
 
     const polyFailDir = createSandboxDir('aegis-poly-zero-fail-');
     fs.writeFileSync(path.join(polyFailDir, 'package.json'), JSON.stringify({ name: 'poly-js' }), 'utf8');
-    fs.writeFileSync(path.join(polyFailDir, 'Cargo.toml'), '[package]\nname = "demo"\n', 'utf8');
+    fs.writeFileSync(path.join(polyFailDir, 'Cargo.toml'), '[package]\nname = "demo"\n\n[dependencies]\nserde = "1.0"\n', 'utf8');
     const polyFailRes = checkLockfileSync(polyFailDir);
     assert.equal(polyFailRes.ok, false);
     assert.equal(polyFailRes.reason, undefined, 'GF-02: erro políglota não deve vazar reason: zero_deps');
@@ -413,6 +413,78 @@ describe('aegis-runtime-core.mjs & Sensores Políglotas 10-Stack (BDD-01, BDD-01
     fs.writeFileSync(path.join(driftZeroDir, 'packages', 'core', 'package.json'), JSON.stringify({ name: '@mono/core' }), 'utf8');
     fs.writeFileSync(path.join(driftZeroDir, 'package-lock.json'), JSON.stringify({ lockfileVersion: 3, packages: { '': { name: 'mono' } } }), 'utf8');
     assert.equal(checkLockfileSync(driftZeroDir).ok, false, 'GF-04: package-lock.json sem workspace declarado em projeto zero-deps deve reprovar');
+  });
+
+  it('BDD-05 (GF-01..GF-07): check-lockfile-sync isenta zero-deps em PHP, Python, Rust e Dart/Flutter mantendo fail-closed e stale-first', () => {
+    const nowMs = Date.now();
+    const olderDate = new Date(nowMs - STALE_OFFSET_MS);
+    const newerDate = new Date(nowMs + FRESH_OFFSET_MS);
+
+    const assertZeroDepsApproved = (prefix, manifestFile, content) => {
+      const dir = createSandboxDir(prefix);
+      fs.writeFileSync(path.join(dir, manifestFile), content, 'utf8');
+      const res = checkLockfileSync(dir);
+      assert.equal(res.ok, true, `${manifestFile} zero-deps deve aprovar sem lockfile`);
+      assert.equal(res.skipped, false, `${manifestFile} deve manter paridade checked:true com go.mod`);
+      assert.equal(res.reason, 'polyglot_lockfiles_ok');
+    };
+
+    const assertRequiresLock = ({ prefix, manifestFile, content, msg }) => {
+      const dir = createSandboxDir(prefix);
+      fs.writeFileSync(path.join(dir, manifestFile), content, 'utf8');
+      assert.equal(checkLockfileSync(dir).ok, false, msg);
+    };
+
+    const assertStaleLockFailsOnZeroDeps = ({ prefix, manifestFile, content, lockFile }) => {
+      const dir = createSandboxDir(prefix);
+      const mPath = path.join(dir, manifestFile);
+      const lPath = path.join(dir, lockFile);
+      fs.writeFileSync(mPath, content, 'utf8');
+      fs.writeFileSync(lPath, '# old lock\n', 'utf8');
+      fs.utimesSync(lPath, olderDate, olderDate);
+      fs.utimesSync(mPath, newerDate, newerDate);
+      assert.equal(checkLockfileSync(dir).ok, false, `${lockFile} desatualizado em projeto zero-deps deve reprovar (stale-first)`);
+    };
+
+    // PHP (composer.json)
+    assertZeroDepsApproved('aegis-php-zero-', 'composer.json', JSON.stringify({ name: 'app/php', require: { php: '^8', 'ext-json': '*' }, 'require-dev': {} }));
+    assertRequiresLock({ prefix: 'aegis-php-dep-', manifestFile: 'composer.json', content: JSON.stringify({ name: 'app/php', require: { php: '^8', 'monolog/monolog': '^3' } }), msg: 'PHP com dep externa exige composer.lock' });
+    assertRequiresLock({ prefix: 'aegis-php-dev-', manifestFile: 'composer.json', content: JSON.stringify({ name: 'app/php', 'require-dev': { 'phpunit/phpunit': '^11' } }), msg: 'PHP com require-dev exige composer.lock' });
+    assertRequiresLock({ prefix: 'aegis-php-bad-', manifestFile: 'composer.json', content: '{ invalid json', msg: 'PHP JSON corrompido deve ser fail-closed' });
+    assertRequiresLock({ prefix: 'aegis-php-null-', manifestFile: 'composer.json', content: JSON.stringify({ name: 'app/php', require: null }), msg: 'PHP require=null deve ser fail-closed' });
+    assertStaleLockFailsOnZeroDeps({ prefix: 'aegis-php-stale-', manifestFile: 'composer.json', content: '{"name":"app/php"}', lockFile: 'composer.lock' });
+
+    // Python (pyproject.toml)
+    assertZeroDepsApproved('aegis-py-zero-', 'pyproject.toml', '[build-system]\nrequires = ["setuptools"]\n\n[project]\nname = "api"\ndependencies = [\n  # vazio\n]\n\n[tool.poetry.dependencies]\n"python" = "^3"\n\n[tool.ruff]\nline-length = 100\n');
+    assertRequiresLock({ prefix: 'aegis-py-multi-', manifestFile: 'pyproject.toml', content: '[project]\nname = "api"\ndependencies = [\n  "fastapi",\n]\n', msg: 'Python array multilinha exige lockfile' });
+    assertRequiresLock({ prefix: 'aegis-py-opt-', manifestFile: 'pyproject.toml', content: '[project]\nname = "api"\n\n[project.optional-dependencies]\ndev = ["pytest"]\n', msg: 'Python optional-dependencies exige lockfile' });
+    assertRequiresLock({ prefix: 'aegis-py-grp-', manifestFile: 'pyproject.toml', content: '[dependency-groups]\ndev = ["ruff"]\n', msg: 'Python dependency-groups exige lockfile' });
+    assertRequiresLock({ prefix: 'aegis-py-poetry-', manifestFile: 'pyproject.toml', content: '[tool.poetry.dependencies.httpx]\nversion = "*"\n', msg: 'Python Poetry subtabela exige lockfile' });
+    assertRequiresLock({ prefix: 'aegis-py-dot-', manifestFile: 'pyproject.toml', content: 'project.dependencies = ["fastapi"]\n', msg: 'Python dotted key na raiz exige lockfile' });
+    assertRequiresLock({ prefix: 'aegis-py-optdot-', manifestFile: 'pyproject.toml', content: '[project]\noptional-dependencies.dev = ["pytest"]\n', msg: 'Python dotted optional-dependencies exige lockfile' });
+    assertRequiresLock({ prefix: 'aegis-py-bad-', manifestFile: 'pyproject.toml', content: '[project]\ndependencies = [\n  "unclosed"\n', msg: 'Python TOML com array aberto deve ser fail-closed' });
+    assertStaleLockFailsOnZeroDeps({ prefix: 'aegis-py-stale-', manifestFile: 'pyproject.toml', content: '[project]\nname = "api"\n', lockFile: 'uv.lock' });
+
+    // Rust (Cargo.toml)
+    assertZeroDepsApproved('aegis-rs-zero-', 'Cargo.toml', '[package]\nname = "demo"\nversion = "0.1.0"\n\n[dependencies]\n# nenhuma\n');
+    assertRequiresLock({ prefix: 'aegis-rs-dep-', manifestFile: 'Cargo.toml', content: '[package]\nname = "demo"\n\n[dependencies]\nserde = "1.0"\n', msg: 'Rust [dependencies] exige Cargo.lock' });
+    assertRequiresLock({ prefix: 'aegis-rs-sub-', manifestFile: 'Cargo.toml', content: '[package]\nname = "demo"\n\n[dependencies.serde]\nversion = "1.0"\n', msg: 'Rust subtabela [dependencies.serde] exige Cargo.lock' });
+    assertRequiresLock({ prefix: 'aegis-rs-target-', manifestFile: 'Cargo.toml', content: '[package]\nname = "demo"\n\n[target.\'cfg(unix)\'.dependencies.libc]\nversion = "0.2"\n', msg: 'Rust target subtabela exige Cargo.lock' });
+    assertRequiresLock({ prefix: 'aegis-rs-ws-', manifestFile: 'Cargo.toml', content: '[workspace]\nmembers = ["crates/core"]\n', msg: 'Rust virtual workspace com members exige Cargo.lock' });
+    assertRequiresLock({ prefix: 'aegis-rs-dot-', manifestFile: 'Cargo.toml', content: 'dependencies.serde = "1"\n', msg: 'Rust dotted key na raiz exige Cargo.lock' });
+    assertRequiresLock({ prefix: 'aegis-rs-wsdot-', manifestFile: 'Cargo.toml', content: 'workspace.members = ["crates/core"]\n', msg: 'Rust dotted workspace.members exige Cargo.lock' });
+    assertRequiresLock({ prefix: 'aegis-rs-bad-', manifestFile: 'Cargo.toml', content: '[dependencies\nserde = "1.0"\n', msg: 'Rust TOML header malformado deve ser fail-closed' });
+    assertStaleLockFailsOnZeroDeps({ prefix: 'aegis-rs-stale-', manifestFile: 'Cargo.toml', content: '[package]\nname = "demo"\n', lockFile: 'Cargo.lock' });
+
+    // Dart / Flutter (pubspec.yaml)
+    assertZeroDepsApproved('aegis-dart-zero-', 'pubspec.yaml', 'name: demo_cli\nenvironment:\n  sdk: ^3.5.0\ndependencies: {}\ndev_dependencies: null\n');
+    assertRequiresLock({ prefix: 'aegis-dart-dep-', manifestFile: 'pubspec.yaml', content: 'name: demo_cli\ndependencies:\n  http: ^1.2.0\n', msg: 'Dart dependencies exige pubspec.lock' });
+    assertRequiresLock({ prefix: 'aegis-dart-flow-', manifestFile: 'pubspec.yaml', content: 'name: demo_cli\ndependencies: { http: ^1.2.0 }\n', msg: 'Dart flow mapping inline exige pubspec.lock' });
+    assertRequiresLock({ prefix: 'aegis-dart-ovr-', manifestFile: 'pubspec.yaml', content: 'name: demo_cli\ndependency_overrides:\n  meta: ^1.15.0\n', msg: 'Dart dependency_overrides exige pubspec.lock' });
+    assertRequiresLock({ prefix: 'aegis-dart-bad-', manifestFile: 'pubspec.yaml', content: 'name: demo_cli\ndependencies: invalid_scalar\n', msg: 'Dart escalar inválido deve ser fail-closed' });
+    assertRequiresLock({ prefix: 'aegis-dart-corrupt-', manifestFile: 'pubspec.yaml', content: '{ invalid yaml\n', msg: 'Dart YAML corrompido sem chave dependencies deve ser fail-closed' });
+    assertRequiresLock({ prefix: 'aegis-dart-quoted-', manifestFile: 'pubspec.yaml', content: '---\nname: demo_cli\n"dependencies":\n  http: ^1.2.0\n', msg: 'Dart chave raiz entre aspas exige pubspec.lock' });
+    assertStaleLockFailsOnZeroDeps({ prefix: 'aegis-dart-stale-', manifestFile: 'pubspec.yaml', content: 'name: demo_cli\n', lockFile: 'pubspec.lock' });
   });
 
   it('BDD-01 / GF-01 / GF-07: aegis-project-topology cobre JSONC+BOM, workspaces (pnpm/npm/globs/segurança), 10 stacks + Flutter integration_test e imports TS/NodeNext', () => {
