@@ -92,6 +92,7 @@ const CONFIDENCE_GATE_HEADING_RE = /^##\s+(?:[^\p{L}\p{N}]*\s*)?(?:Confidence Ga
 const COLD_SPEC_HEADING_RE = /^##\s+(?:[^\p{L}\p{N}]*\s*)?(?:Relat[oó]rio\s+)?Cold Spec Review/imu;
 const DEPENDENCY_GRAPH_HEADING_RE = /^##\s+(?:[^\p{L}\p{N}]*\s*)?(?:Grafo de Depend[eê]ncias|Dependency Graph)/imu;
 const COLD_SPEC_EVIDENCE_RE = /GF-01|\b(?:APROVADO|APPROVED)\b/i;
+const STRUCTURAL_REJECTION_RE = /\bREPROVADO\s+ESTRUTURAL\b/i;
 const HUMAN_DECISION_BLOCKER_RE = /(?:❓\s*)?Requer decis[aã]o humana|Requires human decision/i;
 const FINOPS_HISTORY_REL_PATH = 'docs/FINOPS_HISTORY.md';
 const FINOPS_ADDED_ROW_RE = /^\+\|\s*\d{4}-\d{2}-\d{2}\s*\|/;
@@ -525,6 +526,12 @@ function validateColdSpecSection(planText) {
     return {
       ok: false,
       reason: '1º Portão Goldfish bloqueado: há item marcado como "❓ Requer decisão humana" / "Requires human decision". Rode interview-me com o usuário antes de submeter o plano.',
+    };
+  }
+  if (STRUCTURAL_REJECTION_RE.test(coldSpec)) {
+    return {
+      ok: false,
+      reason: '1º Portão Goldfish bloqueado: veredito "REPROVADO ESTRUTURAL" pendente. Revise o plano e execute a re-auditoria (máx. 1x) antes de submeter.',
     };
   }
   return { ok: true, reason: '' };

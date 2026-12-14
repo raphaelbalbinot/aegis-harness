@@ -36,10 +36,10 @@ Calcule o tier no pré-voo via `node .agents/scripts/blast-radius.mjs <arquivos>
    - **P2 — Navalha de Occam & Orçamento Estrutural:** simplificação máxima e alerta preventivo para arquivos próximos ao teto de Clean Code (`500` linhas / `CRAP < 10`).
    - **P3 — Efeitos Colaterais no Repositório:** impedir lixo fora de `.git/` no `git status`, conflitos com hooks e gargalos de I/O.
    - **P4 — DAG, BDD 1:1 & Acervo Documental:** paralelismo real entre ondas, roteamento coerente (`fast`/`default`/`reasoning`), BDD 1:1 por fatia funcional (happy path + erro/borda + costura real) e atualização do Acervo Documental/Glossário.
-3. **Tabela Anti-Inferência (`GF-01..N`):** nunca altere silenciosamente o pedido do usuário; classifique cada achado:
-   - `✅ Recomendado` → `Aprovado por padrão (Proceed)` *(alocar 100% nas fatias do DAG)*.
-   - `⚠️ Conflita com o pedido` → `Rejeitado salvo ordem em contrário`.
-   - `❓ Ambiguidade aberta` → `Requer decisão humana` *(bloqueia Proceed até esclarecimento)*.
+3. **Tabela Anti-Inferência (`GF-01..N`) & Veredito (3 estados):** nunca altere silenciosamente o pedido do usuário; classifique cada achado (`✅ Recomendado` → alocar 100% no DAG; `⚠️ Conflita com o pedido` → rejeitado salvo ordem em contrário; `❓ Ambiguidade aberta` → `Requer decisão humana`, bloqueia Proceed) e emita um dos 3 vereditos:
+   - **`APROVADO`** → plano limpo, segue direto.
+   - **`APROVADO COM RESSALVAS`** → ajustes locais dentro do escopo/arquivos planejados; incorpore `GF-01..N` no plano e siga (**1 passada, sem re-rodar**).
+   - **`REPROVADO ESTRUTURAL`** *(máx. 1 re-auditoria)* → apenas se a correção exigir **novos arquivos fora do `blast-radius`**, **mudança de schema/contrato público**, **nova fronteira de segurança (AuthZ/tenant/CWE)** ou **mudança de escopo pós-decisão humana**; revise o plano e re-rode o 1º Goldfish 1x.
 
 ## 🔬 4. 2º Portão: Goldfish de Implementação (`XS_EXPRESS` & `FULL_EGM_DAG`)
 
