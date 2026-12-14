@@ -8,7 +8,7 @@
 [![Node >= 20](https://img.shields.io/badge/Node.js-%3E%3D20-339933?logo=nodedotjs&logoColor=white)](#quick-start-30-seconds)
 [![Multi-Agent](https://img.shields.io/badge/Agents-4%20Tier%201%20Hosts-orange)](#works-with-your-ai-agent--stack)
 [![Skills](https://img.shields.io/badge/Agent%20Skills-82%20in%2015%20Hubs-blue)](#under-the-hood-7-blocks-in-your-repo)
-[![Tests](https://img.shields.io/badge/Governance%20Tests-30%20suites%20%C2%B7%20235%20passing-brightgreen)](#verify-it-yourself-zero-api-cost)
+[![Tests](https://img.shields.io/badge/Governance%20Tests-30%20suites%20%C2%B7%20237%20passing-brightgreen)](#verify-it-yourself-zero-api-cost)
 [![Dogfooding](https://img.shields.io/badge/Dogfooding-Self--governed%20by%20Aegis-success)](#verify-it-yourself-zero-api-cost)
 
 [Quick Start](#-quick-start-30-seconds) · [How It Works](#-how-it-works-the-6-stage-cycle) · [Under the Hood](#-under-the-hood-7-blocks-in-your-repo) · [Verify It Yourself](#-verify-it-yourself-zero-api-cost) · [Interactive Slides](#-interactive-presentation) · [🇧🇷 Português](README.pt-BR.md)
@@ -122,10 +122,9 @@ node scripts/simulate-efficacy.mjs
 ```
 
 Also included:
-- **Governance Test Suite (24 files, 30 suites, 235 tests):** `npm test`
+- **Governance Test Suite (24 files, 30 suites, 237 tests):** `npm test`
 - **Audited Upstream Skill Sync (with interactive security gate):** `npm run sync:skills`
 - **Live LLM A/B Benchmark (Without Aegis vs. With Aegis v2):** `GEMINI_API_KEY="<YOUR_KEY>" node scripts/benchmark-ab.mjs`
-- **Longitudinal 10-Stage Empirical Benchmark on Antigravity (`OrderFlow`, v2.4.0, 21 audited sessions):** [`docs/BENCHMARK_RESULTS.md`](./docs/BENCHMARK_RESULTS.md) — **Clean Code debt curve 7 → 15 → 27 violations (4 critical) vs. 0 → 0 → 0 (-100%)**, **10/10 vs. 9/10 PO spec adherence (zero Spec Drift on Stage 9)**, **+39.1% tests (64 vs. 46)**, **10 cold Goldfish audits catching real bugs**, and **96.9% prompt cache hit**, with transparent **4.42× API cost** (\$14.37 vs. \$3.25) and **4.04× wall-time** overhead when all 10 stages run in `FULL_EGM_DAG`.
 
 ---
 

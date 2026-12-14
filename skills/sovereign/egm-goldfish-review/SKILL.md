@@ -30,8 +30,8 @@ Calcule o tier no pré-voo via `node .agents/scripts/blast-radius.mjs <arquivos>
 
 ## 🛡️ 3. 1º Portão: Cold Spec Review (`FULL_EGM_DAG`)
 
-1. **Preparação (comando agrupado):** rode `node .agents/scripts/blast-radius.mjs <arquivos> [--new <arqNovo>...] --register --issue <ID> --json` (calcula impacto, `docsUpdateScope` e registra o plano em 1 chamada). Redija `implementation_plan.md` com Objetivo, Confidence Gate (`>= 95%`), Trade-off Matrix, cenários BDD Gherkin (`Dado/Quando/Então`) e avaliação seletiva da Tríade Viva (`PRD.md` e `DIRETRIZES_DOMINIO.md` obrigatórios em **nova ou alterada** feature/regra de negócio; `ARCHITECTURE.md` em novo módulo/topologia; bugfix puro/refactor interno isento).
-2. **Auditoria Fria nos 4 Eixos (`P1..P4`):** envie ao Goldfish apenas o caminho de `implementation_plan.md`, o JSON do `blast-radius.mjs` e os arquivos-alvo reais no disco:
+1. **Preparação (comando agrupado):** na abertura do `PLAN`, rode `node .agents/scripts/blast-radius.mjs <arquivos> [--new <arqNovo>...] --register --issue <ID> --json` (entrega `exportedSymbols`, `consumerSymbolMap`, `docsUpdateScope` e `recommendedTestCommand` a \$0). Após redigir o rascunho de `implementation_plan.md` (`RequestFeedback: false`, com Objetivo, Confidence Gate `>= 95%`, BDD Gherkin e avaliação seletiva da Tríade Viva), gere o dossiê pré-montado a \$0 com `--prepare-plan-review --plan <caminho_plano>` (`scratch/plan_review_dossier.md`).
+2. **Auditoria Fria nos 4 Eixos (`P1..P4`):** envie ao 1º Goldfish apenas `scratch/plan_review_dossier.md` (já empacota plano, resumo do `blast-radius`, consumidores e código-alvo, reduzindo o auditor de 8–14 para ~2–3 chamadas):
    - **P1 — Pre-Mortem, Cold Start & Multi-OS:** concorrência, *race conditions*, idempotência, cold start em base existente, throttling serverless, `/tmp`, CWE e compatibilidade Windows/Linux/macOS.
    - **P2 — Navalha de Occam & Orçamento Estrutural:** simplificação máxima e alerta preventivo para arquivos próximos ao teto de Clean Code (`500` linhas / `CRAP < 10`).
    - **P3 — Efeitos Colaterais no Repositório:** impedir lixo fora de `.git/` no `git status`, conflitos com hooks e gargalos de I/O.

@@ -16,11 +16,14 @@ import {
   checkRuleFilesBudget,
   checkSkillsFrontmatterBudget,
   diagnoseParallelIssueBlocker,
+  isBlastRadiusMetaExempt,
 } from './aegis-hook-guard.mjs';
 import { discoverWorkspaceDirs } from './aegis-project-topology.mjs';
 import { isOptionalModuleEnabled, resolveEnforcementMode } from './aegis-modules.mjs';
 import {
+  listDirtyRelPaths,
   listPorcelainEntries,
+  readGateStamp,
   recordGateStamp,
   resolveGitDir,
   writeJsonAtomic,
@@ -541,16 +544,46 @@ function reportRuleBudgetFailure(ruleBudget, warnMode) {
 
 function collectGitTouchedRelPaths(repoRoot) {
   if (!fs.existsSync(path.join(repoRoot, '.git'))) return [];
-  return listPorcelainEntries(repoRoot).map((entry) => entry.path).filter(Boolean);
+  return listDirtyRelPaths(repoRoot);
 }
 
 const SKIPPED_SENSOR_RESULT = Object.freeze({ ok: true, skipped: true, violations: [], warnings: [] });
+const BLAST_SCOPE_REMEDIATION =
+  'Re-execute blast-radius.mjs incluindo este arquivo (--new se for arquivo novo do Refactor) antes do 2º Goldfish, ou remova/adicione ao .gitignore se for artefato temporário.';
+
+function normalizeScopeRelPath(relPath) {
+  return String(relPath ?? '').replace(/\\/g, '/').replace(/^\.\//, '');
+}
+
+/**
+ * Valida na Onda 0 se todos os arquivos alterados no working tree estão cobertos pelo blast-radius do HEAD atual.
+ * Exemplo: checkBlastRadiusScopeAlignment(process.cwd(), ['src/app.mjs'])
+ * @param {string} repoRoot
+ * @param {string[]} touchedFiles
+ */
+export function checkBlastRadiusScopeAlignment(repoRoot, touchedFiles) {
+  if (!fs.existsSync(path.join(repoRoot, '.git')) || touchedFiles.length === 0) return SKIPPED_SENSOR_RESULT;
+  const stamp = readGateStamp(repoRoot);
+  const evaluated = stamp?.blastRadiusEvaluation?.evaluatedFiles;
+  if (!Array.isArray(evaluated) || evaluated.length === 0) return SKIPPED_SENSOR_RESULT;
+  const allowedSet = new Set(evaluated.map(normalizeScopeRelPath));
+  const violations = touchedFiles
+    .map(normalizeScopeRelPath)
+    .filter((rel) => rel && !/^scratch\//.test(rel) && !isBlastRadiusMetaExempt(rel) && !allowedSet.has(rel))
+    .map((rel) => ({
+      file: rel,
+      message: `Arquivo "${rel}" fora do escopo avaliado no blast-radius do HEAD atual.`,
+      remediation: BLAST_SCOPE_REMEDIATION,
+    }));
+  return { ok: violations.length === 0, skipped: false, violations, warnings: [] };
+}
 
 function runCrossCuttingSensors(repoRoot, config = {}) {
   const touchedFiles = collectGitTouchedRelPaths(repoRoot);
   return {
     ruleBudget: checkRuleFilesBudget(repoRoot),
     threatRes: verifyThreatSurfaceAndVaccines(repoRoot),
+    blastScopeRes: checkBlastRadiusScopeAlignment(repoRoot, touchedFiles),
     skillsBudget: checkSkillsFrontmatterBudget(repoRoot),
     livingDocsRes: isOptionalModuleEnabled(config, 'livingDocs')
       ? checkLivingDocsHealth(repoRoot, { touchedFiles })
@@ -576,6 +609,7 @@ function assertWave0Sensors(sensors, { warnMode = false } = {}) {
     warnCount += 1;
   }
   const listChecks = [
+    ['blast_radius_scope_drift', sensors.blastScopeRes],
     ['living_docs_failed', sensors.livingDocsRes],
     ['test_integrity_failed', sensors.testIntegrityRes],
     ['mcp_config_audit_failed', sensors.mcpRes],

@@ -1245,23 +1245,32 @@ function readNextCliValue(args, idx, flagName) {
   return { ok: true, value: next, error: '' };
 }
 
+const VALUE_CLI_FLAGS = new Set(['--new', '--issue', '--plan', '--out']);
+
+function applyCliValueFlag(state, flag, flagValue) {
+  if (flag === '--new') state.newTargetArgs.push(flagValue);
+  else if (flag === '--issue') state.issueId = flagValue;
+  else if (flag === '--plan') state.planPath = flagValue;
+  else if (flag === '--out') state.outPath = flagValue;
+}
+
 function consumeBlastCliToken(state, args, i) {
   const arg = args[i];
   if (arg === '--json') { state.isJson = true; return i; }
   if (arg === '--goldfish') { state.isGoldfish = true; return i; }
   if (arg === '--register') { state.registerPlan = true; return i; }
-  if (arg === '--new' || arg === '--issue') {
+  if (arg === '--prepare-plan-review') { state.preparePlanReview = true; return i; }
+  if (VALUE_CLI_FLAGS.has(arg)) {
     const res = readNextCliValue(args, i, arg);
     if (!res.ok) { state.parseError = res.error; return i; }
-    if (arg === '--new') state.newTargetArgs.push(res.value);
-    else state.issueId = res.value;
+    applyCliValueFlag(state, arg, res.value);
     return i + 1;
   }
-  if (arg.startsWith('--new=') || arg.startsWith('--issue=')) {
-    const [flag, flagValue] = [arg.slice(0, arg.indexOf('=')), arg.slice(arg.indexOf('=') + 1)];
+  const eqIdx = arg.indexOf('=');
+  if (eqIdx > 0 && VALUE_CLI_FLAGS.has(arg.slice(0, eqIdx))) {
+    const [flag, flagValue] = [arg.slice(0, eqIdx), arg.slice(eqIdx + 1)];
     if (!flagValue) { state.parseError = `Flag ${flag}= exige um valor não vazio.`; return i; }
-    if (flag === '--new') state.newTargetArgs.push(flagValue);
-    else state.issueId = flagValue;
+    applyCliValueFlag(state, flag, flagValue);
     return i;
   }
   if (!arg.startsWith('--')) state.targetArgs.push(arg);
@@ -1270,7 +1279,8 @@ function consumeBlastCliToken(state, args, i) {
 
 function parseCliArgs(args) {
   const state = {
-    isJson: false, isGoldfish: false, registerPlan: false, issueId: '',
+    isJson: false, isGoldfish: false, registerPlan: false, preparePlanReview: false,
+    issueId: '', planPath: '', outPath: '',
     targetArgs: /** @type {string[]} */ ([]), newTargetArgs: /** @type {string[]} */ ([]), parseError: '',
   };
   for (let i = 0; i < args.length && !state.parseError; i += 1) {
@@ -1281,7 +1291,23 @@ function parseCliArgs(args) {
     if (!cleanIssue) state.parseError = 'Flag --register exige --issue <ID> válido (não reservado).';
     else state.issueId = cleanIssue;
   }
+  if (!state.parseError && state.preparePlanReview && !state.planPath) {
+    state.parseError = 'Flag --prepare-plan-review exige --plan <caminho.md>.';
+  }
   return state;
+}
+
+async function maybeValidatePlanReviewInputs({ activeRoot, preparePlanReview, planPath, outPath }) {
+  if (!preparePlanReview) return { ok: true, error: '' };
+  const { validatePlanReviewInputs } = await import('./plan-review-dossier.mjs');
+  const check = validatePlanReviewInputs({ repoRoot: activeRoot, planPath, outPath });
+  return { ok: check.ok, error: check.error ?? '' };
+}
+
+async function maybeGeneratePlanReviewDossier({ activeRoot, preparePlanReview, planPath, outPath, blastReport }) {
+  if (!preparePlanReview) return null;
+  const { generatePlanReviewDossier } = await import('./plan-review-dossier.mjs');
+  return generatePlanReviewDossier({ repoRoot: activeRoot, planPath, blastReport, outPath });
 }
 
 async function maybeRegisterPlanForCli({ activeRoot, registerPlan, issueId, evaluatedFiles }) {
@@ -1294,18 +1320,19 @@ async function maybeRegisterPlanForCli({ activeRoot, registerPlan, issueId, eval
   return { issue: issueId, ...report };
 }
 
-async function handleSingleTargetCli(cliCtx) {
-  const { targetArg, plannedNew, isJson, registerPlan, issueId, activeRoot } = cliCtx;
-  const fileMap = buildGraph(activeRoot);
-  const singleResult = calculateBlastRadius(targetArg, fileMap, { plannedNew });
-  if (singleResult.error) {
-    if (isJson) printLine(JSON.stringify(singleResult, null, 2));
-    else {
-      process.stderr.write(`\x1b[31m✖ ${singleResult.error}\x1b[0m\n`);
-      singleResult.availableFilesSample.forEach((/** @type {string} */ f) => printLine(`  - ${f}`));
-    }
-    process.exit(1);
+function emitSingleTargetError(singleResult, isJson) {
+  if (isJson) printLine(JSON.stringify(singleResult, null, 2));
+  else {
+    process.stderr.write(`\x1b[31m✖ ${singleResult.error}\x1b[0m\n`);
+    singleResult.availableFilesSample.forEach((/** @type {string} */ f) => printLine(`  - ${f}`));
   }
+  process.exit(1);
+}
+
+async function handleSingleTargetCli(cliCtx) {
+  const { targetArg, plannedNew, isJson, registerPlan, issueId, preparePlanReview, planPath, outPath, activeRoot } = cliCtx;
+  const singleResult = calculateBlastRadius(targetArg, buildGraph(activeRoot), { plannedNew });
+  if (singleResult.error) emitSingleTargetError(singleResult, isJson);
   const evaluatedFiles = singleResult.target ? [singleResult.target] : [];
   recordBlastRadiusStamp(activeRoot, {
     planGoldfishRequired: singleResult.planGoldfishRequired,
@@ -1314,18 +1341,20 @@ async function handleSingleTargetCli(cliCtx) {
     evaluatedFiles,
   });
   const planRegistration = await maybeRegisterPlanForCli({ activeRoot, registerPlan, issueId, evaluatedFiles });
-  const outputPayload = {
-    ...singleResult,
-    docsUpdateScope: computeDocsUpdateScope([singleResult]),
-    ...(planRegistration ? { planRegistration } : {}),
-  };
+  const basePayload = { ...singleResult, docsUpdateScope: computeDocsUpdateScope([singleResult]) };
+  const planReviewDossier = await maybeGeneratePlanReviewDossier({
+    activeRoot, preparePlanReview, planPath, outPath, blastReport: basePayload,
+  });
+  const outputPayload = { ...basePayload };
+  if (planRegistration) outputPayload.planRegistration = planRegistration;
+  if (planReviewDossier) outputPayload.planReviewDossier = planReviewDossier;
   if (isJson) printLine(JSON.stringify(outputPayload, null, 2));
   else printHumanReadableBlastRadius(outputPayload);
   if (planRegistration?.hasCollision) process.exit(1);
 }
 
 async function handleMultiTargetCli(cliCtx) {
-  const { targetArgs, newTargetArgs, isJson, registerPlan, issueId, activeRoot } = cliCtx;
+  const { targetArgs, newTargetArgs, isJson, registerPlan, issueId, preparePlanReview, planPath, outPath, activeRoot } = cliCtx;
   const fileMap = buildGraph(activeRoot);
   const multiReport = calculateMultiTargetBlastRadius(targetArgs, fileMap, { plannedNewPaths: newTargetArgs });
   const hasCwe22 = multiReport.targets.some((t) => t.securityViolation === 'CWE-22');
@@ -1344,9 +1373,30 @@ async function handleMultiTargetCli(cliCtx) {
     });
   }
   const planRegistration = await maybeRegisterPlanForCli({ activeRoot, registerPlan, issueId, evaluatedFiles });
-  const outputPayload = planRegistration ? { ...multiReport, planRegistration } : multiReport;
+  const planReviewDossier = await maybeGeneratePlanReviewDossier({
+    activeRoot, preparePlanReview, planPath, outPath, blastReport: multiReport,
+  });
+  const outputPayload = {
+    ...multiReport,
+    ...(planRegistration ? { planRegistration } : {}),
+    ...(planReviewDossier ? { planReviewDossier } : {}),
+  };
   printLine(isJson ? JSON.stringify(outputPayload, null, 2) : formatGoldfishDossierMarkdown(outputPayload));
   if (planRegistration?.hasCollision) process.exit(1);
+}
+
+async function dispatchBlastCli(parsed, activeRoot, totalTargets) {
+  const shared = {
+    isJson: parsed.isJson, registerPlan: parsed.registerPlan, issueId: parsed.issueId,
+    preparePlanReview: parsed.preparePlanReview, planPath: parsed.planPath, outPath: parsed.outPath, activeRoot,
+  };
+  if (parsed.isGoldfish || totalTargets > 1) {
+    return handleMultiTargetCli({ ...shared, targetArgs: parsed.targetArgs, newTargetArgs: parsed.newTargetArgs });
+  }
+  const isSingleNew = parsed.newTargetArgs.length === 1;
+  return handleSingleTargetCli({
+    ...shared, targetArg: isSingleNew ? parsed.newTargetArgs[0] : parsed.targetArgs[0], plannedNew: isSingleNew,
+  });
 }
 
 async function runCli(args) {
@@ -1357,26 +1407,18 @@ async function runCli(args) {
   }
   const totalTargets = parsed.targetArgs.length + parsed.newTargetArgs.length;
   if (totalTargets === 0) {
-    process.stderr.write('Uso: node .agents/scripts/blast-radius.mjs <arquivo1> [arquivo2...] [--new <arquivoNovo>...] [--register --issue <ID>] [--json] [--goldfish]\n');
+    process.stderr.write('Uso: node .agents/scripts/blast-radius.mjs <arquivo1> [arquivo2...] [--new <arquivoNovo>...] [--register --issue <ID>] [--prepare-plan-review --plan <plano.md> [--out scratch/arq.md]] [--json] [--goldfish]\n');
     process.exit(1);
   }
   const activeRoot = resolveActiveRoot();
-  if (parsed.isGoldfish || totalTargets > 1) {
-    await handleMultiTargetCli({
-      targetArgs: parsed.targetArgs, newTargetArgs: parsed.newTargetArgs, isJson: parsed.isJson,
-      registerPlan: parsed.registerPlan, issueId: parsed.issueId, activeRoot,
-    });
-    return;
-  }
-  const isSingleNew = parsed.newTargetArgs.length === 1;
-  await handleSingleTargetCli({
-    targetArg: isSingleNew ? parsed.newTargetArgs[0] : parsed.targetArgs[0],
-    plannedNew: isSingleNew,
-    isJson: parsed.isJson,
-    registerPlan: parsed.registerPlan,
-    issueId: parsed.issueId,
-    activeRoot,
+  const planInputCheck = await maybeValidatePlanReviewInputs({
+    activeRoot, preparePlanReview: parsed.preparePlanReview, planPath: parsed.planPath, outPath: parsed.outPath,
   });
+  if (!planInputCheck.ok) {
+    process.stderr.write(`\x1b[31m✖ ${planInputCheck.error}\x1b[0m\n`);
+    process.exit(1);
+  }
+  await dispatchBlastCli(parsed, activeRoot, totalTargets);
 }
 
 const isCli = process.argv[1] && path.resolve(process.argv[1]) === path.resolve(__filename);

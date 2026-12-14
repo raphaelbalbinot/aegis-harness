@@ -39,13 +39,13 @@ Antes de planejar, refatorar ou codificar, obedeça a `AGENTS.md`, `.agents/rule
   - **`DOC_OR_CHORE`:** docs/chores → só `npm run audit:verify`.
   - **`XS_EXPRESS`:** **Gherkin + TDD + `audit-verify` + 2º Goldfish** (dispensa 1º Goldfish e semáforo de 2 passos).
   - **`FULL_EGM_DAG`:** **1º e 2º 🐠 Goldfish + BDD 1:1 + DAG**:
-    - **Passo 1 (`PLAN`):** rascunho (`RequestFeedback: false`) + **BDD 1:1/fatia** + **`## 🕸️ Grafo de Dependências`** (Mermaid + `Onda | depends_on | Profile` se `≥ 2` fatias) → **1º Goldfish** → `GF-01..N` → `RequestFeedback: true`.
+    - **Passo 1 (`PLAN`):** `blast-radius.mjs` na abertura + rascunho (`RequestFeedback: false`, BDD 1:1 + Grafo se `≥ 2` fatias) + `--prepare-plan-review --plan <plano>` → **1º Goldfish** (`scratch/plan_review_dossier.md`) → `GF-01..N` → `RequestFeedback: true`.
     - **Execução (`BUILD`):** local (`< 10` arqs) ou `slice-executor` (perfis: `fast` declarativas/`≤ 4` arqs; `default` lógica; `reasoning` `HIGH`/Retry/Goldfish).
     - **Passo 2 (`REVIEW`):** `audit-verify.mjs --prepare-review` + **2º Goldfish** read-only enxuto (`APROVADO`) + `review.mjs --verify-goldfish` (`pre-commit`).
 
 ### 1.4 TDD, Refactor & Outer Loop Único
 - **🔴 RED → 🟢 GREEN → 🔵 REFACTOR:** `test-driven-development`, mínimo e refactor (`code-review-and-quality` + `code-simplification` + `clean-code-audit`, 22 regras, `CRAP < 10`).
-- Workers rodam micro-gate unitário + `npm run audit:clean-code`; Coordenador roda `npm run audit:verify` 1x.
+- No `BUILD`, rode só `recommendedTestCommand` (micro-gate da fatia) + `npm run audit:clean-code`; Outer Loop `npm run audit:verify` 1x.
 
 ### 1.5 Segurança Universal
 - JS/TS: `??` em vez de `||`. Subprocessos com array (`execFileSync`/`shell=False`, zero `CWE-78`). Zero segredos em logs.

@@ -47,7 +47,7 @@ flowchart TD
     B2["2. Docs Vivos &amp; Diagramas<br/>PRD, ARCHITECTURE, DIRETRIZES, FINOPS, THREAT_MODEL"]
     B3["3. Skills Soberanas (8)<br/>Goldfish, DAG, Clean Code, Skill Studio, DB Hub, Craft, UX Eng, Diagrams"]
     B4["4. Ecossistema (74 em 15 Hubs)<br/>sources.manifest.json (SHA-40) + fallback-cache (~10,8 MB)"]
-    B5["5. Motores Determinísticos (&lt;agentDir&gt;/scripts/)<br/>aegis-runtime-core, aegis-modules, aegis-doctor, aegis-gate-runner, blast-radius-polyglot, audit-verify, goldfish-verifier, aegis-commit"]
+    B5["5. Motores Determinísticos (&lt;agentDir&gt;/scripts/)<br/>aegis-runtime-core, aegis-modules, aegis-doctor, aegis-gate-runner, blast-radius-polyglot, plan-review-dossier, audit-verify, goldfish-verifier, aegis-commit"]
     B6["6. Estado, Carimbos &amp; Worktree<br/>.git/active-plans.json, aegis-gate-stamp.json, os.tmpdir() worktree + mutation-cache"]
     B7["7. Fiscais de Execução (Runtime Guardrails)<br/>hooks.json / settings.json (direct cmd) + Husky v8/v9 &amp; pre-commit + aegis-hook-guard"]
 

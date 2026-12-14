@@ -7,6 +7,7 @@ import path from 'node:path';
 import { after, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { runAegisCommit } from '../../templates/scripts/aegis-commit.mjs';
+import { checkBlastRadiusScopeAlignment } from '../../templates/scripts/audit-verify.mjs';
 import { readGateStamp, recordGateStamp } from '../../templates/scripts/aegis-runtime-core.mjs';
 import { buildGraph, calculateMultiTargetBlastRadius } from '../../templates/scripts/blast-radius.mjs';
 import { loadActivePlans, registerPlanScope } from '../../templates/scripts/plan-collision.mjs';
@@ -32,7 +33,7 @@ describe('FinOps & Latency Optimization — Grouped Commands, Semantic Goldfish 
         autoSyncStacks: false,
         enforcement: 'enforce',
         modules: { finops: false, hallmark: false, mutation: false, livingDocs: false },
-        gates: [{ name: 'Quick Pass', command: 'node -e "process.exit(0)"' }],
+        gates: [{ name: 'Quick Pass', command: 'node --version' }],
       }, null, 2),
     },
   });
@@ -176,6 +177,11 @@ describe('FinOps & Latency Optimization — Grouped Commands, Semantic Goldfish 
     assert.match(skillText, /EnableMCPTools:\s*false/);
     assert.match(skillText, /EnableSubagentTools:\s*false/);
     assert.match(skillText, /--prepare-review/);
+    assert.match(skillText, /--prepare-plan-review/);
+    assert.match(skillText, /scratch\/plan_review_dossier\.md/);
+
+    const hookText = fs.readFileSync(path.join(REPO_ROOT, 'templates', 'scripts', 'aegis-hook-guard.mjs'), 'utf8');
+    assert.match(hookText, /scripts\/plan-review-dossier\./);
 
     for (const rel of ['AGENTS.md', 'templates/AGENTS.template.md']) {
       const content = fs.readFileSync(path.join(REPO_ROOT, rel), 'utf8');
@@ -183,7 +189,131 @@ describe('FinOps & Latency Optimization — Grouped Commands, Semantic Goldfish 
       assert.ok(bytes < MAX_CONSTITUTION_BYTES, `${rel} excedeu 6 KB (${bytes} bytes)`);
       assert.match(content, /--register/);
       assert.match(content, /--prepare-review/);
+      assert.match(content, /--prepare-plan-review/);
+      assert.match(content, /recommendedTestCommand/);
       assert.match(content, /nova ou alterada/i);
     }
+  });
+
+  it('S5: audit-verify Onda 0 bloqueia código fora do blast-radius (< 1s), respeita isenções/stale e modo warn', () => {
+    const repo = seedFactory.clone('wave0-blast-scope-');
+    // Sem carimbo de blast-radius: skip limpo (sem falso positivo em CI/unit tests)
+    const noStampRes = checkBlastRadiusScopeAlignment(repo, ['src/helper-extra.mjs']);
+    assert.equal(noStampRes.ok, true);
+    assert.equal(noStampRes.skipped, true);
+
+    recordGateStamp(repo, 'blastRadiusEvaluatedAt', {
+      blastRadiusEvaluation: { evaluatedFiles: ['src/math.mjs'], ceremonyTier: 'FULL_EGM_DAG' },
+    });
+
+    // Arquivo novo fora do escopo (ex.: criado durante REFACTOR) bloqueia na Onda 0 via CLI
+    fs.writeFileSync(path.join(repo, 'src', 'helper-extra.mjs'), 'export const extra = 1;\n', 'utf8');
+    const blocked = spawnSync(process.execPath, [AUDIT_VERIFY_SCRIPT], { cwd: repo, encoding: 'utf8' });
+    assert.notEqual(blocked.status, 0, 'Onda 0 deve falhar imediatamente para arquivo fora do blast-radius');
+    assert.match(blocked.stderr, /blast_radius_scope_drift/);
+    assert.match(blocked.stderr, /src\/helper-extra\.mjs/);
+    assert.match(blocked.stderr, /--new/);
+    assert.match(blocked.stderr, /\.gitignore/);
+
+    // Comparação case-sensitive (GF-02) e arquivos isentos (docs/scratch)
+    const caseMismatch = checkBlastRadiusScopeAlignment(repo, ['src/Math.mjs']);
+    assert.equal(caseMismatch.ok, false);
+    const exemptRes = checkBlastRadiusScopeAlignment(repo, ['docs/README.md', 'scratch/tmp.log', 'src/math.mjs']);
+    assert.equal(exemptRes.ok, true);
+
+    // Enforcement=warn emite [WARN] e prossegue (exit 0)
+    const cfgPath = path.join(repo, 'harness.config.json');
+    const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+    fs.writeFileSync(cfgPath, JSON.stringify({ ...cfg, enforcement: 'warn' }, null, 2), 'utf8');
+    const warned = spawnSync(process.execPath, [AUDIT_VERIFY_SCRIPT], { cwd: repo, encoding: 'utf8' });
+    assert.equal(warned.status, 0, `Warn mode deve prosseguir: ${warned.stderr}`);
+    assert.match(warned.stderr, /\[WARN\].*blast_radius_scope_drift/);
+
+    // Carimbo stale (HEAD avançou após blast-radius): skip limpo (GF-04)
+    fs.unlinkSync(path.join(repo, 'src', 'helper-extra.mjs'));
+    fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 2), 'utf8');
+    fs.writeFileSync(path.join(repo, 'src', 'math.mjs'), 'export function add(a, b) { return a + b + 0; }\n', 'utf8');
+    execFileSync('git', ['add', 'src/math.mjs'], { cwd: repo, stdio: 'ignore' });
+    execFileSync('git', ['commit', '-m', 'chore: advance head'], { cwd: repo, stdio: 'ignore' });
+    const staleRes = checkBlastRadiusScopeAlignment(repo, ['src/auth/guard.mjs']);
+    assert.equal(staleRes.ok, true);
+    assert.equal(staleRes.skipped, true);
+  });
+
+  it('S6: blast-radius --prepare-plan-review gera dossiê seguro (single/multi), valida fail-closed pré-carimbo e redige segredos/binários', () => {
+    const repo = seedFactory.clone('plan-dossier-');
+
+    // Fail-closed pré-carimbo: sem --plan, --out fora de scratch/, --plan não-.md (GF-01, GF-02, GF-04)
+    const noPlan = spawnSync(process.execPath, [BLAST_SCRIPT, 'src/math.mjs', '--prepare-plan-review', '--json'], { cwd: repo, encoding: 'utf8' });
+    assert.notEqual(noPlan.status, 0);
+    assert.equal(fs.existsSync(path.join(repo, '.git', 'aegis-gate-stamp.json')), false, 'Falha pré-carimbo não deve gravar stamp');
+
+    const badOut = spawnSync(
+      process.execPath,
+      [BLAST_SCRIPT, 'src/math.mjs', '--register', '--issue', '998', '--prepare-plan-review', '--plan', 'implementation_plan.md', '--out', '../fora.md', '--json'],
+      { cwd: repo, encoding: 'utf8' },
+    );
+    assert.notEqual(badOut.status, 0);
+    assert.equal(fs.existsSync(path.join(repo, '.git', 'aegis-gate-stamp.json')), false);
+    assert.equal(fs.existsSync(path.join(repo, '.git', 'active-plans.json')), false, 'Falha pré-carimbo não deve registrar colisão');
+
+    // Escape de scratch/ via symlink/junction para raiz do repo (GF-01)
+    fs.mkdirSync(path.join(repo, 'scratch'), { recursive: true });
+    fs.symlinkSync(repo, path.join(repo, 'scratch', 'escape-dir'), process.platform === 'win32' ? 'junction' : 'dir');
+    const symlinkEscape = spawnSync(
+      process.execPath,
+      [BLAST_SCRIPT, 'src/math.mjs', '--prepare-plan-review', '--plan', 'implementation_plan.md', '--out', 'scratch/escape-dir/AGENTS.md', '--json'],
+      { cwd: repo, encoding: 'utf8' },
+    );
+    assert.notEqual(symlinkEscape.status, 0, 'Escape via symlink em scratch/ deve ser bloqueado');
+    fs.unlinkSync(path.join(repo, 'scratch', 'escape-dir'));
+
+    const badPlan = spawnSync(
+      process.execPath,
+      [BLAST_SCRIPT, 'src/math.mjs', '--prepare-plan-review', '--plan', 'src/math.mjs', '--json'],
+      { cwd: repo, encoding: 'utf8' },
+    );
+    assert.notEqual(badPlan.status, 0);
+    assert.equal(fs.existsSync(path.join(repo, '.git', 'aegis-gate-stamp.json')), false);
+
+    // Single-target (GF-03)
+    const singleRun = spawnSync(
+      process.execPath,
+      [BLAST_SCRIPT, 'src/math.mjs', '--prepare-plan-review', '--plan', 'implementation_plan.md', '--json'],
+      { cwd: repo, encoding: 'utf8' },
+    );
+    assert.equal(singleRun.status, 0, `Single-target falhou: ${singleRun.stderr}`);
+    const singleJson = JSON.parse(singleRun.stdout);
+    assert.equal(singleJson.planReviewDossier?.path, 'scratch/plan_review_dossier.md');
+    assert.ok(singleJson.planReviewDossier?.bytes > 100);
+    assert.deepEqual(singleJson.planReviewDossier?.targetFilesIncluded, ['src/math.mjs']);
+
+    // Multi-target com --new, alvo inexistente ({ error }), arquivo grande truncado, sensível e binário (GF-03/GF-06)
+    const bigLines = Array.from({ length: 500 }, (_, i) => `export const line${i} = ${i};`).join('\n');
+    fs.writeFileSync(path.join(repo, 'src', 'big.mjs'), `${bigLines}\n`, 'utf8');
+    fs.writeFileSync(path.join(repo, '.env'), 'SECRET_KEY=topsecret\n', 'utf8');
+    fs.writeFileSync(path.join(repo, 'src', 'bin.dat'), Buffer.from([0x00, 0x01, 0x02, 0x61]));
+
+    const multiRun = spawnSync(
+      process.execPath,
+      [
+        BLAST_SCRIPT, 'src/math.mjs', 'src/big.mjs', '.env', 'src/bin.dat', 'src/nao-existe.mjs',
+        '--new', 'src/new-helper.mjs',
+        '--prepare-plan-review', '--plan', 'implementation_plan.md', '--json',
+      ],
+      { cwd: repo, encoding: 'utf8' },
+    );
+    assert.equal(multiRun.status, 0, `Multi-target falhou: ${multiRun.stderr}`);
+    const multiJson = JSON.parse(multiRun.stdout);
+    assert.ok(multiJson.planReviewDossier?.truncatedFiles?.includes('src/big.mjs'));
+    const dossierText = fs.readFileSync(path.join(repo, 'scratch', 'plan_review_dossier.md'), 'utf8');
+    assert.match(dossierText, /Confidence Gate/);
+    assert.match(dossierText, /export function add/);
+    assert.match(dossierText, /line0 \(L1\)/);
+    assert.match(dossierText, /Alvo não resolvido/);
+    assert.match(dossierText, /src\/new-helper\.mjs/);
+    assert.match(dossierText, /CONTEÚDO OMITIDO POR SEGURANÇA/);
+    assert.doesNotMatch(dossierText, /SECRET_KEY=topsecret/);
+    assert.match(dossierText, /CONTEÚDO BINÁRIO OMITIDO/);
   });
 });

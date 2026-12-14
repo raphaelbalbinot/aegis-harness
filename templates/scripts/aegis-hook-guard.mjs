@@ -74,6 +74,7 @@ const PROTECTED_GUARDRAIL_SUFFIXES = [
   'scripts/review.',
   'scripts/blast-radius.',
   'scripts/blast-radius-polyglot.',
+  'scripts/plan-review-dossier.',
   'scripts/clean-code-polyglot.',
   'scripts/finops-ide-adapters.',
   'scripts/hallmark-ui-sensor.',
@@ -995,6 +996,16 @@ function isDocOrChoreStagedFile(relFile) {
   return !isGuardrail && DOC_OR_CHORE_STAGED_RE.test(relFile);
 }
 
+/**
+ * Indica se o arquivo é isento da trava de escopo do blast-radius (docs, chores ou metadados do harness).
+ * Exemplo: isBlastRadiusMetaExempt('docs/PRD.md') // true
+ * @param {string} relFile
+ * @returns {boolean}
+ */
+export function isBlastRadiusMetaExempt(relFile) {
+  return HARNESS_META_COMMIT_RE.test(relFile) || isDocOrChoreStagedFile(relFile);
+}
+
 function isStrictlyAdditiveFinOpsDiff(repoRoot) {
   let diffOut = '';
   try {
@@ -1018,7 +1029,7 @@ function isStrictlyAdditiveFinOpsDiff(repoRoot) {
 
 function validateStagedEntry(entryCtx) {
   const { repoRoot, relFile, stagedSha, stamp, allowedScope, verifiedBlobs } = entryCtx;
-  const isExemptMeta = HARNESS_META_COMMIT_RE.test(relFile) || isDocOrChoreStagedFile(relFile);
+  const isExemptMeta = isBlastRadiusMetaExempt(relFile);
   if (!isExemptMeta && allowedScope.length === 0 && !stamp.planValidatedAt) {
     return { ok: false, reason: `Anti-Burla: commit de código-fonte ("${relFile}") sem planValidatedAt ou blastRadiusEvaluation.` };
   }
