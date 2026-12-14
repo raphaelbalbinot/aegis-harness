@@ -657,7 +657,11 @@ function readCliFlagValue(argv, flagName) {
   return String(next);
 }
 
-async function maybePrepareReviewDossier({ argv, repoRoot, stampRecorded }) {
+function hasCleanCodeScanGate(gates) {
+  return Array.isArray(gates) && gates.some((g) => /scan-clean-code\.mjs/.test(String(g?.command ?? '')));
+}
+
+async function maybePrepareReviewDossier({ argv, repoRoot, stampRecorded, gates = [] }) {
   if (!argv.includes('--prepare-review') || !stampRecorded) return;
   const { generateReviewDossierAsync } = await import('./review.mjs');
   await generateReviewDossierAsync({
@@ -666,7 +670,7 @@ async function maybePrepareReviewDossier({ argv, repoRoot, stampRecorded }) {
     files: readCliFlagValue(argv, '--files') || undefined,
     context: readCliFlagValue(argv, '--context') || undefined,
     rootDir: repoRoot,
-    skipCleanCodeScan: true,
+    skipCleanCodeScan: hasCleanCodeScanGate(gates),
   });
   process.stdout.write('[audit-verify] ✔ Dossiê Goldfish preparado em scratch/review_prompt.md (--prepare-review)\n');
 }
@@ -699,7 +703,7 @@ async function main() {
   const { stampRecorded } = assertPostGateChecks({
     repoRoot, sensors, mutationRes, perfWarnings, warnMode, warnCount: wave0Warns + warnFailures,
   });
-  await maybePrepareReviewDossier({ argv: process.argv, repoRoot, stampRecorded });
+  await maybePrepareReviewDossier({ argv: process.argv, repoRoot, stampRecorded, gates });
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

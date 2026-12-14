@@ -728,12 +728,24 @@ function formatRecommendedPlaywrightCommand(impactedE2ESuites) {
   return specSuites.length === 0 ? '' : `npx --prefix frontend playwright test ${specSuites.join(' ')}`;
 }
 
+const MAX_SURGICAL_EXPRESS_PROD_FILES = 2;
+const MAX_SURGICAL_EXPRESS_CONSUMERS = 1;
+
 function isReportEligibleForExpress(r) {
   if (r.securitySurfaceTouched) return false;
   const totalConsumers =
     (r.metrics?.directConsumersCount ?? r.directConsumers?.length ?? 0) +
     (r.metrics?.transitiveConsumersCount ?? r.transitiveConsumers?.length ?? 0);
   return totalConsumers === 0 && r.riskLevel === 'LOW' && r.governanceAxis !== 'B_SECURITY_HARDENING';
+}
+
+function isReportEligibleForSurgicalExpress(r, targetSet) {
+  if (r.securitySurfaceTouched || r.plannedNewFile) return false;
+  if (r.riskLevel === 'HIGH' || r.governanceAxis === 'B_SECURITY_HARDENING') return false;
+  const direct = Array.isArray(r.directConsumers) ? r.directConsumers : [];
+  const transitive = Array.isArray(r.transitiveConsumers) ? r.transitiveConsumers : [];
+  if (direct.length > MAX_SURGICAL_EXPRESS_CONSUMERS || transitive.length > MAX_SURGICAL_EXPRESS_CONSUMERS) return false;
+  return direct.every((c) => targetSet.has(c)) && transitive.every((c) => targetSet.has(c));
 }
 
 function isDocOrChoreReport(r) {
@@ -769,7 +781,16 @@ export function computeCeremonyTier(validReports, scopeHeterogeneity) {
   const axisCount = prodAxes.size > 0 ? prodAxes.size : (scopeHeterogeneity?.axesTouched?.length ?? 0);
   if (axisCount > 1) return 'FULL_EGM_DAG';
 
-  return validReports.every(isReportEligibleForExpress) ? 'XS_EXPRESS' : 'FULL_EGM_DAG';
+  if (validReports.every(isReportEligibleForExpress)) return 'XS_EXPRESS';
+  const targetSet = new Set(validReports.map((r) => r.target).filter(Boolean));
+  if (
+    prodReports.length >= 2 &&
+    prodReports.length <= MAX_SURGICAL_EXPRESS_PROD_FILES &&
+    validReports.every((r) => isReportEligibleForSurgicalExpress(r, targetSet))
+  ) {
+    return 'XS_EXPRESS';
+  }
+  return 'FULL_EGM_DAG';
 }
 
 function buildTargetMetrics(countsInput) {
@@ -1257,6 +1278,7 @@ function applyCliValueFlag(state, flag, flagValue) {
 function consumeBlastCliToken(state, args, i) {
   const arg = args[i];
   if (arg === '--json') { state.isJson = true; return i; }
+  if (arg === '--compact') { state.isCompact = true; return i; }
   if (arg === '--goldfish') { state.isGoldfish = true; return i; }
   if (arg === '--register') { state.registerPlan = true; return i; }
   if (arg === '--prepare-plan-review') { state.preparePlanReview = true; return i; }
@@ -1279,7 +1301,7 @@ function consumeBlastCliToken(state, args, i) {
 
 function parseCliArgs(args) {
   const state = {
-    isJson: false, isGoldfish: false, registerPlan: false, preparePlanReview: false,
+    isJson: false, isCompact: false, isGoldfish: false, registerPlan: false, preparePlanReview: false,
     issueId: '', planPath: '', outPath: '',
     targetArgs: /** @type {string[]} */ ([]), newTargetArgs: /** @type {string[]} */ ([]), parseError: '',
   };
@@ -1329,8 +1351,46 @@ function emitSingleTargetError(singleResult, isJson) {
   process.exit(1);
 }
 
+function compactSingleTargetSummary(t) {
+  return {
+    target: t.target,
+    plannedNewFile: Boolean(t.plannedNewFile),
+    layer: t.layer,
+    riskLevel: t.riskLevel,
+    ceremonyTier: t.ceremonyTier,
+    securitySurfaceTouched: Boolean(t.securitySurfaceTouched),
+    metrics: t.metrics,
+  };
+}
+
+/**
+ * Reduz o payload JSON de stdout (--compact) em > 80% preservando todos os campos decisórios (GF-02).
+ * Exemplo: const slim = formatCompactBlastPayload(outputPayload);
+ * @param {Record<string, any>} payload
+ * @returns {Record<string, any>}
+ */
+export function formatCompactBlastPayload(payload) {
+  const base = {
+    ceremonyTier: payload.ceremonyTier,
+    planGoldfishRequired: payload.planGoldfishRequired,
+    codeGoldfishRequired: payload.codeGoldfishRequired,
+    goldfishRequired: payload.goldfishRequired,
+    securitySurfaceTouched: payload.securitySurfaceTouched,
+    docsUpdateScope: payload.docsUpdateScope,
+    recommendedTestCommand: payload.recommendedTestCommand,
+    recommendedE2ECommand: payload.recommendedE2ECommand,
+    recommendedSkills: payload.recommendedSkills,
+    ...(payload.planRegistration ? { planRegistration: payload.planRegistration } : {}),
+    ...(payload.planReviewDossier ? { planReviewDossier: payload.planReviewDossier } : {}),
+  };
+  if (Array.isArray(payload.targets)) {
+    return { ...base, targets: payload.targets.map(compactSingleTargetSummary) };
+  }
+  return { ...base, ...compactSingleTargetSummary(payload) };
+}
+
 async function handleSingleTargetCli(cliCtx) {
-  const { targetArg, plannedNew, isJson, registerPlan, issueId, preparePlanReview, planPath, outPath, activeRoot } = cliCtx;
+  const { targetArg, plannedNew, isJson, isCompact, registerPlan, issueId, preparePlanReview, planPath, outPath, activeRoot } = cliCtx;
   const singleResult = calculateBlastRadius(targetArg, buildGraph(activeRoot), { plannedNew });
   if (singleResult.error) emitSingleTargetError(singleResult, isJson);
   const evaluatedFiles = singleResult.target ? [singleResult.target] : [];
@@ -1348,13 +1408,14 @@ async function handleSingleTargetCli(cliCtx) {
   const outputPayload = { ...basePayload };
   if (planRegistration) outputPayload.planRegistration = planRegistration;
   if (planReviewDossier) outputPayload.planReviewDossier = planReviewDossier;
-  if (isJson) printLine(JSON.stringify(outputPayload, null, 2));
+  const stdoutPayload = isCompact ? formatCompactBlastPayload(outputPayload) : outputPayload;
+  if (isJson) printLine(JSON.stringify(stdoutPayload, null, 2));
   else printHumanReadableBlastRadius(outputPayload);
   if (planRegistration?.hasCollision) process.exit(1);
 }
 
 async function handleMultiTargetCli(cliCtx) {
-  const { targetArgs, newTargetArgs, isJson, registerPlan, issueId, preparePlanReview, planPath, outPath, activeRoot } = cliCtx;
+  const { targetArgs, newTargetArgs, isJson, isCompact, registerPlan, issueId, preparePlanReview, planPath, outPath, activeRoot } = cliCtx;
   const fileMap = buildGraph(activeRoot);
   const multiReport = calculateMultiTargetBlastRadius(targetArgs, fileMap, { plannedNewPaths: newTargetArgs });
   const hasCwe22 = multiReport.targets.some((t) => t.securityViolation === 'CWE-22');
@@ -1381,13 +1442,14 @@ async function handleMultiTargetCli(cliCtx) {
     ...(planRegistration ? { planRegistration } : {}),
     ...(planReviewDossier ? { planReviewDossier } : {}),
   };
-  printLine(isJson ? JSON.stringify(outputPayload, null, 2) : formatGoldfishDossierMarkdown(outputPayload));
+  const stdoutPayload = isCompact ? formatCompactBlastPayload(outputPayload) : outputPayload;
+  printLine(isJson ? JSON.stringify(stdoutPayload, null, 2) : formatGoldfishDossierMarkdown(outputPayload));
   if (planRegistration?.hasCollision) process.exit(1);
 }
 
 async function dispatchBlastCli(parsed, activeRoot, totalTargets) {
   const shared = {
-    isJson: parsed.isJson, registerPlan: parsed.registerPlan, issueId: parsed.issueId,
+    isJson: parsed.isJson, isCompact: parsed.isCompact, registerPlan: parsed.registerPlan, issueId: parsed.issueId,
     preparePlanReview: parsed.preparePlanReview, planPath: parsed.planPath, outPath: parsed.outPath, activeRoot,
   };
   if (parsed.isGoldfish || totalTargets > 1) {

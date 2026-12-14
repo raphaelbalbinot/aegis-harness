@@ -236,6 +236,7 @@ export function generatePlanReviewDossier({ repoRoot, planPath, blastReport, out
     '',
     '> **Instrução ao Auditor Frio:** Todos os insumos essenciais (plano, impacto `blast-radius`, consumidores e código-alvo) estão empacotados abaixo. Evite `read_file` redundantes; leia outros arquivos apenas se houver truncamento explícito.',
     '> Audite os 4 eixos oficiais (**P1** Pre-Mortem/Multi-OS/CWE, **P2** Navalha de Occam/Clean Code, **P3** Efeitos Colaterais, **P4** DAG/BDD 1:1/Acervo Documental), retorne a Tabela Anti-Inferência (`GF-01..N`) e o veredito: `APROVADO`, `APROVADO COM RESSALVAS` (ajustes locais, 1 passada) ou `REPROVADO ESTRUTURAL` (apenas se exigir novos arquivos fora do `blast-radius`, mudança de schema/contrato público, nova fronteira de segurança ou mudança de escopo pós-decisão humana).',
+    '<!-- aegis:static-prefix-end -->',
     '',
     '## 1. Resumo Determinístico (`blast-radius`)',
     `- **Ceremony Tier:** \`${blastReport?.ceremonyTier ?? 'N/A'}\` | **Superfície de Segurança:** \`${Boolean(blastReport?.securitySurfaceTouched)}\``,

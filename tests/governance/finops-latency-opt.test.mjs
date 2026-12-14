@@ -315,5 +315,45 @@ describe('FinOps & Latency Optimization — Grouped Commands, Semantic Goldfish 
     assert.match(dossierText, /CONTEÚDO OMITIDO POR SEGURANÇA/);
     assert.doesNotMatch(dossierText, /SECRET_KEY=topsecret/);
     assert.match(dossierText, /CONTEÚDO BINÁRIO OMITIDO/);
+    assert.match(dossierText, /<!-- aegis:static-prefix-end -->/);
+    assert.ok(dossierText.indexOf('<!-- aegis:static-prefix-end -->') < dossierText.indexOf('## 1. Resumo Determinístico'));
+  });
+
+  it('S7: blast-radius XS_EXPRESS cirúrgico, --compact (GF-02) e orçamento ai-finops.md (BDD-01..03, BDD-05)', () => {
+    const repo = seedFactory.clone('compact-surgical-');
+    fs.writeFileSync(path.join(repo, 'src', 'filter-helper.mjs'), 'export function filterStatus(x) { return x; }\n', 'utf8');
+    fs.writeFileSync(path.join(repo, 'src', 'entry.mjs'), "import { filterStatus } from './filter-helper.mjs';\nexport const run = () => filterStatus('paid');\n", 'utf8');
+
+    const surgical = spawnSync(
+      process.execPath,
+      [BLAST_SCRIPT, 'src/filter-helper.mjs', 'src/entry.mjs', '--json'],
+      { cwd: repo, encoding: 'utf8' },
+    );
+    assert.equal(surgical.status, 0, surgical.stderr);
+    const surgicalJson = JSON.parse(surgical.stdout);
+    assert.equal(surgicalJson.ceremonyTier, 'XS_EXPRESS', 'BDD-01: mudança cirúrgica (<=2 arqs, <=1 consumidor, sem segurança) deve ser XS_EXPRESS');
+    assert.equal(surgicalJson.planGoldfishRequired, false);
+    assert.equal(surgicalJson.codeGoldfishRequired, true);
+
+    const secRun = spawnSync(process.execPath, [BLAST_SCRIPT, 'src/auth/guard.mjs', '--json'], { cwd: repo, encoding: 'utf8' });
+    assert.equal(secRun.status, 0, secRun.stderr);
+    assert.equal(JSON.parse(secRun.stdout).ceremonyTier, 'FULL_EGM_DAG');
+
+    const fullRun = spawnSync(process.execPath, [BLAST_SCRIPT, 'src/filter-helper.mjs', 'src/entry.mjs', '--json'], { cwd: repo, encoding: 'utf8' });
+    const compactRun = spawnSync(
+      process.execPath,
+      [BLAST_SCRIPT, 'src/filter-helper.mjs', 'src/entry.mjs', '--register', '--issue', '77', '--json', '--compact'],
+      { cwd: repo, encoding: 'utf8' },
+    );
+    assert.equal(compactRun.status, 0, compactRun.stderr);
+    assert.ok(compactRun.stdout.length < fullRun.stdout.length, '--compact deve reduzir o tamanho do stdout');
+    const compactJson = JSON.parse(compactRun.stdout);
+    assert.equal(compactJson.ceremonyTier, 'XS_EXPRESS');
+    assert.equal(compactJson.targets[0].exportedSymbols, undefined);
+    assert.equal(compactJson.planRegistration?.issue, '77');
+
+    const MAX_RULE_FILE_BYTES = 6144;
+    const aiFinopsSize = fs.statSync(path.join(REPO_ROOT, 'templates', 'rules', 'ai-finops.md')).size;
+    assert.ok(aiFinopsSize < MAX_RULE_FILE_BYTES, `ai-finops.md deve ficar < 6 KB (atual: ${aiFinopsSize} B)`);
   });
 });
