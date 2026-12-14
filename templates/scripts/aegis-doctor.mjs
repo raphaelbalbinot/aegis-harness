@@ -15,8 +15,14 @@ import { fileURLToPath } from 'node:url';
 import {
   DEFAULT_ENFORCEMENT_MODE,
   isOptionalModuleEnabled,
+  readEnforcementMode,
   resolveEnforcementMode,
 } from './aegis-modules.mjs';
+import {
+  inspectBaselineStatus,
+  readActiveWarnOverride,
+  readOnboardingState,
+} from './aegis-overrides.mjs';
 import { MAX_RULE_FILE_BYTES, checkRuleFilesBudget } from './aegis-hook-guard.mjs';
 import {
   computeWorkspaceBlobMap,
@@ -331,15 +337,19 @@ export function runDoctor(targetDir = process.cwd()) {
   const stamps = inspectStamps(repoRoot, gitHooksRaw.gitDirs);
   const budgetRaw = checkRuleFilesBudget(repoRoot);
   const ruleBudget = { ok: budgetRaw.ok, totalBytes: budgetRaw.bytes, maxBytes: MAX_RULE_FILE_BYTES, violations: budgetRaw.violations };
+  const warnOverride = readActiveWarnOverride(repoRoot);
+  const baseline = inspectBaselineStatus(repoRoot);
+  const onboarding = readOnboardingState(repoRoot);
+  const effectiveEnforcement = readEnforcementMode(repoRoot);
   const remediations = [
     ...collectConfigAndHookRemediations({ harnessConfig, gitHooks, modules, ruleBudget, scriptsPrefix }),
-    ...(gitHooks.isGitRepo ? collectStampRemediations({ stamps, ide, scriptsPrefix, enforcement: harnessConfig.enforcement }) : []),
+    ...(gitHooks.isGitRepo ? collectStampRemediations({ stamps, ide, scriptsPrefix, enforcement: effectiveEnforcement }) : []),
   ];
   return {
     repoRoot, agentDir: resolveAgentDir(repoRoot), scriptsPrefix,
     healthy: !remediations.some((r) => r.severity === 'blocker'),
-    harnessConfig: buildPublicHarnessConfig(harnessConfig),
-    ide, gitHooks, stamps, modules, ruleBudget, remediations,
+    harnessConfig: { ...buildPublicHarnessConfig(harnessConfig), enforcement: effectiveEnforcement },
+    ide, gitHooks, stamps, modules, ruleBudget, warnOverride, baseline, onboarding, remediations,
   };
 }
 
@@ -366,6 +376,24 @@ function formatRemediationLines(remediations) {
     lines.push(`       → ${item.command}`);
   }
   return lines;
+}
+
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
+
+function formatOperationalStatusLines(report) {
+  const extra = [];
+  if (report.warnOverride?.active) {
+    const daysLeft = Math.max(1, Math.ceil((report.warnOverride.remainingMs ?? 0) / MS_PER_DAY));
+    extra.push(`   Modo Observação Temporário: ⚠ ATIVO até ${report.warnOverride.expiresAt} (~${daysLeft}d) — ${report.warnOverride.reason}`);
+  }
+  const baseLabel = report.baseline?.exists
+    ? `✔ ATIVO (${report.baseline.totalFrozen} linha(s) congeladas em ${report.baseline.gateCount} gate(s))`
+    : '— inativo (rigor total)';
+  extra.push(`   Baseline (.aegis-baseline.json): ${baseLabel}`);
+  if (report.onboarding?.pending) {
+    extra.push('   Onboarding Brownfield: ⚠ PENDENTE (oferecer Modo Observação + Baseline na 1ª conversa)');
+  }
+  return extra;
 }
 
 /**
@@ -395,6 +423,7 @@ export function formatDoctorReport(report) {
     `   Hooks Git (${hookMode}): pre-commit=${report.gitHooks.preCommitInstalled ? '✔' : '✖'}  post-commit=${report.gitHooks.postCommitInstalled ? '✔' : '—'}`,
     `   Carimbos (${report.stamps.status}): ${stampSummary}${tierSuffix}`,
     `   Módulos Opt-in: ${activeModules}`,
+    ...formatOperationalStatusLines(report),
     `   Orçamento de Regras: ${report.ruleBudget.ok ? '✔' : '✖'} ${budgetKb} KB / teto ${maxKb} KB por arquivo`,
     ...formatRemediationLines(report.remediations),
   ];

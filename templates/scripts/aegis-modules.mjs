@@ -8,6 +8,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import { readActiveWarnOverride } from './aegis-overrides.mjs';
 
 export const DEFAULT_ENFORCEMENT_MODE = 'enforce';
 export const VALID_ENFORCEMENT_MODES = Object.freeze(['enforce', 'warn']);
@@ -104,11 +105,32 @@ export function resolveEnforcementMode(config) {
 export function readEnforcementMode(repoRoot) {
   if (!repoRoot) return DEFAULT_ENFORCEMENT_MODE;
   const cfgPath = path.join(repoRoot, 'harness.config.json');
-  if (!fs.existsSync(cfgPath)) return DEFAULT_ENFORCEMENT_MODE;
+  let configMode = DEFAULT_ENFORCEMENT_MODE;
+  if (fs.existsSync(cfgPath)) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(cfgPath, 'utf8').replace(/^\uFEFF/, ''));
+      configMode = resolveEnforcementMode(parsed);
+    } catch {
+      configMode = DEFAULT_ENFORCEMENT_MODE;
+    }
+  }
+  if (configMode === 'warn') return 'warn';
+  return readActiveWarnOverride(repoRoot).active ? 'warn' : DEFAULT_ENFORCEMENT_MODE;
+}
+
+/**
+ * Lê `goldfish.strictSchema` em `harness.config.json` (default `false`, permitindo degradação segura com `--verdict-file` SHA-256).
+ * @param {string} repoRoot
+ * @returns {boolean}
+ */
+export function readGoldfishStrictSchema(repoRoot) {
+  if (!repoRoot) return false;
+  const cfgPath = path.join(repoRoot, 'harness.config.json');
+  if (!fs.existsSync(cfgPath)) return false;
   try {
     const parsed = JSON.parse(fs.readFileSync(cfgPath, 'utf8').replace(/^\uFEFF/, ''));
-    return resolveEnforcementMode(parsed);
+    return parsed?.goldfish?.strictSchema === true;
   } catch {
-    return DEFAULT_ENFORCEMENT_MODE;
+    return false;
   }
 }

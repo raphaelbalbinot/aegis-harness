@@ -661,7 +661,47 @@ function loadRecordsForReviewFiles(host, sessionFiles) {
   return sessionFiles.flatMap((filePath) => parseTranscriptLines(filePath));
 }
 
-function evaluateReviewInspection({ host, sessionId, inspection }) {
+const MIN_SCHEMA_INCOMPATIBLE_RECORDS = 2;
+const MAX_RECURSIVE_SCAN_DEPTH = 6;
+
+function scanRawValueForDisallowedSignals(value, depth, findings) {
+  if (depth > MAX_RECURSIVE_SCAN_DEPTH || value === null || value === undefined) return;
+  if (typeof value === 'string') {
+    if (!findings.fastModel && FAST_REVIEW_MODEL_REGEX.test(value)) findings.fastModel = value.slice(0, 64);
+    if (!findings.rejected && REJECTED_VERDICT_REGEX.test(value)) findings.rejected = true;
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) scanRawValueForDisallowedSignals(item, depth + 1, findings);
+    return;
+  }
+  if (typeof value === 'object') {
+    for (const nested of Object.values(value)) scanRawValueForDisallowedSignals(nested, depth + 1, findings);
+  }
+}
+
+function evaluateUnknownSchemaFallback({ host, sessionId, records }) {
+  if (!Array.isArray(records) || records.length < MIN_SCHEMA_INCOMPATIBLE_RECORDS) return null;
+  const findings = { fastModel: '', rejected: false };
+  for (const entry of records) scanRawValueForDisallowedSignals(entry, 0, findings);
+  if (findings.fastModel) {
+    return { ok: false, schemaIncompatible: false, reason: `2º Goldfish bloqueado em modelo rápido/mini detectado no log bruto (${findings.fastModel}).` };
+  }
+  if (findings.rejected) {
+    return { ok: false, schemaIncompatible: false, reason: `Veredito REPROVADO/REJECTED detectado no log bruto de ${host}:${sessionId}.` };
+  }
+  return {
+    ok: false,
+    schemaIncompatible: true,
+    reason: `Formato interno de log da IDE (${host}:${sessionId}) não reconhecido pelo parser atual.`,
+  };
+}
+
+function evaluateReviewInspection({ host, sessionId, inspection, records = [] }) {
+  if (!inspection.readDossier && !inspection.lastModel && !inspection.verdictText) {
+    const schemaOutcome = evaluateUnknownSchemaFallback({ host, sessionId, records });
+    if (schemaOutcome) return schemaOutcome;
+  }
   if (!inspection.readDossier) return { ok: false, reason: `Sessão ${host}:${sessionId} não leu scratch/review_prompt.md.` };
   if (!inspection.lastModel) return { ok: false, reason: `Modelo não identificado na sessão ${host}:${sessionId}.` };
   if (FAST_REVIEW_MODEL_REGEX.test(inspection.lastModel)) {
@@ -695,6 +735,7 @@ export function verifyHostReviewSession(options = {}) {
   if (dossierMs > 0 && latestMtimeMs < dossierMs - skewMs) {
     return { ok: false, reason: `Sessão ${host}:${sessionId} é anterior ao dossiê atual.` };
   }
-  const inspection = inspectSessionRecords(loadRecordsForReviewFiles(host, sessionFiles));
-  return evaluateReviewInspection({ host, sessionId, inspection });
+  const records = loadRecordsForReviewFiles(host, sessionFiles);
+  const inspection = inspectSessionRecords(records);
+  return evaluateReviewInspection({ host, sessionId, inspection, records });
 }

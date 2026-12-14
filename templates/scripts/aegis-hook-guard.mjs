@@ -12,6 +12,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { readEnforcementMode } from './aegis-modules.mjs';
+import { validateHotfixToken } from './aegis-overrides.mjs';
 import {
   DELETED_BLOB_SHA,
   computeWorkspaceBlobMap,
@@ -48,6 +49,9 @@ export const MAX_RULE_FILE_BYTES = RULE_BUDGET_KB * BYTES_PER_KB;
 
 const PROTECTED_GUARDRAIL_SUFFIXES = [
   '.git/aegis-gate-stamp.json',
+  '.git/aegis-hotfix-token.json',
+  '.git/aegis-warn-override.json',
+  '.git/aegis-onboarding.json',
   '.git/hooks/',
   '.agents/hooks.json',
   '.agent/hooks.json',
@@ -61,6 +65,8 @@ const PROTECTED_GUARDRAIL_SUFFIXES = [
   'scripts/aegis-hook-guard.',
   'scripts/aegis-runtime-core.',
   'scripts/aegis-modules.',
+  'scripts/aegis-overrides.',
+  'scripts/aegis-commit.',
   'scripts/aegis-doctor.',
   'scripts/aegis-gate-runner.',
   'scripts/aegis-project-topology.',
@@ -95,7 +101,7 @@ const PRE_PLAN_ALLOWED_DIR_RE = /^(?:docs|scratch|workspace|\.agents?|\.claude|\
 const PRE_PLAN_ALLOWED_FILE_RE = /^(?:implementation_plan\.md|README[^/]*\.md|CHANGELOG\.md|\.gitignore)$/i;
 
 const ENV_BYPASS_CMD_RE =
-  /(?:^|[;&|\s("'`])(?:export\s+|env\s+)?(?:AEGIS_PLAN_BYPASS|AEGIS_ALLOW_GUARDRAIL_EDIT|AEGIS_BOOTSTRAP_COMMIT)\s*=|\$env:(?:AEGIS_PLAN_BYPASS|AEGIS_ALLOW_GUARDRAIL_EDIT|AEGIS_BOOTSTRAP_COMMIT)\s*=|\bSet-Item\s+Env:(?:AEGIS_PLAN_BYPASS|AEGIS_ALLOW_GUARDRAIL_EDIT|AEGIS_BOOTSTRAP_COMMIT)\b/i;
+  /(?:^|[;&|\s("'`])(?:export\s+|env\s+)?(?:AEGIS_PLAN_BYPASS|AEGIS_ALLOW_GUARDRAIL_EDIT|AEGIS_BOOTSTRAP_COMMIT|AEGIS_HOTFIX_COMMIT)\s*=|\$env:(?:AEGIS_PLAN_BYPASS|AEGIS_ALLOW_GUARDRAIL_EDIT|AEGIS_BOOTSTRAP_COMMIT|AEGIS_HOTFIX_COMMIT)\s*=|\bSet-Item\s+Env:(?:AEGIS_PLAN_BYPASS|AEGIS_ALLOW_GUARDRAIL_EDIT|AEGIS_BOOTSTRAP_COMMIT|AEGIS_HOTFIX_COMMIT)\b/i;
 const SUBSHELL_WRAPPER_RE =
   /^\s*(?:sh|bash|zsh|cmd(?:\.exe)?|powershell(?:\.exe)?|pwsh(?:\.exe)?)\s+(?:-[A-Za-z]+\s+|\/[CcDdSs]+\s+)*(["'])([\s\S]+)\1\s*$/i;
 const NULL_REDIRECT_SINKS = new Set(['/dev/null', 'nul', '$null']);
@@ -1083,6 +1089,24 @@ function findActiveFinOpsCommitWrapper(repoRoot) {
   return FINOPS_COMMIT_WRAPPER_CANDIDATES.find((rel) => fs.existsSync(path.join(repoRoot, rel))) ?? '';
 }
 
+function evaluateHotfixPreCommitBypass(repoRoot, stagedEntries) {
+  if (process.env.AEGIS_HOTFIX_COMMIT !== '1') return null;
+  const tokenCheck = validateHotfixToken(repoRoot);
+  if (!tokenCheck.valid) {
+    return buildDenyDecision(`Hotfix bloqueado (fail-closed): ${tokenCheck.reason}`);
+  }
+  for (const entry of stagedEntries) {
+    const absTarget = path.resolve(repoRoot, entry.relFile);
+    if (isProtectedGuardrailPath(absTarget, repoRoot)) {
+      return buildDenyDecision(`Hotfix bloqueado (F-07): proibido alterar guardrail protegido (${entry.relFile}) em hotfix emergencial.`);
+    }
+    if (isManagedAegisFile({ filePath: absTarget, repoRoot })) {
+      return buildDenyDecision(`Hotfix bloqueado (aegis:managed): proibido alterar arquivo gerenciado (${entry.relFile}) em hotfix emergencial.`);
+    }
+  }
+  return buildAllowDecision();
+}
+
 function evaluateGitCommitGuard(rawCommand, cwd, { enforceFinOpsWrapper = false, warnEvent = '' } = {}) {
   if (hasBannedCommitFlags(rawCommand)) {
     return buildDenyDecision('Proibido usar git commit -a / --all / --no-verify / -n. Faça staging cirúrgico e mantenha os hooks.');
@@ -1093,6 +1117,8 @@ function evaluateGitCommitGuard(rawCommand, cwd, { enforceFinOpsWrapper = false,
   if (!budget.ok) return softFail(budget.error ?? 'Rule files exceed budget');
   const staged = readStagedEntries(repoRoot);
   if (!staged.ok) return buildDenyDecision(staged.reason);
+  const hotfixDecision = evaluateHotfixPreCommitBypass(repoRoot, staged.entries);
+  if (hotfixDecision) return hotfixDecision;
   if (enforceFinOpsWrapper && staged.entries.length > 0) {
     const finopsWrapper = findActiveFinOpsCommitWrapper(repoRoot);
     if (finopsWrapper && !staged.entries.some((e) => e.relFile === FINOPS_HISTORY_REL_PATH)) {

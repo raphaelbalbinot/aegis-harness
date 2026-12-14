@@ -34,8 +34,9 @@ import {
   writeUpgradeDiffReport,
 } from './lib/upgrade-diff.mjs';
 import { discoverWorkspaceDirs } from '../templates/scripts/aegis-project-topology.mjs';
-import { resolveGitDirs } from '../templates/scripts/aegis-runtime-core.mjs';
+import { readHeadShaOrUnborn, resolveGitDirs } from '../templates/scripts/aegis-runtime-core.mjs';
 import { DEFAULT_ENFORCEMENT_MODE, DEFAULT_OPTIONAL_MODULES, resolveEffectiveModules, resolveEnforcementMode } from '../templates/scripts/aegis-modules.mjs';
+import { writeOnboardingState } from '../templates/scripts/aegis-overrides.mjs';
 import { runDoctorCli } from '../templates/scripts/aegis-doctor.mjs';
 import { verifyThreatSurfaceAndVaccines } from '../templates/scripts/audit-verify.mjs';
 
@@ -72,7 +73,6 @@ const FINOPS_SCRIPTS = new Set([
   'finops-pricing-engine.mjs',
   'finops-watermark.mjs',
   'sync-finops-pricing.mjs',
-  'aegis-commit.mjs',
 ]);
 const RETIRED_MANAGED_SCRIPTS = ['review-context-signals.mjs'];
 const LEGACY_MANAGED_SCRIPTS = [
@@ -951,6 +951,13 @@ function ensureScratchGitignored(targetDir) {
   writeTextResilient(gitignorePath, `${prefix}scratch/\n`);
 }
 
+function markBrownfieldOnboardingIfApplicable(targetDir, opts) {
+  if (opts.upgrade || !fs.existsSync(path.join(targetDir, '.git'))) return;
+  const head = readHeadShaOrUnborn(targetDir);
+  if (!head || head === 'UNBORN') return;
+  writeOnboardingState(targetDir, { brownfield: true, pending: true });
+}
+
 async function installCoreArtifacts({ opts, stack, agentHost, agentDirName, forceMotor, effectiveModules, upgradeDiffs }) {
   const withFinops = Boolean(effectiveModules.finops);
   ensureScratchGitignored(opts.target);
@@ -968,6 +975,7 @@ async function installCoreArtifacts({ opts, stack, agentHost, agentDirName, forc
   const explicitAgentHost = opts.agent !== 'auto' ? agentHost : '';
   await writeHarnessAndConstitution(opts.target, stack, { force: opts.force, upgrade: opts.upgrade, interactive: opts.interactive, agentHost, explicitAgentHost, agentDirName, effectiveModules, diffs: upgradeDiffs });
   installHostBridges({ opts, stack, agentHost, agentDirName, forceMotor });
+  markBrownfieldOnboardingIfApplicable(opts.target, opts);
 }
 
 function resolveBootstrapContext(argv) {

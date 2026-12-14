@@ -41,7 +41,8 @@ describe('Aegis Harness v2.2 — Multi-Agent & Multi-OS Bootstrapper (Fatia 6)',
     assert.ok(fs.existsSync(path.join(sharedDir, '.agents', 'scripts', 'blast-radius-polyglot.mjs')), 'GF-02: blast-radius-polyglot.mjs instalado sem --with-finops');
     assert.ok(fs.existsSync(path.join(sharedDir, '.agents', 'scripts', 'finops-ide-adapters.mjs')), 'GF-02: finops-ide-adapters.mjs instalado sem --with-finops');
     assert.equal(fs.existsSync(path.join(sharedDir, '.agents', 'scripts', 'compare-roi.mjs')), false, 'Sem --with-finops não instala compare-roi.mjs');
-    assert.equal(fs.existsSync(path.join(sharedDir, '.agents', 'scripts', 'aegis-commit.mjs')), false, 'Sem --with-finops não instala aegis-commit.mjs');
+    assert.ok(fs.existsSync(path.join(sharedDir, '.agents', 'scripts', 'aegis-commit.mjs')), 'GF-03: aegis-commit.mjs é script core instalado mesmo sem --with-finops');
+    assert.ok(fs.existsSync(path.join(sharedDir, '.agents', 'scripts', 'aegis-overrides.mjs')), 'GF-03: aegis-overrides.mjs é script core instalado sem --with-finops');
     assert.equal(fs.existsSync(path.join(sharedDir, 'configs', 'finops-pricing.json')), false, 'Sem --with-finops não cria configs/finops-pricing.json');
     assert.equal(fs.existsSync(path.join(sharedDir, 'docs', 'FINOPS_HISTORY.md')), false, 'Sem --with-finops não cria docs/FINOPS_HISTORY.md');
 

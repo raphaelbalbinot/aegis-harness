@@ -8,6 +8,8 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { readGoldfishStrictSchema } from './aegis-modules.mjs';
+import { appendAuditTrailEntry } from './aegis-overrides.mjs';
 import { classifyRepoFile } from './aegis-project-topology.mjs';
 import {
   readGateStamp,
@@ -365,9 +367,34 @@ function verifySessionWithAutoDiscovery(sessionOpts) {
   return agRes;
 }
 
+function resolveSchemaIncompatibleFallback(opts, sessionRes) {
+  if (readGoldfishStrictSchema(opts.root)) {
+    return { ok: false, reason: `${sessionRes.reason} Bloqueado por goldfish.strictSchema: true em harness.config.json.` };
+  }
+  if (!opts.verdictFile) {
+    return {
+      ok: false,
+      schemaIncompatible: true,
+      reason: `${sessionRes.reason} Forneça --verdict-file <path> fora de scratch/ com SHA-256 do dossiê para fallback degradado.`,
+    };
+  }
+  const verdictRes = verifyExternalVerdictFile(opts.verdictFile, opts.root, opts.dossierTs);
+  if (!verdictRes.ok) return verdictRes;
+  const warning = `Formato de log da IDE (${opts.host || 'auto'}) não reconhecido — Goldfish validado em fallback degradado via --verdict-file SHA-256. Atualize o Aegis Harness.`;
+  process.stderr.write(`[WARN] ${warning}\n`);
+  appendAuditTrailEntry(opts.root, {
+    event: 'goldfish_schema_degraded_fallback',
+    host: opts.host || 'auto',
+    sessionId: opts.subagentId,
+    verifier: verdictRes.verifier,
+    dossierHash: verdictRes.dossierHash,
+  });
+  return { ...verdictRes, degradedSchemaFallback: true, warning };
+}
+
 function dispatchGoldfishCheck(opts) {
   if (opts.subagentId) {
-    return verifySessionWithAutoDiscovery({
+    const sessionRes = verifySessionWithAutoDiscovery({
       host: opts.host,
       sessionId: opts.subagentId,
       rootDir: opts.root,
@@ -377,6 +404,8 @@ function dispatchGoldfishCheck(opts) {
       codexDir: opts.codexDir,
       opencodeDir: opts.opencodeDir,
     });
+    if (sessionRes.ok || !sessionRes.schemaIncompatible) return sessionRes;
+    return resolveSchemaIncompatibleFallback(opts, sessionRes);
   }
   if (opts.verdictFile) return verifyExternalVerdictFile(opts.verdictFile, opts.root, opts.dossierTs);
   return { ok: false, reason: 'Informe --verify-goldfish <session-id> [--host <host>] ou --verdict-file <path>.' };
@@ -404,6 +433,7 @@ export function verifyGoldfishVerdict(options = {}) {
   recordGateStamp(root, 'goldfishApprovedAt', {
     goldfishVerifier: check.verifier,
     goldfishModel: check.model,
+    ...(check.degradedSchemaFallback ? { degradedSchemaFallback: true } : {}),
   });
   return check;
 }

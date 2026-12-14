@@ -8,7 +8,7 @@
 [![Node >= 20](https://img.shields.io/badge/Node.js-%3E%3D20-339933?logo=nodedotjs&logoColor=white)](#início-rápido-30-segundos)
 [![Multi-Agente](https://img.shields.io/badge/Agentes-4%20Hosts%20Tier%201-orange)](#compatibilidade-multi-agente-e-linguagens)
 [![Skills](https://img.shields.io/badge/Agent%20Skills-82%20em%2015%20Hubs-blue)](#por-baixo-do-capô-7-blocos-no-seu-repositório)
-[![Testes](https://img.shields.io/badge/Testes%20de%20Governança-28%20suítes%20·%20222%20verdes-brightgreen)](#comprove-na-prática-custo-zero-de-api)
+[![Testes](https://img.shields.io/badge/Testes%20de%20Governança-29%20suítes%20·%20229%20verdes-brightgreen)](#comprove-na-prática-custo-zero-de-api)
 [![Dogfooding](https://img.shields.io/badge/Dogfooding-Governado%20pelo%20pr%C3%B3prio%20Aegis-success)](#comprove-na-prática-custo-zero-de-api)
 
 [Início Rápido](#-início-rápido-30-segundos) · [Como Funciona](#-como-funciona-o-ciclo-de-6-etapas) · [Por Baixo do Capô](#-por-baixo-do-capô-7-blocos-no-seu-repositório) · [Comprove na Prática](#-comprove-na-prática-custo-zero-de-api) · [Slides Interativos](#-apresentação-interativa) · [🇺🇸 English](README.md)
@@ -122,7 +122,7 @@ node scripts/simulate-efficacy.mjs
 ```
 
 Também incluído:
-- **Suíte de Testes de Governança (22 arquivos, 28 suítes, 222 testes):** `npm test`
+- **Suíte de Testes de Governança (23 arquivos, 29 suítes, 229 testes):** `npm test`
 - **Sincronização Auditada de Skills Externas (com confirmação interativa em falhas):** `npm run sync:skills`
 - **Benchmark A/B com LLM Real (`Sem Aegis` vs. `Com Aegis v2`):** `GEMINI_API_KEY="<SUA_CHAVE>" node scripts/benchmark-ab.mjs`
 - **Benchmark Empírico Longitudinal de 10 Etapas no Antigravity (`OrderFlow`, v2.4.0, 21 sessões auditadas):** [`docs/BENCHMARK_RESULTS.md`](./docs/BENCHMARK_RESULTS.md) — **curva de dívida Clean Code 7 → 15 → 27 violações (4 críticas) vs. 0 → 0 → 0 (-100%)**, **10/10 vs. 9/10 aderência ao gabarito do PO (zero Spec Drift na Etapa 9)**, **+39,1% testes (64 vs. 46)**, **10 auditorias Goldfish interceptando bugs reais** e **96,9% de cache hit**, com registro transparente do overhead real de **4,42× em custo USD** (\$14,37 vs. \$3,25) e **4,04× em tempo** com todas as 10 etapas em `FULL_EGM_DAG`.

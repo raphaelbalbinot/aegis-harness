@@ -14,11 +14,38 @@ import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
-  isPathGitIgnored,
-  recordPreCommitFinOpsDelta,
-  resolveHeadCommitInfo,
-  stampCommitHashInWatermark,
-} from './finops-watermark.mjs';
+  appendAuditTrailEntry,
+  consumeHotfixToken,
+  readActiveWarnOverride,
+  sanitizeAuditReason,
+  validateHotfixToken,
+} from './aegis-overrides.mjs';
+
+let cachedFinopsWatermarkModule;
+
+async function loadFinopsWatermarkModule() {
+  if (cachedFinopsWatermarkModule !== undefined) return cachedFinopsWatermarkModule;
+  cachedFinopsWatermarkModule = await import('./finops-watermark.mjs').catch(() => null);
+  return cachedFinopsWatermarkModule;
+}
+
+function fallbackIsPathGitIgnored(repoRoot, relPath) {
+  try {
+    execFileSync('git', ['check-ignore', '-q', '--', relPath], { cwd: repoRoot, shell: false, stdio: 'ignore' });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function fallbackResolveHeadInfo(repoRoot) {
+  try {
+    const hash = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repoRoot, shell: false, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    return { hash, shortHash: hash.slice(0, 7) };
+  } catch {
+    return { hash: '', shortHash: '' };
+  }
+}
 
 const BANNED_FLAGS = new Set(['-a', '--all', '--no-verify', '-n']);
 const COMBINED_BANNED_SHORT_FLAG = /^-[a-zA-Z]*[an][a-zA-Z]*$/;
@@ -47,8 +74,11 @@ function applySingleOption(parsed, argv, index) {
   if (token === '--no-finops') return { nextIndex: index, patch: { noFinops: true } };
   if (token === '--no-auto-sync') return { nextIndex: index, patch: { noAutoSync: true } };
   if (token === '--strict-pricing') return { nextIndex: index, patch: { strictPricing: true } };
+  if (token === '--hotfix') return { nextIndex: index, patch: { hotfix: true } };
+  if (token === '--no-post-audit-issue') return { nextIndex: index, patch: { noPostAuditIssue: true } };
   if (token === '--json') return { nextIndex: index, patch: { json: true } };
   if (token === '-m' || token === '--message') return { nextIndex: index + 1, patch: { message: readNextFlagValue(argv, index, token) } };
+  if (token === '--reason') return { nextIndex: index + 1, patch: { reason: readNextFlagValue(argv, index, token) } };
   if (token === '--scenario') return { nextIndex: index + 1, patch: { scenario: readNextFlagValue(argv, index, token) } };
   if (token === '--host') return { nextIndex: index + 1, patch: { host: readNextFlagValue(argv, index, token) } };
   if (token === '--brain-dir') return { nextIndex: index + 1, patch: { brainDir: path.resolve(readNextFlagValue(argv, index, token)) } };
@@ -63,7 +93,10 @@ function applySingleOption(parsed, argv, index) {
  * @param {string[]} argv
  */
 export function parseAegisCommitArgs(argv) {
-  let state = { message: '', scenario: 'issue', noFinops: false, noAutoSync: false, strictPricing: false, json: false, host: undefined, brainDir: undefined, files: [] };
+  let state = {
+    message: '', reason: '', scenario: 'issue', hotfix: false, noPostAuditIssue: false,
+    noFinops: false, noAutoSync: false, strictPricing: false, json: false, host: undefined, brainDir: undefined, files: [],
+  };
   let afterSeparator = false;
   for (let idx = 0; idx < argv.length; idx += 1) {
     const token = argv[idx];
@@ -121,19 +154,82 @@ function execGitSafe(repoRoot, gitArgs, extraEnv = {}) {
   }).trim();
 }
 
-function resolveStageList({ repoRoot, validatedFiles, finopsOutcome, targetDoc }) {
+function resolveStageList({ repoRoot, validatedFiles, finopsOutcome, targetDoc, watermarkMod }) {
   const filesToStage = [...validatedFiles];
   if (!finopsOutcome?.docUpdated) return filesToStage;
   const relHistoryDoc = path.relative(repoRoot, targetDoc).replace(/\\/g, '/');
-  if (!isPathGitIgnored(repoRoot, relHistoryDoc) && !filesToStage.includes(relHistoryDoc)) {
+  const checkIgnored = watermarkMod?.isPathGitIgnored ?? fallbackIsPathGitIgnored;
+  if (!checkIgnored(repoRoot, relHistoryDoc) && !filesToStage.includes(relHistoryDoc)) {
     filesToStage.push(relHistoryDoc);
   }
   return filesToStage;
 }
 
+function buildFinalCommitMessage({ trimmedMsg, repoRoot, hotfix, hotfixReason }) {
+  if (hotfix) {
+    const cleanReason = sanitizeAuditReason(hotfixReason);
+    return `${trimmedMsg}\n\nAegis-Hotfix-Bypass: ${cleanReason}`;
+  }
+  const warnOverride = readActiveWarnOverride(repoRoot);
+  if (warnOverride.active) {
+    return `${trimmedMsg}\n\nAegis-Enforcement: warn (${warnOverride.reason})`;
+  }
+  return trimmedMsg;
+}
+
+function tryOpenPostAuditIssue({ repoRoot, shortHash, reason, files, skip }) {
+  if (skip) return { opened: false, reason: 'skipped' };
+  const title = `chore(audit): revisão pós-hotfix ${shortHash} (${reason.slice(0, 60)})`;
+  const body = `Commit emergencial \`${shortHash}\` realizado via Hotfix Auditado.\n- **Motivo:** ${reason}\n- **Arquivos:** ${files.join(', ')}\n- **Ação requerida:** executar \`audit-verify\` completo e 2º Portão Goldfish.`;
+  try {
+    const out = execFileSync('gh', ['issue', 'create', '--title', title, '--body', body], {
+      cwd: repoRoot, shell: false, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim();
+    return { opened: true, url: out };
+  } catch {
+    return { opened: false, reason: 'gh-unavailable-or-offline' };
+  }
+}
+
+async function collectOptionalFinopsDelta({ options, repoRoot, trimmedMsg, scenario, targetDoc, watermarkMod }) {
+  if (options?.noFinops) return { skipped: true, reason: 'no-finops-flag', docUpdated: false };
+  if (!watermarkMod?.recordPreCommitFinOpsDelta) return { skipped: true, reason: 'finops-module-absent', docUpdated: false };
+  return watermarkMod.recordPreCommitFinOpsDelta({
+    repoRoot, label: trimmedMsg, scenario, host: options?.host, brainDir: options?.brainDir,
+    claudeDir: options?.claudeDir, codexDir: options?.codexDir, opencodeDir: options?.opencodeDir,
+    statePath: options?.statePath, historyDocPath: targetDoc, jsonlPath: options?.jsonlPath,
+    conversationIds: options?.conversationIds, noAutoSync: options?.noAutoSync,
+    strictPricing: options?.strictPricing,
+  });
+}
+
+function resolveHotfixContext(repoRoot, options) {
+  if (options?.hotfix !== true) return { isHotfix: false, hotfixReason: '' };
+  const tokenCheck = validateHotfixToken(repoRoot);
+  if (!tokenCheck.valid) {
+    throw new Error(`Hotfix bloqueado (fail-closed): ${tokenCheck.reason}`);
+  }
+  const hotfixReason = sanitizeAuditReason(options?.reason || tokenCheck.reason);
+  if (!hotfixReason) {
+    throw new RangeError(`Hotfix exige motivo não-vazio (--reason): recebido ${JSON.stringify(options?.reason ?? '')}.`);
+  }
+  return { isHotfix: true, hotfixReason };
+}
+
+function finalizeHotfixPostCommit({ repoRoot, head, hotfixReason, filesToStage, noPostAuditIssue }) {
+  consumeHotfixToken(repoRoot);
+  const postAuditIssue = tryOpenPostAuditIssue({
+    repoRoot, shortHash: head.shortHash, reason: hotfixReason, files: filesToStage, skip: Boolean(noPostAuditIssue),
+  });
+  appendAuditTrailEntry(repoRoot, {
+    event: 'hotfix_commit_completed', commitHash: head.hash, reason: hotfixReason, files: filesToStage, postAuditIssue,
+  });
+  return postAuditIssue;
+}
+
 /**
- * Executa o fluxo completo de commit cirúrgico único com telemetria FinOps pré-commit (BDD-04, GF-10).
- * @param {{ repoRoot?: string; message: string; files: string[]; scenario?: string; noFinops?: boolean; host?: string; brainDir?: string; claudeDir?: string; codexDir?: string; opencodeDir?: string; statePath?: string; historyDocPath?: string; jsonlPath?: string; conversationIds?: string[]; noAutoSync?: boolean; strictPricing?: boolean }} options
+ * Executa o fluxo completo de commit cirúrgico único com telemetria FinOps opcional e suporte a Hotfix Auditado (v2.5.0).
+ * @param {{ repoRoot?: string; message: string; files: string[]; reason?: string; hotfix?: boolean; noPostAuditIssue?: boolean; scenario?: string; noFinops?: boolean; host?: string; brainDir?: string; claudeDir?: string; codexDir?: string; opencodeDir?: string; statePath?: string; historyDocPath?: string; jsonlPath?: string; conversationIds?: string[]; noAutoSync?: boolean; strictPricing?: boolean }} options
  */
 export async function runAegisCommit(options) {
   const repoRoot = path.resolve(options?.repoRoot ?? process.cwd());
@@ -142,24 +238,26 @@ export async function runAegisCommit(options) {
     throw new RangeError(`Cenário inválido: recebido "${scenario}", esperado "issue" ou "epic".`);
   }
   const { trimmedMsg, validatedFiles } = validateCommitInputs({ repoRoot, message: options?.message, files: options?.files });
+  const { isHotfix, hotfixReason } = resolveHotfixContext(repoRoot, options);
+  const watermarkMod = await loadFinopsWatermarkModule();
   const targetDoc = path.resolve(options?.historyDocPath ?? path.join(repoRoot, 'docs', 'FINOPS_HISTORY.md'));
-  const finopsOutcome = options?.noFinops
-    ? { skipped: true, reason: 'no-finops-flag', docUpdated: false }
-    : await recordPreCommitFinOpsDelta({
-        repoRoot, label: trimmedMsg, scenario, host: options?.host, brainDir: options?.brainDir,
-        claudeDir: options?.claudeDir, codexDir: options?.codexDir, opencodeDir: options?.opencodeDir,
-        statePath: options?.statePath, historyDocPath: targetDoc, jsonlPath: options?.jsonlPath,
-        conversationIds: options?.conversationIds, noAutoSync: options?.noAutoSync,
-        strictPricing: options?.strictPricing,
-      });
-  const filesToStage = resolveStageList({ repoRoot, validatedFiles, finopsOutcome, targetDoc });
+  const finopsOutcome = await collectOptionalFinopsDelta({ options, repoRoot, trimmedMsg, scenario, targetDoc, watermarkMod });
+  const filesToStage = resolveStageList({ repoRoot, validatedFiles, finopsOutcome, targetDoc, watermarkMod });
+  const finalMessage = buildFinalCommitMessage({ trimmedMsg, repoRoot, hotfix: isHotfix, hotfixReason });
   execGitSafe(repoRoot, ['add', '--', ...filesToStage]);
-  execGitSafe(repoRoot, ['commit', '-m', trimmedMsg], { AEGIS_POST_COMMIT_ACTIVE: '1' });
-  const head = resolveHeadCommitInfo(repoRoot);
-  if (!options?.noFinops && head.hash) {
-    stampCommitHashInWatermark({ repoRoot, statePath: options?.statePath, commitHash: head.hash });
+  const commitEnv = isHotfix ? { AEGIS_POST_COMMIT_ACTIVE: '1', AEGIS_HOTFIX_COMMIT: '1' } : { AEGIS_POST_COMMIT_ACTIVE: '1' };
+  execGitSafe(repoRoot, ['commit', '-m', finalMessage], commitEnv);
+  const head = (watermarkMod?.resolveHeadCommitInfo ?? fallbackResolveHeadInfo)(repoRoot);
+  if (!options?.noFinops && head.hash && watermarkMod?.stampCommitHashInWatermark) {
+    watermarkMod.stampCommitHashInWatermark({ repoRoot, statePath: options?.statePath, commitHash: head.hash });
   }
-  return { committed: true, commitHash: head.hash, shortHash: head.shortHash, message: trimmedMsg, scenario, stagedFiles: filesToStage, finops: finopsOutcome };
+  const postAuditIssue = isHotfix
+    ? finalizeHotfixPostCommit({ repoRoot, head, hotfixReason, filesToStage, noPostAuditIssue: options?.noPostAuditIssue })
+    : null;
+  return {
+    committed: true, commitHash: head.hash, shortHash: head.shortHash, message: finalMessage,
+    scenario, hotfix: isHotfix, postAuditIssue, stagedFiles: filesToStage, finops: finopsOutcome,
+  };
 }
 
 async function runCli() {
