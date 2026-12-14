@@ -59,7 +59,7 @@ Antes de planejar, refatorar ou codificar, obedeça a `AGENTS.md`, `.agents/rule
 - **`ARCHITECTURE` & `SHIP`, Dados & Skills:** `using-agent-skills/references/{git-workflow-and-versioning,shipping-and-launch}.md` + `architecture-diagrams` + `engineering-craft` (`retro` pré-commit: sugira em 1 linha se houve fricção, sem editar skills; `prototype`/`writing`) | `database-hub` | `skill-studio`
 
 ### 1.7 Transparência
-Ao concluir, entregue **resumo executivo (3–5 linhas)** com mudanças e micro-gate verde.
+Opere scripts do Aegis de forma transparente (sem pedir comandos internos ao usuário); ao concluir, entregue **resumo executivo (3–5 linhas)** com mudanças e micro-gate verde.
 
 ---
 

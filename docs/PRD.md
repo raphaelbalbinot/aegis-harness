@@ -51,3 +51,4 @@
   - Zero binários opacos de terceiros versionados no repositório; todas as 74 *skills* externas fixadas por *commit* `SHA-40` com *cache* offline compacto embutido (`skills/fallback-cache/`, `~10,8 MB`).
   - Operação 100% offline-safe sem checagens remotas de atualização de terceiros embutidas em *skills* ou *hooks*.
 - **Privacidade & Dados:** Nenhum dado de código-fonte, segredo ou telemetria é enviado a servidores do Aegis Harness; todo estado e histórico FinOps permanece estritamente local no repositório do usuário.
+- **Transparência Operacional (UX de Design):** Toda capacidade do Aegis deve ser conduzida pelo agente de forma transparente via linguagem natural no chat, sem exigir que o desenvolvedor memorize ou execute comandos internos do motor; a intervenção humana restringe-se a decisões de negócio, aprovação de plano, confirmação explícita de exceções de risco e ordem expressa de *commit*.
