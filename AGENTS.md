@@ -24,25 +24,24 @@ Antes de planejar, refatorar ou codificar, obedeça a `AGENTS.md`, `.agents/rule
 
 ### 1.1 Sem Commit Proativo & Staging Cirúrgico
 - **NUNCA** rode `git commit`/`git push` sem ordem expressa. Proibido `git add .`/`-A` e `commit -a`.
-- Staging cirúrgico (`<type>(<scope>): <desc> (#<ID>)`) + `templates/scripts/plan-collision.mjs release --issue <ID>`.
-- **FinOps ativo:** use `node templates/scripts/aegis-commit.mjs -m "<mensagem>" -- <arquivos>` (pré-commit, sem reescrever `HEAD`); `post-commit` grava JSONL.
+- Staging cirúrgico (`<type>(<scope>): <desc> (#<ID>)`); use `node templates/scripts/aegis-commit.mjs -m "<msg>" --issue <ID> -- <arqs>` (FinOps + `plan-collision release` em 1 passo, zero `--amend`).
 
 ### 1.2 Alinhamento, Confidence Gate (≥ 95%) & Gherkin
 - **NUNCA** inicie `BUILD` sem autorização expressa.
 - **Confidence Gate (≥ 95%):** antes de `RequestFeedback: true` (incl. `XS_EXPRESS`), exige **≥ 95%** (`< 95%` → `interview-me`).
 - Todo `implementation_plan.md` abre com **`## 💡 Objetivo`**, `## 🎯 Confidence Gate (≥ 95%)` e **BDD Gherkin (`Dado / Quando / Então`)**. Nunca em `tasks/todo.md`.
 - **`idea-refine`:** só em feature nova (`PRD.md`), pós-`interview-me` ou exploratório (off em bugfix/refactor/`XS_EXPRESS`).
-- **Tríade Viva & Acervo:** atualize `docs/` **in-place**; todo plano avalia o **Acervo Documental**.
+- **Tríade Viva & Acervo (`docsUpdateScope`):** atualize `docs/` **in-place** em nova ou alterada feature/regra de negócio (`PRD`/`DIRETRIZES`) e novo módulo/topologia (`ARCHITECTURE`); bugfix puro/refactor interno fica isento.
 - **Veto Humano (1º Goldfish):** `❓ Requer decisão humana` exige consulta ao usuário antes de `RequestFeedback: true`.
 
 ### 1.3 Proporcionalidade (3 Tiers) & Duplo Portão 🐠 Goldfish
-- **1 Issue = 1 Ciclo.** Rode `node templates/scripts/blast-radius.mjs <arqs> [--new <arqNovo>...] --json` 1x no `PLAN`:
+- **1 Issue = 1 Ciclo.** Rode `node templates/scripts/blast-radius.mjs <arqs> [--new <arqNovo>...] [--register --issue <ID>] --json` 1x no `PLAN`:
   - **`DOC_OR_CHORE`:** docs/chores → só `npm run audit:verify`.
   - **`XS_EXPRESS`:** **Gherkin + TDD + `audit-verify` + 2º Goldfish** (dispensa 1º Goldfish e semáforo de 2 passos).
   - **`FULL_EGM_DAG`:** **1º e 2º 🐠 Goldfish + BDD 1:1 + DAG**:
     - **Passo 1 (`PLAN`):** rascunho (`RequestFeedback: false`) + **BDD 1:1/fatia** + **`## 🕸️ Grafo de Dependências`** (Mermaid + `Onda | depends_on | Profile` se `≥ 2` fatias) → **1º Goldfish** → `GF-01..N` → `RequestFeedback: true`.
     - **Execução (`BUILD`):** local (`< 10` arqs) ou `slice-executor` (perfis: `fast` declarativas/`≤ 4` arqs; `default` lógica; `reasoning` `HIGH`/Retry/Goldfish).
-    - **Passo 2 (`REVIEW`):** `npm run audit:verify` + `node templates/scripts/review.mjs` + **2º Goldfish** (`APROVADO`) + `node templates/scripts/review.mjs --verify-goldfish` (`pre-commit`).
+    - **Passo 2 (`REVIEW`):** `audit-verify.mjs --prepare-review` + **2º Goldfish** read-only enxuto (`APROVADO`) + `review.mjs --verify-goldfish` (`pre-commit`).
 
 ### 1.4 TDD, Refactor & Outer Loop Único
 - **🔴 RED → 🟢 GREEN → 🔵 REFACTOR:** `test-driven-development`, mínimo e refactor (`code-review-and-quality` + `code-simplification` + `clean-code-audit`, 22 regras, `CRAP < 10`).

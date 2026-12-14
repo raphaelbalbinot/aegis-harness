@@ -20,6 +20,7 @@ import {
   sanitizeAuditReason,
   validateHotfixToken,
 } from './aegis-overrides.mjs';
+import { releasePlanScope } from './plan-collision.mjs';
 
 let cachedFinopsWatermarkModule;
 
@@ -50,9 +51,27 @@ function fallbackResolveHeadInfo(repoRoot) {
 const BANNED_FLAGS = new Set(['-a', '--all', '--no-verify', '-n']);
 const COMBINED_BANNED_SHORT_FLAG = /^-[a-zA-Z]*[an][a-zA-Z]*$/;
 const ALLOWED_SCENARIOS = new Set(['issue', 'epic']);
+const RESERVED_ISSUE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const CLI_ARGS_OFFSET = 2;
 const JSON_INDENT = 2;
 const COST_DECIMALS = 2;
+const BOOL_FLAG_MAP = Object.freeze({
+  '--no-finops': 'noFinops',
+  '--no-auto-sync': 'noAutoSync',
+  '--strict-pricing': 'strictPricing',
+  '--hotfix': 'hotfix',
+  '--no-post-audit-issue': 'noPostAuditIssue',
+  '--json': 'json',
+});
+const VALUE_FLAG_MAP = Object.freeze({
+  '-m': 'message',
+  '--message': 'message',
+  '--reason': 'reason',
+  '--scenario': 'scenario',
+  '--issue': 'issue',
+  '--host': 'host',
+  '--brain-dir': 'brainDir',
+});
 
 function assertFlagAllowed(token) {
   if (BANNED_FLAGS.has(token) || COMBINED_BANNED_SHORT_FLAG.test(token)) {
@@ -71,19 +90,14 @@ function readNextFlagValue(argv, index, flagName) {
 function applySingleOption(parsed, argv, index) {
   const token = argv[index];
   assertFlagAllowed(token);
-  if (token === '--no-finops') return { nextIndex: index, patch: { noFinops: true } };
-  if (token === '--no-auto-sync') return { nextIndex: index, patch: { noAutoSync: true } };
-  if (token === '--strict-pricing') return { nextIndex: index, patch: { strictPricing: true } };
-  if (token === '--hotfix') return { nextIndex: index, patch: { hotfix: true } };
-  if (token === '--no-post-audit-issue') return { nextIndex: index, patch: { noPostAuditIssue: true } };
-  if (token === '--json') return { nextIndex: index, patch: { json: true } };
-  if (token === '-m' || token === '--message') return { nextIndex: index + 1, patch: { message: readNextFlagValue(argv, index, token) } };
-  if (token === '--reason') return { nextIndex: index + 1, patch: { reason: readNextFlagValue(argv, index, token) } };
-  if (token === '--scenario') return { nextIndex: index + 1, patch: { scenario: readNextFlagValue(argv, index, token) } };
-  if (token === '--host') return { nextIndex: index + 1, patch: { host: readNextFlagValue(argv, index, token) } };
-  if (token === '--brain-dir') return { nextIndex: index + 1, patch: { brainDir: path.resolve(readNextFlagValue(argv, index, token)) } };
+  if (Object.hasOwn(BOOL_FLAG_MAP, token)) return { nextIndex: index, patch: { [BOOL_FLAG_MAP[token]]: true } };
+  if (Object.hasOwn(VALUE_FLAG_MAP, token)) {
+    const rawFlagValue = readNextFlagValue(argv, index, token);
+    const resolvedFlagValue = token === '--brain-dir' ? path.resolve(rawFlagValue) : rawFlagValue;
+    return { nextIndex: index + 1, patch: { [VALUE_FLAG_MAP[token]]: resolvedFlagValue } };
+  }
   if (token.startsWith('-')) {
-    throw new RangeError(`Flag desconhecida em aegis-commit: recebido "${token}", esperado -m/--scenario/--no-finops/--host/-- <arquivos>.`);
+    throw new RangeError(`Flag desconhecida em aegis-commit: recebido "${token}", esperado -m/--issue/--scenario/--no-finops/--host/-- <arquivos>.`);
   }
   return { nextIndex: index, patch: { files: [...parsed.files, token] } };
 }
@@ -94,7 +108,7 @@ function applySingleOption(parsed, argv, index) {
  */
 export function parseAegisCommitArgs(argv) {
   let state = {
-    message: '', reason: '', scenario: 'issue', hotfix: false, noPostAuditIssue: false,
+    message: '', reason: '', issue: '', scenario: 'issue', hotfix: false, noPostAuditIssue: false,
     noFinops: false, noAutoSync: false, strictPricing: false, json: false, host: undefined, brainDir: undefined, files: [],
   };
   let afterSeparator = false;
@@ -227,9 +241,26 @@ function finalizeHotfixPostCommit({ repoRoot, head, hotfixReason, filesToStage, 
   return postAuditIssue;
 }
 
+function maybeReleasePlanAfterCommit({ repoRoot, issue }) {
+  const cleanIssue = String(issue ?? '').trim().replace(/^#/, '');
+  if (!cleanIssue) return { planReleased: false };
+  if (RESERVED_ISSUE_KEYS.has(cleanIssue)) {
+    process.stderr.write(`[WARN] aegis-commit: issue reservada ignorada no release (${cleanIssue}).\n`);
+    return { planReleased: false };
+  }
+  try {
+    releasePlanScope({ issue: cleanIssue, rootDir: repoRoot });
+    return { planReleased: true };
+  } catch (err) {
+    const planReleaseError = err instanceof Error ? err.message : String(err);
+    process.stderr.write(`[WARN] aegis-commit: falha pós-commit ao liberar plano #${cleanIssue}: ${planReleaseError}\n`);
+    return { planReleased: false, planReleaseError };
+  }
+}
+
 /**
  * Executa o fluxo completo de commit cirúrgico único com telemetria FinOps opcional e suporte a Hotfix Auditado (v2.5.0).
- * @param {{ repoRoot?: string; message: string; files: string[]; reason?: string; hotfix?: boolean; noPostAuditIssue?: boolean; scenario?: string; noFinops?: boolean; host?: string; brainDir?: string; claudeDir?: string; codexDir?: string; opencodeDir?: string; statePath?: string; historyDocPath?: string; jsonlPath?: string; conversationIds?: string[]; noAutoSync?: boolean; strictPricing?: boolean }} options
+ * @param {{ repoRoot?: string; message: string; files: string[]; issue?: string; reason?: string; hotfix?: boolean; noPostAuditIssue?: boolean; scenario?: string; noFinops?: boolean; host?: string; brainDir?: string; claudeDir?: string; codexDir?: string; opencodeDir?: string; statePath?: string; historyDocPath?: string; jsonlPath?: string; conversationIds?: string[]; noAutoSync?: boolean; strictPricing?: boolean }} options
  */
 export async function runAegisCommit(options) {
   const repoRoot = path.resolve(options?.repoRoot ?? process.cwd());
@@ -254,9 +285,10 @@ export async function runAegisCommit(options) {
   const postAuditIssue = isHotfix
     ? finalizeHotfixPostCommit({ repoRoot, head, hotfixReason, filesToStage, noPostAuditIssue: options?.noPostAuditIssue })
     : null;
+  const planRelease = maybeReleasePlanAfterCommit({ repoRoot, issue: options?.issue });
   return {
     committed: true, commitHash: head.hash, shortHash: head.shortHash, message: finalMessage,
-    scenario, hotfix: isHotfix, postAuditIssue, stagedFiles: filesToStage, finops: finopsOutcome,
+    scenario, hotfix: isHotfix, postAuditIssue, stagedFiles: filesToStage, finops: finopsOutcome, ...planRelease,
   };
 }
 

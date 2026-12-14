@@ -609,27 +609,48 @@ function assertPostGateChecks({ repoRoot, sensors, mutationRes, perfWarnings = [
   if (sensors.skillsBudget.warn === true) process.stderr.write('[WARN] Limite de skills excedido\n');
   if (warnMode && totalWarnDeviations > 0) {
     process.stderr.write(`[WARN] [aegis enforcement=warn] ${totalWarnDeviations} desvio(s) reportado(s) sem bloquear (exit 0). Carimbo auditVerifyPassedAt não gravado.\n`);
-    return;
+    return { stampRecorded: false };
   }
   recordGateStamp(repoRoot, 'auditVerifyPassedAt', { mcpConfigHashes: sensors.mcpRes.mcpConfigHashes });
+  return { stampRecorded: true };
+}
+
+function readCliFlagValue(argv, flagName) {
+  const idx = argv.indexOf(flagName);
+  if (idx < 0) return '';
+  const next = argv[idx + 1];
+  if (!next || next.startsWith('-')) return '';
+  return String(next);
+}
+
+async function maybePrepareReviewDossier({ argv, repoRoot, stampRecorded }) {
+  if (!argv.includes('--prepare-review') || !stampRecorded) return;
+  const { generateReviewDossierAsync } = await import('./review.mjs');
+  await generateReviewDossierAsync({
+    issueId: readCliFlagValue(argv, '--issue') || undefined,
+    planPath: readCliFlagValue(argv, '--plan') || undefined,
+    files: readCliFlagValue(argv, '--files') || undefined,
+    context: readCliFlagValue(argv, '--context') || undefined,
+    rootDir: repoRoot,
+    skipCleanCodeScan: true,
+  });
+  process.stdout.write('[audit-verify] ✔ Dossiê Goldfish preparado em scratch/review_prompt.md (--prepare-review)\n');
 }
 
 async function main() {
   const syncThreat = process.argv.includes('--sync-threat');
-  const rootIdx = process.argv.indexOf('--root');
-  const repoRoot = rootIdx >= 0 && process.argv[rootIdx + 1] ? path.resolve(process.argv[rootIdx + 1]) : process.cwd();
+  const rootVal = readCliFlagValue(process.argv, '--root');
+  const repoRoot = rootVal ? path.resolve(rootVal) : process.cwd();
   if (syncThreat || process.argv.includes('--check-threat')) return runThreatOnlyCli(repoRoot, syncThreat);
 
   const { config, gates } = loadVerifiedConfig(repoRoot);
   if (process.argv.includes('--baseline')) return runBaselineCapture(gates, repoRoot);
 
   const warnMode = resolveEnforcementMode(config) === 'warn';
-  // Onda 0 (Fail-Fast in-process < 1s): aborta antes de disparar gates externos se houver violação determinística
   const sensors = runCrossCuttingSensors(repoRoot, config);
   const wave0Warns = assertWave0Sensors(sensors, { warnMode });
 
-  const issueArgIdx = process.argv.indexOf('--issue');
-  const issueId = issueArgIdx >= 0 ? String(process.argv[issueArgIdx + 1] ?? '') : '';
+  const issueId = readCliFlagValue(process.argv, '--issue');
   const gateOpts = {
     parallel: !process.argv.includes('--serial') && config.parallelGates !== false,
     useCache: !process.argv.includes('--no-cache') && config.gateCache !== false,
@@ -641,7 +662,10 @@ async function main() {
   const mutationRes = isOptionalModuleEnabled(config, 'mutation')
     ? runDifferentialMutationCheck({ repoRoot })
     : SKIPPED_SENSOR_RESULT;
-  assertPostGateChecks({ repoRoot, sensors, mutationRes, perfWarnings, warnMode, warnCount: wave0Warns + warnFailures });
+  const { stampRecorded } = assertPostGateChecks({
+    repoRoot, sensors, mutationRes, perfWarnings, warnMode, warnCount: wave0Warns + warnFailures,
+  });
+  await maybePrepareReviewDossier({ argv: process.argv, repoRoot, stampRecorded });
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

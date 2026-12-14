@@ -13,7 +13,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { execFile, execFileSync } from 'node:child_process';
 import { isOptionalModuleEnabled } from './aegis-modules.mjs';
-import { readJsonSafe, recordGateStamp, resolveGitDir } from './aegis-runtime-core.mjs';
+import { readGateStamp, readJsonSafe, recordGateStamp, resolveGitDir } from './aegis-runtime-core.mjs';
 import { buildLivingDocsAuditSection, checkDiagramSourcesStaleness } from './living-docs-check.mjs';
 import {
   buildReviewContextSignalsSection,
@@ -295,6 +295,27 @@ export function readThreatModelSummary(root) {
   return lines.length > 0 ? lines.join('\n') : 'PRESENTE (sem linhas TM-* sumarizadas).';
 }
 
+function readGateStampSafe(root) {
+  if (!fs.existsSync(path.join(root, '.git'))) return null;
+  try {
+    return readGateStamp(root);
+  } catch {
+    return null;
+  }
+}
+
+function buildDeterministicPrecheckSection(root) {
+  const stamp = readGateStampSafe(root);
+  if (stamp?.auditVerifyPassedAt) {
+    return [
+      `## ✅ PRÉ-VALIDAÇÃO DETERMINÍSTICA CONFIRMADA (\`auditVerifyPassedAt: ${stamp.auditVerifyPassedAt}\`)`,
+      '- Clean Code (22 regras / CRAP < 10), dead-code/exports órfãos, fronteiras arquiteturais, links 404, integridade de testes (.skip/.only), .mcp.json/Unicode Bidi e aegis-surface-hash foram **já validados deterministicamente a $0** pelo `audit-verify.mjs` neste HEAD.',
+      '- **Foco exclusivo do 2º Goldfish:** não repita lint/Clean Code já verdes; concentre 100% na auditoria semântica (aderência BDD real, compatibilidade zumbi, segurança semântica IDOR/spoofing/race conditions/CWE, simulação mental e Glossário).',
+    ].join('\n');
+  }
+  return '## ⚠️ PRÉ-VALIDAÇÃO DETERMINÍSTICA\n- `audit-verify não carimbado neste HEAD` — execute revisão completa incluindo higiene estática.';
+}
+
 /**
  * Monta o texto Markdown completo do dossiê para o 2º Portão EGM Goldfish.
  * @param {Record<string, string>} sections
@@ -316,15 +337,16 @@ function buildReviewPromptText(sections) {
     `${sections.statusContent}\n\`\`\``,
     '- Diff da Implementação Atual com Contexto Completo de Função:\n```diff',
     `${sections.diffContent}\n\`\`\``,
+    sections.deterministicPrecheckContent ?? '',
     '## 🔌 AUDITORIA DETERMINÍSTICA DE COSTURA (EXPORTS TEST-ONLY & UI SMOKE)',
     sections.wiringAuditContent ?? '- Não avaliado.',
     '## 🔬 TELEMETRIA DETERMINÍSTICA PRÉ-INJETADA (AST / CRAP / 22 Regras)\n```json',
     `${sections.telemetryContent}\n\`\`\``,
-    'Objetivo e Matriz de Avaliação nos 4 Eixos Inegociáveis:',
-    '1. [Eixo 1 - Rastreabilidade BDD 1:1, Costura Real, Anti-Stub & Higiene de Testes]: Cada cláusula "Então" possui asserção real (sem stubs/no-op/costura ausente)? Os testes são offline-safe, com cleanup determinístico (`try/finally` ou `after`) e sem I/O redundante que ameace timeout?',
-    '2. [Eixo 2 - Zero Spec Drift, Wiring, Acervo Documental, Glossário, Estado Legado & UI Smoke]: Zero `ORPHAN_PRODUCTION_EXPORT`? Tríade Viva e Acervo Documental atualizados in-place respeitando o Glossário (zero termos banidos)? Estado legado em disco/banco degrada com segurança? Se tocou UI, há evidência real no navegador (zero erros de console)?',
-    '3. [Eixo 3 - Segurança Defensiva, Runtime & Tipagem]: Zero CWE-78 (execFileSync sem shell), zero SSRF (CWE-918), zero Prototype Pollution (`__proto__`/`constructor`/`prototype`), zero falha de AuthZ/IDOR (CWE-284/CWE-639), zero segredos/PII em logs, zero fire-and-forget e uso de "??" sobre "||".',
-    '4. [Eixo 4 - Simulação de Execução Mental & CRAP < 10]: Simulação linha a linha buscando bugs lógicos, race conditions, Strict Mode / DOM lifecycle bugs, quebras de borda e funções com CRAP >= 10.',
+    'Objetivo e Matriz de Avaliação Semântica (4 Eixos):',
+    '1. [Eixo 1 - Rastreabilidade BDD 1:1, Costura Real & Anti-Stub]: Cada cláusula "Então" possui asserção comportamental real (sem stubs/no-op) com testes offline-safe e cleanup determinístico?',
+    '2. [Eixo 2 - Zero Spec Drift, Wiring (`0 ORPHAN_PRODUCTION_EXPORT`), Compatibilidade Zumbi, Docs & Glossário]: Zero compatibilidade zumbi (`novo ?? legado`)? Tríade Viva atualizada em nova ou alterada feature/regra respeitando o Glossário? Estado legado degrada com segurança? Se tocou UI, há evidência real no navegador?',
+    '3. [Eixo 3 - Segurança Semântica & Runtime]: Zero CWE-78, zero SSRF (CWE-918), zero Prototype Pollution, zero AuthZ/IDOR (CWE-284/CWE-639), zero CWE-22, zero segredos/PII em logs, zero fire-and-forget e `??` sobre `||`?',
+    '4. [Eixo 4 - Simulação Mental de Execução]: Simule linha a linha buscando bugs lógicos, race conditions, estado legado corrompido e casos de borda não cobertos por AST.',
     'Diretriz: Seja conciso. Categorize apontamentos reais com arquivo/linha. Se íntegro, responda apenas "APROVADO".',
   ].join('\n');
 }
@@ -431,6 +453,7 @@ function finalizeReviewDossier({ root, issueId, planPath, issueContent, planCont
     openIssuesContent,
     statusContent,
     diffContent,
+    deterministicPrecheckContent: buildDeterministicPrecheckSection(root),
     wiringAuditContent,
     telemetryContent,
   });
@@ -449,16 +472,18 @@ function finalizeReviewDossier({ root, issueId, planPath, issueContent, planCont
  * Gera o dossiê cirúrgico para o 2º Portão EGM Goldfish (GF-02, GF-06).
  * Exemplo: generateReviewDossier({ planPath: 'implementation_plan.md', files: 'src/a.mjs' });
  *
- * @param {{ issueId?: string | number; planPath?: string; context?: string; files?: string; rootDir?: string }} options
+ * @param {{ issueId?: string | number; planPath?: string; context?: string; files?: string; rootDir?: string; skipCleanCodeScan?: boolean }} options
  * @returns {string} Conteúdo Markdown do dossiê gerado
  */
-export function generateReviewDossier({ issueId, planPath, context, files, rootDir }) {
+export function generateReviewDossier({ issueId, planPath, context, files, rootDir, skipCleanCodeScan = false }) {
   const root = rootDir ?? process.cwd();
   const fileArray = files ? files.split(',').map((f) => f.trim()).filter(Boolean) : [];
   const { issueContent, planContent, bddChecklistContent } = readIssueOrPlanRequirements({ issueId, planPath, context, root });
   const openIssuesContent = fetchOpenIssuesList(root);
   const { statusContent, diffContent } = collectGitStatusAndDiff(root, fileArray);
-  const telemetryContent = runPreInjectedCleanCodeScan(root, fileArray);
+  const telemetryContent = skipCleanCodeScan
+    ? '{"status":"verified_by_audit_verify","note":"Clean Code 22 regras já validado no mesmo processo via audit-verify --prepare-review"}'
+    : runPreInjectedCleanCodeScan(root, fileArray);
   return finalizeReviewDossier({ root, issueId, planPath, issueContent, planContent, bddChecklistContent, openIssuesContent, statusContent, diffContent, telemetryContent });
 }
 
@@ -556,16 +581,18 @@ async function fetchOpenIssuesListAsync(root) {
 
 /**
  * Versão assíncrona paralela de `generateReviewDossier` (executa chamadas de rede `gh` em paralelo com `git` e telemetria local).
- * @param {{ issueId?: string | number; planPath?: string; context?: string; files?: string; rootDir?: string }} options
+ * @param {{ issueId?: string | number; planPath?: string; context?: string; files?: string; rootDir?: string; skipCleanCodeScan?: boolean }} options
  * @returns {Promise<string>}
  */
-export async function generateReviewDossierAsync({ issueId, planPath, context, files, rootDir }) {
+export async function generateReviewDossierAsync({ issueId, planPath, context, files, rootDir, skipCleanCodeScan = false }) {
   const root = rootDir ?? process.cwd();
   const fileArray = files ? files.split(',').map((f) => f.trim()).filter(Boolean) : [];
   const issuePromise = issueId ? fetchIssueBodySafeAsync(issueId, root) : Promise.resolve('');
   const openIssuesPromise = fetchOpenIssuesListAsync(root);
   const { statusContent, diffContent } = collectGitStatusAndDiff(root, fileArray);
-  const telemetryContent = runPreInjectedCleanCodeScan(root, fileArray);
+  const telemetryContent = skipCleanCodeScan
+    ? '{"status":"verified_by_audit_verify","note":"Clean Code 22 regras já validado no mesmo processo via audit-verify --prepare-review"}'
+    : runPreInjectedCleanCodeScan(root, fileArray);
   const [issueContent, openIssuesContent] = await Promise.all([issuePromise, openIssuesPromise]);
   const { planContent, bddChecklistContent } = resolvePlanAndBdd({ issueId, issueContent, planPath, context, root });
   return finalizeReviewDossier({ root, issueId, planPath, issueContent, planContent, bddChecklistContent, openIssuesContent, statusContent, diffContent, telemetryContent });

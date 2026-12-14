@@ -26,11 +26,11 @@ Sua missão é realizar auditoria adversarial fria (com **zero histórico da con
      4. **Eixo P4 — DAG, BDD 1:1 & Acervo Documental Obrigatório:** paralelismo real entre ondas, roteamento de perfil abstrato `fast` em fatias `XS/S` (`default` em lógica, `reasoning` em `HIGH`/Retry), cobertura BDD 1:1 e passo final obrigatório avaliando/atualizando o **Acervo Documental** e o Glossário.
    - Emita a tabela estruturada de achados `GF-01..N` (`CRÍTICA`, `ALTA`, `MÉDIA`, `BAIXA`).
 
-2. **2º Portão — Goldfish de Implementação (Fase `REVIEW` em `XS_EXPRESS` e `FULL_EGM_DAG` — 4 Eixos Inegociáveis):**
-   - Leia o dossiê cirúrgico em `scratch/review_prompt.md` gerado por `node .agents/scripts/review.mjs`.
-   - Audite rigorosamente os **4 Eixos Inegociáveis**:
-     1. **Eixo 1 — Rastreabilidade BDD 1:1, Costura Real, Anti-Stub & Higiene de Testes:** asserções reais sem stubs/no-op, testes **offline-safe** com **cleanup** (`try/finally`/`after`) e sem I/O redundante pesado.
-     2. **Eixo 2 — Zero Spec Drift, Wiring (`0 ORPHAN_PRODUCTION_EXPORT`), Acervo Documental, Glossário, Estado Legado & UI/UX Smoke:** zero exports órfãos, zero compatibilidade zumbi, Tríade Viva e **Acervo Documental** atualizados *in-place* respeitando o **Glossário** (zero termos banidos), degradação segura de estado legado e `UI Smoke` real (+ critérios `ux-engineering`) quando tocar UI.
-     3. **Eixo 3 — Segurança Defensiva, Runtime & Tipagem:** zero `CWE-78`, zero SSRF (`CWE-918`), zero **Prototype Pollution** (`__proto__`/`constructor`/`prototype`), zero falha de **AuthZ/IDOR** (`CWE-284`/`CWE-639`), zero segredos/PII em logs, zero fire-and-forget e `??` sobre `||`.
-     4. **Eixo 4 — Simulação Mental & Índice CRAP < 10:** simule a execução linha a linha buscando bugs lógicos, *race conditions*, Strict Mode / DOM lifecycle bugs ou funções com `CRAP >= 10`.
+2. **2º Portão — Goldfish de Implementação (Fase `REVIEW` em `XS_EXPRESS` e `FULL_EGM_DAG` — 4 Eixos Semânticos):**
+   - Leia o dossiê cirúrgico em `scratch/review_prompt.md` gerado por `node .agents/scripts/audit-verify.mjs --prepare-review`. Quando `auditVerifyPassedAt` estiver confirmado no `HEAD`, Clean Code 22 regras/`CRAP < 10`, dead-code, fronteiras, links 404, `.skip`/`.only`, `.mcp.json`/Bidi e `aegis-surface-hash` **já foram validados a $0**.
+   - Concentre os **4 Eixos Semânticos** no que AST não captura:
+     1. **Eixo 1 — Rastreabilidade BDD 1:1, Costura Real & Higiene de Testes:** asserções reais sem stubs/no-op, testes **offline-safe** com **cleanup** (`try/finally`/`after`).
+     2. **Eixo 2 — Zero Spec Drift, Wiring (`0 ORPHAN_PRODUCTION_EXPORT`), Compatibilidade Zumbi, Docs & UI Smoke:** zero compatibilidade zumbi, Tríade Viva atualizada *in-place* em nova ou alterada feature/regra/topologia respeitando o **Glossário**, degradação segura de estado legado e `UI Smoke` real quando tocar UI.
+     3. **Eixo 3 — Segurança Semântica & Runtime:** zero `CWE-78`, zero SSRF (`CWE-918`), zero **Prototype Pollution**, zero AuthZ/IDOR (`CWE-284`/`CWE-639`), zero `CWE-22`, zero segredos/PII em logs, zero fire-and-forget e `??` sobre `||`.
+     4. **Eixo 4 — Simulação Mental de Execução:** simule linha a linha buscando bugs lógicos, *race conditions* e Strict Mode / DOM lifecycle bugs.
    - Emita o veredito final estrito: **`APROVADO`** ou **`REPROVADO`** com lista acionável de correções TDD.

@@ -23,14 +23,14 @@ Calcule o tier no pré-voo via `node .agents/scripts/blast-radius.mjs <arquivos>
 
 | Portão | Tier | **Antigravity** | **Claude Code** | **OpenAI Codex CLI / OpenCode** |
 | :--- | :---: | :--- | :--- | :--- |
-| **1º Portão (`PLAN`)** | `reasoning` *(fallback `default`)* | `invoke_subagent(TypeName: "research", Model: "inherit", Role: "Goldfish Cold Spec Auditor")` | `.claude/agents/goldfish-auditor.md` (`Task`/`Agent`) | `codex exec --sandbox read-only "Audite implementation_plan.md (Portão 1)"` / `@goldfish-auditor` (`OpenCode`) |
-| **2º Portão (`REVIEW`)** | `reasoning` *(fallback `default`)* | `invoke_subagent(TypeName: "research", Model: "inherit", Role: "Revisor Tecnico Senior - EGM Goldfish")` lendo `scratch/review_prompt.md` | `.claude/agents/goldfish-auditor.md` lendo `scratch/review_prompt.md` | `codex exec --sandbox read-only "Leia scratch/review_prompt.md e emita APROVADO ou REPROVADO"` / `@goldfish-auditor` |
+| **1º Portão (`PLAN`)** | `reasoning` *(fallback `default`)* | `define_subagent` read-only (`EnableWriteTools: false`, `EnableMCPTools: false`, `EnableSubagentTools: false`) + `invoke_subagent(Model: "inherit", Role: "Goldfish Cold Spec Auditor")` *(passar caminhos explícitos dos alvos)* | `.claude/agents/goldfish-auditor.md` (`Task`/`Agent`) | `codex exec --sandbox read-only "Audite implementation_plan.md (Portão 1)"` / `@goldfish-auditor` (`OpenCode`) |
+| **2º Portão (`REVIEW`)** | `reasoning` *(fallback `default`)* | `define_subagent` read-only (`EnableWriteTools: false`, `EnableMCPTools: false`, `EnableSubagentTools: false`) + `invoke_subagent(Model: "inherit", Role: "Revisor Tecnico Senior - EGM Goldfish")` lendo `scratch/review_prompt.md` | `.claude/agents/goldfish-auditor.md` lendo `scratch/review_prompt.md` | `codex exec --sandbox read-only "Leia scratch/review_prompt.md e emita APROVADO ou REPROVADO"` / `@goldfish-auditor` |
 
 - O auditor 🐠 Goldfish roda em **`reasoning`** (ou **`default`** quando equivalente) e **NUNCA** em **`fast`**.
 
 ## 🛡️ 3. 1º Portão: Cold Spec Review (`FULL_EGM_DAG`)
 
-1. **Preparação:** rode `node .agents/scripts/blast-radius.mjs <arquivos> [--new <arqNovo>...] --json` e `node .agents/scripts/plan-collision.mjs register --issue <ID> --files <csv>`. Redija `implementation_plan.md` com Objetivo, Confidence Gate (`>= 95%`), Trade-off Matrix, cenários BDD Gherkin (`Dado/Quando/Então`) e passo final avaliando o Acervo Documental.
+1. **Preparação (comando agrupado):** rode `node .agents/scripts/blast-radius.mjs <arquivos> [--new <arqNovo>...] --register --issue <ID> --json` (calcula impacto, `docsUpdateScope` e registra o plano em 1 chamada). Redija `implementation_plan.md` com Objetivo, Confidence Gate (`>= 95%`), Trade-off Matrix, cenários BDD Gherkin (`Dado/Quando/Então`) e avaliação seletiva da Tríade Viva (`PRD.md` e `DIRETRIZES_DOMINIO.md` obrigatórios em **nova ou alterada** feature/regra de negócio; `ARCHITECTURE.md` em novo módulo/topologia; bugfix puro/refactor interno isento).
 2. **Auditoria Fria nos 4 Eixos (`P1..P4`):** envie ao Goldfish apenas o caminho de `implementation_plan.md`, o JSON do `blast-radius.mjs` e os arquivos-alvo reais no disco:
    - **P1 — Pre-Mortem, Cold Start & Multi-OS:** concorrência, *race conditions*, idempotência, cold start em base existente, throttling serverless, `/tmp`, CWE e compatibilidade Windows/Linux/macOS.
    - **P2 — Navalha de Occam & Orçamento Estrutural:** simplificação máxima e alerta preventivo para arquivos próximos ao teto de Clean Code (`500` linhas / `CRAP < 10`).
@@ -43,21 +43,20 @@ Calcule o tier no pré-voo via `node .agents/scripts/blast-radius.mjs <arquivos>
 
 ## 🔬 4. 2º Portão: Goldfish de Implementação (`XS_EXPRESS` & `FULL_EGM_DAG`)
 
-### Passo 1 — Pré-Requisitos & Extração do Dossiê
+### Passo 1 — Pré-Requisitos & Extração do Dossiê (comando agrupado)
 ```bash
-node .agents/scripts/scan-clean-code.mjs --changed --enforce-zero-rules
-node .agents/scripts/audit-verify.mjs
-node .agents/scripts/review.mjs --issue <ID> --files "<arq1>,<arq2>,..."
-# Ou com plano local:
-node .agents/scripts/review.mjs --plan <caminho_plano> --files "<arq1>,<arq2>,..."
+node .agents/scripts/audit-verify.mjs --prepare-review --issue <ID> --files "<arq1>,<arq2>,..."
+# Ou com plano local (100% offline):
+node .agents/scripts/audit-verify.mjs --prepare-review --plan <caminho_plano> --files "<arq1>,<arq2>,..."
 ```
-`review.mjs` (sem shell / zero CWE-78) grava `scratch/review_prompt.md` com requisitos BDD, issues abertas, telemetria AST/CRAP pré-injetada e `git diff HEAD --function-context`.
+`audit-verify.mjs --prepare-review` roda todos os portões determinísticos e, somente quando verde (`auditVerifyPassedAt` gravado), invoca `review.mjs` no mesmo processo gravando `scratch/review_prompt.md` (sem re-executar `scan-clean-code.mjs`).
 
-### Passo 2 — Os 4 Eixos Inegociáveis do 2º Portão
-1. **Eixo 1 — Rastreabilidade BDD 1:1, Costura Real & Higiene de Testes:** cada cláusula `Então` tem asserção real cobrindo costura efetiva (sem stubs/callbacks no-op), testes 100% offline-safe e cleanup determinístico (`try/finally`/`after`).
-2. **Eixo 2 — Zero Spec Drift, Wiring (`0 ORPHAN_PRODUCTION_EXPORT`), Docs & UI Smoke:** exports novos conectados em produção; Tríade (`docs/{PRD,ARCHITECTURE,DIRETRIZES_DOMINIO}.md`) e Glossário atualizados *in-place* quando impactados; dados legados degradam com segurança; mudanças de UI possuem evidência em navegador (`0` erros de console ou E2E).
-3. **Eixo 3 — Segurança Defensiva, Runtime & Tipagem:** zero CWE-78 (`execFileSync` sem shell), zero SSRF (`CWE-918`), zero Prototype Pollution (`Object.create(null)`), zero AuthZ/IDOR (`CWE-284`/`CWE-639`), zero segredos/PII em logs, zero promessas sem `await` pós-resposta HTTP, zero estado global mutável, limpeza `finally` de `/tmp` e `??` em vez de `||`.
-4. **Eixo 4 — Simulação Mental & Telemetria AST/CRAP:** leitura linha a linha cruzada com `scan-clean-code.mjs` (`CRAP < 10`), caçando bugs lógicos, *race conditions*, DOM/Strict Mode e casos de borda.
+### Passo 2 — Os 4 Eixos Semânticos do 2º Portão (Zero Retrabalho Determinístico)
+Quando `auditVerifyPassedAt` está válido no `HEAD` atual, Clean Code 22 regras/`CRAP < 10`, dead-code/exports órfãos, fronteiras arquiteturais, links 404, `.skip`/`.only`, `.mcp.json`/Unicode Bidi e `aegis-surface-hash` **já foram validados a $0**. Concentre o 2º Goldfish exclusivamente no que AST não captura:
+1. **Eixo 1 — Rastreabilidade BDD 1:1, Costura Real & Higiene de Testes:** cada cláusula `Então` tem asserção comportamental real (sem stubs/callbacks no-op), testes 100% offline-safe e cleanup determinístico (`try/finally`/`after`).
+2. **Eixo 2 — Zero Spec Drift, Wiring (`0 ORPHAN_PRODUCTION_EXPORT`), Compatibilidade Zumbi, Docs & UI Smoke:** zero compatibilidade zumbi (`novo ?? legado`); Tríade (`docs/{PRD,ARCHITECTURE,DIRETRIZES_DOMINIO}.md`) atualizada *in-place* em nova ou alterada feature/regra/topologia respeitando o Glossário; dados legados degradam com segurança; mudanças de UI possuem evidência real em navegador.
+3. **Eixo 3 — Segurança Semântica & Runtime:** zero `CWE-78`, zero SSRF (`CWE-918`), zero Prototype Pollution (`Object.create(null)`), zero AuthZ/IDOR (`CWE-284`/`CWE-639`), zero `CWE-22`, zero segredos/PII em logs, zero promessas sem `await` pós-resposta HTTP, zero estado global mutável, limpeza `finally` de `/tmp` e `??` em vez de `||`.
+4. **Eixo 4 — Simulação Mental de Execução:** leitura linha a linha caçando bugs lógicos, *race conditions*, DOM/Strict Mode e casos de borda.
 
 ### Passo 3 — Carimbo Criptográfico (`--verify-goldfish`) & Resolução
 Gerar `scratch/review_prompt.md` não libera commit. Após `APROVADO`, grave `goldfishApprovedAt` de forma síncrona validando o transcript real da sessão Multi-IDE:
