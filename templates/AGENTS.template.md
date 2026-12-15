@@ -30,7 +30,7 @@ Antes de planejar, refatorar ou codificar, obedeça a `AGENTS.md`, `.agents/rule
 
 ### 1.2 Alinhamento, Confidence Gate (≥ 95%) & Gherkin
 - **NUNCA** inicie `BUILD` sem autorização expressa.
-- **Confidence Gate (≥ 95%):** antes de `RequestFeedback: true` (incl. `XS_EXPRESS`), exige **≥ 95%** (`< 95%` → `interview-me`).
+- **Confidence Gate (≥ 95%):** exige **≥ 95%** antes de `RequestFeedback: true` (incl. `XS_EXPRESS`); `< 95%` → `interview-me`.
 - Todo `implementation_plan.md` abre com **`## 💡 Objetivo`**, `## 🎯 Confidence Gate (≥ 95%)` e **BDD Gherkin (`Dado / Quando / Então`)**. Nunca em `tasks/todo.md`.
 - **`idea-refine`:** só em feature nova (`PRD.md`), pós-`interview-me` ou exploratório (off em bugfix/refactor/`XS_EXPRESS`).
 - **Tríade & Acervo Documental (`docsUpdateScope`):** atualize `docs/` **in-place** em feature/regra nova ou alterada (`PRD`/`DIRETRIZES`) e topologia (`ARCHITECTURE`); bugfix/refactor isento.
@@ -42,8 +42,8 @@ Antes de planejar, refatorar ou codificar, obedeça a `AGENTS.md`, `.agents/rule
   - **`XS_EXPRESS`:** **Gherkin + TDD + `audit-verify` + 2º Goldfish** (dispensa 1º Goldfish).
   - **`FULL_EGM_DAG`:** **1º e 2º 🐠 Goldfish + BDD 1:1 + DAG**:
     - **Passo 1 (`PLAN`):** `blast-radius.mjs` na abertura + rascunho (`RequestFeedback: false`, BDD 1:1 + Grafo se `≥ 2` fatias) + `--prepare-plan-review --plan <plano>` → **1º Goldfish** (`scratch/plan_review_dossier.md`) → `GF-01..N` → `RequestFeedback: true`.
-    - **Execução (`BUILD`):** local (`< 10` arqs) ou `slice-executor` (`fast` `≤ 4` arqs; `default` lógica; `reasoning` `HIGH`/Retry/Goldfish).
-    - **Passo 2 (`REVIEW`):** `audit-verify.mjs --prepare-review` + UI Smoke (se UI) + **2º Goldfish** read-only enxuto (`APROVADO`) + `review.mjs --verify-goldfish`.
+    - **Execução (`BUILD`):** local (`< 10` arqs) ou `slice-executor` pós-1º Goldfish (`fast` `LOW`/`≤ 4` arqs; `default` `MEDIUM`; `reasoning` seg./`HIGH`/Goldfish/Retry).
+    - **Passo 2 (`REVIEW`):** `audit-verify.mjs --prepare-review` + UI Smoke (se UI) + **2º Goldfish** (`APROVADO`) + `review.mjs --verify-goldfish`.
 
 ### 1.4 TDD, Refactor & Outer Loop Único
 - **🔴 RED → 🟢 GREEN → 🔵 REFACTOR:** `test-driven-development`, mínimo e refactor (`code-review-and-quality` + `code-simplification` + `clean-code-audit`, 22 regras, `CRAP < 10`).
@@ -60,7 +60,7 @@ Antes de planejar, refatorar ou codificar, obedeça a `AGENTS.md`, `.agents/rule
 - **`ARCHITECTURE` & `SHIP`, Dados & Skills:** `using-agent-skills/references/{git-workflow-and-versioning,shipping-and-launch}.md` + `architecture-diagrams` + `engineering-craft` (`retro` pré-commit: sugira em 1 linha se houve fricção, sem editar skills; `prototype`/`writing`) | `database-hub` | `skill-studio`
 
 ### 1.7 Transparência
-Opere scripts Aegis transparentemente; ao concluir, entregue **resumo executivo (3–5 linhas)** com mudanças e micro-gate verde.
+Opere scripts Aegis transparentemente; entregue **resumo executivo (3–5 linhas)** com mudanças e micro-gate verde.
 
 ---
 

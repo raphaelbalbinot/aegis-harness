@@ -186,7 +186,7 @@ function canAcceptByBaseline({ gate, cacheKey, err, baselineEntries }) {
   return { accepted: count <= limit, count, limit };
 }
 
-function collectPendingGates({ gates, cwd, useCache, cacheEntries }) {
+function collectPendingGates({ gates, cwd, useCache, cacheEntries, forceFullTests = false }) {
   const pending = [];
   for (let idx = 0; idx < gates.length; idx++) {
     const gate = gates[idx];
@@ -196,8 +196,10 @@ function collectPendingGates({ gates, cwd, useCache, cacheEntries }) {
     }
     const label = gate.name || `Gate ${idx + 1}`;
     const cacheKey = `${label}::${gate.command}`;
-    const hash = useCache ? computeGateScopeHash(cwd, gate) : null;
-    if (useCache && hash && typeof cacheEntries[cacheKey] === 'string' && cacheEntries[cacheKey] === hash) {
+    const cacheAllowed = useCache && !(forceFullTests && isTestSuiteGate(gate.command));
+    const hash = cacheAllowed ? computeGateScopeHash(cwd, gate) : null;
+    const isCacheHit = Boolean(hash && typeof cacheEntries[cacheKey] === 'string' && cacheEntries[cacheKey] === hash);
+    if (isCacheHit) {
       process.stdout.write(`[audit-verify] ✔ ${label} (cached)\n`);
       continue;
     }
@@ -206,7 +208,7 @@ function collectPendingGates({ gates, cwd, useCache, cacheEntries }) {
   return pending;
 }
 
-async function executePartitionedWaves(pending, shared, parallel) {
+async function executePartitionedWaves(pending, shared, { parallel, testWaveEnv }) {
   const { staticWave, testWave } = partitionGateWaves(pending);
   const perfWarnings = [];
   if (staticWave.length > 0) {
@@ -214,20 +216,30 @@ async function executePartitionedWaves(pending, shared, parallel) {
     perfWarnings.push(...await runner({ ...shared, waveGates: staticWave, waveLabel: 'Onda 1 (estáticos)' }));
   }
   if (testWave.length > 0) {
-    perfWarnings.push(...await runWaveSerial({ ...shared, waveGates: testWave, waveLabel: 'Onda 2 (testes)' }));
+    perfWarnings.push(...await runWaveSerial({ ...shared, waveGates: testWave, waveLabel: 'Onda 2 (testes)', env: testWaveEnv }));
   }
   return perfWarnings;
+}
+
+function buildTestWaveEnv({ forceFullTests, compactFail }) {
+  /** @type {Record<string, string>} */
+  const env = {};
+  if (forceFullTests) env.AEGIS_TEST_FULL = '1';
+  if (compactFail) env.AEGIS_COMPACT_FAIL = '1';
+  return Object.keys(env).length > 0 ? env : undefined;
 }
 
 async function processGates(gates, currentIssueId, options = {}) {
   const parallel = options.parallel !== false;
   const useCache = options.useCache !== false;
   const warnMode = options.warnMode === true;
+  const forceFullTests = options.forceFullTests === true;
+  const compactFail = options.compactFail === true;
   const cwd = options.repoRoot ?? process.cwd();
   const config = options.config ?? {};
   const baselineEntries = loadBaselineFile(cwd).entries;
   const cacheState = loadGateCache(cwd);
-  const pending = collectPendingGates({ gates, cwd, useCache, cacheEntries: cacheState.entries });
+  const pending = collectPendingGates({ gates, cwd, useCache, cacheEntries: cacheState.entries, forceFullTests });
   if (pending.length === 0) return { perfWarnings: [], warnFailures: 0 };
 
   let warnFailures = 0;
@@ -239,7 +251,8 @@ async function processGates(gates, currentIssueId, options = {}) {
       reportGateFailure(err, currentIssueId, { cwd, warnMode });
     },
   };
-  const perfWarnings = await executePartitionedWaves(pending, shared, parallel);
+  const testWaveEnv = buildTestWaveEnv({ forceFullTests, compactFail });
+  const perfWarnings = await executePartitionedWaves(pending, shared, { parallel, testWaveEnv });
   return { perfWarnings, warnFailures };
 }
 
@@ -689,9 +702,13 @@ async function main() {
   const wave0Warns = assertWave0Sensors(sensors, { warnMode });
 
   const issueId = readCliFlagValue(process.argv, '--issue');
+  const forceFullTests = process.argv.includes('--full') || process.env.CI === 'true' || process.env.AEGIS_TEST_FULL === '1';
+  const compactFail = process.argv.includes('--compact-fail') || process.env.AEGIS_COMPACT_FAIL === '1';
   const gateOpts = {
     parallel: !process.argv.includes('--serial') && config.parallelGates !== false,
     useCache: !process.argv.includes('--no-cache') && config.gateCache !== false,
+    forceFullTests,
+    compactFail,
     warnMode,
     repoRoot,
     config,

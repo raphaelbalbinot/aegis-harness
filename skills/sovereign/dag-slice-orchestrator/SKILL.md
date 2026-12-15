@@ -48,12 +48,13 @@ Feche o Grafo DAG **estritamente APÓS o 1º Portão Goldfish (`FULL_EGM_DAG`)**
 | **`default`** | `Model: "inherit"` | `model: sonnet` | `codex exec -m codex-default --full-auto` | Lógica de domínio, parsing/regex, integração multi-módulo, APIs, banco/storage, `>= 5` arquivos e ondas sensíveis à latência de barreira. |
 | **`reasoning`** | `Model: "pro"` *(ou `"inherit"` se equivalente)* | `model: opus` | `codex exec -m o3-pro --full-auto` | Alta complexidade (`Blast Radius: HIGH`), algoritmos críticos, concorrência assíncrona, segurança/CWE e refatorações estruturais. |
 
+- **Delegação Condicional Pós-1º Goldfish (`BUILD`):** com o plano aprovado pelo 1º Goldfish e BDD 1:1 fechado, delegue fatias `LOW` (`<= 4` arquivos, `securitySurfaceTouched: false`) em `fast` e fatias `MEDIUM` em `default`; mantenha **`reasoning` obrigatório** em `securitySurfaceTouched: true`, `HIGH`, `PLAN`, 1º/2º Goldfish e após 2 falhas consecutivas (**Retry Escalation**).
 - **Barreira de Onda:** evite atrasar uma onda `default`/`reasoning` com fatia `fast` lenta; promova para `default` quando necessário.
 - **Retry Escalation:** **`fast` → `default` na 1ª falha**; **`default` → `reasoning` na 2ª falha consecutiva**.
 
 ## 🔒 4. As 5 Travas Anti-Drift + `Single-Execution Gate Protocol`
 
-1. **Trava 1 — Confinamento de Leitura e Execução (`Single-Execution Gate`):** entregue invariantes inline; restrinja leitura à Fatia `N`, seus `GF-IDs` e sua `Allowed Files Whitelist`. **Proibido na fatia:** ler `AGENTS.md`/`CLAUDE.md`/`docs/*` fora da whitelist ou rodar `blast-radius`, `audit-verify`, `review.mjs`, `npm test` global ou `git commit`. Rode apenas seu `Micro-Gate` unitário e `scan-clean-code.mjs` nos arquivos alterados.
+1. **Trava 1 — Confinamento de Leitura e Execução (`Single-Execution Gate`):** entregue invariantes inline; restrinja leitura à Fatia `N`, seus `GF-IDs` e sua `Allowed Files Whitelist`. **Proibido na fatia:** ler `AGENTS.md`/`CLAUDE.md`/`docs/*` fora da whitelist ou rodar `blast-radius`, `audit-verify`, `review.mjs`, `npm test` global ou `git commit`. Rode apenas seu `Micro-Gate` unitário (preferindo `--compact-fail` para 1 linha no sucesso / <= 15 linhas na falha) e `scan-clean-code.mjs` nos arquivos alterados no mesmo turno.
 2. **Trava 2 — Conjuntos Disjuntos (`Disjoint File Sets`):** fatias paralelas na mesma Onda exigem $\text{Files}(A) \cap \text{Files}(B) = \emptyset$. Contratos compartilhados sobem para onda anterior com `depends_on`.
 3. **Trava 3 — Subagente Enxuto (`slice-executor`):** no Antigravity, chame `define_subagent` 1x com `Name: "slice-executor"`, `EnableWriteTools: true`, `EnableSubagentTools: false`, `EnableMCPTools: false`; em Claude Code/Codex, use `.claude/agents/slice-executor.md` ou `codex exec --full-auto` com whitelist.
 4. **Trava 4 — Hard Sandbox SHA-256, Zero Re-Execução & `Dead-End Handoff`:**

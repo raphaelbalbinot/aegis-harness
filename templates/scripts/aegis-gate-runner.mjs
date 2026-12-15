@@ -249,8 +249,9 @@ function spawnManagedGateChild({ spec, cwd, command, options, resolve, reject })
     return;
   }
   const startedAt = Date.now();
+  const childEnv = options.env ? { ...process.env, ...options.env } : process.env;
   const child = spawn(spec.bin, spec.finalArgs, {
-    cwd, shell: false, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, detached: process.platform !== 'win32',
+    cwd, shell: false, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, detached: process.platform !== 'win32', env: childEnv,
   });
   const streams = createStreamCollector(child, resolvePositiveMs(options.maxBuffer, MAX_GATE_BUFFER), options.onActivity);
   const watchdog = startWatchdogTimers({
@@ -267,7 +268,7 @@ function spawnManagedGateChild({ spec, cwd, command, options, resolve, reject })
  * Executa comando de gate via `spawn` streaming (`shell: false`) com watchdog de inatividade e hard timeout.
  * @param {string} command
  * @param {string} cwd
- * @param {{ idleTimeoutMs?: number; hardTimeoutMs?: number; signal?: AbortSignal; onActivity?: (now: number) => void; maxBuffer?: number }} [options]
+ * @param {{ idleTimeoutMs?: number; hardTimeoutMs?: number; signal?: AbortSignal; onActivity?: (now: number) => void; maxBuffer?: number; env?: NodeJS.ProcessEnv }} [options]
  * @returns {Promise<string>}
  */
 export function runGateCommandStreaming(command, cwd, options = {}) {
@@ -372,7 +373,7 @@ function handleGateFailure({ item, err, gateStart, controller, canAcceptByBaseli
   return { recovered: false };
 }
 
-async function executeStreamingGateItem({ item, cwd, config, controller, activeGates, cacheState, canAcceptByBaseline, onPerfWarning, warnMode = false }) {
+async function executeStreamingGateItem({ item, cwd, config, controller, activeGates, cacheState, canAcceptByBaseline, onPerfWarning, warnMode = false, env = undefined }) {
   const gateStart = Date.now();
   const meta = { startedAt: gateStart, lastActivityAt: gateStart };
   activeGates.set(item.label, meta);
@@ -381,6 +382,7 @@ async function executeStreamingGateItem({ item, cwd, config, controller, activeG
       ...resolveGateTimeouts(item.gate, config),
       signal: controller?.signal,
       onActivity: (ts) => { meta.lastActivityAt = ts; },
+      env,
     });
     activeGates.delete(item.label);
     process.stdout.write(`[audit-verify] ✔ ${item.label} (${formatElapsedSec(gateStart)})\n`);
@@ -411,7 +413,7 @@ function flushSettledParallelResults(settled, onFailure) {
 /**
  * Executa uma onda de gates em paralelo com fail-fast e heartbeat de atividade.
  */
-export async function runWaveParallel({ waveGates, waveLabel, cacheState, cwd, config, canAcceptByBaseline, saveCache, onFailure, warnMode = false }) {
+export async function runWaveParallel({ waveGates, waveLabel, cacheState, cwd, config, canAcceptByBaseline, saveCache, onFailure, warnMode = false, env = undefined }) {
   const controller = new AbortController();
   const activeGates = new Map();
   /** @type {string[]} */
@@ -421,7 +423,7 @@ export async function runWaveParallel({ waveGates, waveLabel, cacheState, cwd, c
   const timer = startActivityHeartbeat(activeGates);
   try {
     const tasks = waveGates.map((item) => executeStreamingGateItem({
-      item, cwd, config, controller, activeGates, cacheState, canAcceptByBaseline, onPerfWarning, warnMode,
+      item, cwd, config, controller, activeGates, cacheState, canAcceptByBaseline, onPerfWarning, warnMode, env,
     }));
     if (warnMode) {
       flushSettledParallelResults(await Promise.allSettled(tasks), onFailure);
@@ -443,7 +445,7 @@ export async function runWaveParallel({ waveGates, waveLabel, cacheState, cwd, c
 /**
  * Executa uma onda de gates sequencialmente com heartbeat de atividade.
  */
-export async function runWaveSerial({ waveGates, waveLabel, cacheState, cwd, config, canAcceptByBaseline, saveCache, onFailure, warnMode = false }) {
+export async function runWaveSerial({ waveGates, waveLabel, cacheState, cwd, config, canAcceptByBaseline, saveCache, onFailure, warnMode = false, env = undefined }) {
   const activeGates = new Map();
   /** @type {string[]} */
   const perfWarnings = [];
@@ -454,7 +456,7 @@ export async function runWaveSerial({ waveGates, waveLabel, cacheState, cwd, con
     for (const item of waveGates) {
       try {
         const out = await executeStreamingGateItem({
-          item, cwd, config, controller: null, activeGates, cacheState, canAcceptByBaseline, onPerfWarning, warnMode,
+          item, cwd, config, controller: null, activeGates, cacheState, canAcceptByBaseline, onPerfWarning, warnMode, env,
         });
         if (out) process.stdout.write(out);
         saveCache(cacheState.cachePath, cacheState.entries);

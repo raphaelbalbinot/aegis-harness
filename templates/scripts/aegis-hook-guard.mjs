@@ -52,6 +52,7 @@ export const MAX_RULE_FILE_BYTES = RULE_BUDGET_KB * BYTES_PER_KB;
 const PROTECTED_GUARDRAIL_SUFFIXES = [
   '.git/aegis-gate-stamp.json',
   '.git/aegis-code-map.json',
+  '.git/aegis-test-cache.json',
   '.git/aegis-hotfix-token.json',
   '.git/aegis-warn-override.json',
   '.git/aegis-onboarding.json',
@@ -69,6 +70,7 @@ const PROTECTED_GUARDRAIL_SUFFIXES = [
   'scripts/aegis-shell-guard.',
   'scripts/aegis-runtime-core.',
   'scripts/aegis-code-map.',
+  'scripts/aegis-test-cache.',
   'scripts/aegis-modules.',
   'scripts/aegis-overrides.',
   'scripts/aegis-commit.',
