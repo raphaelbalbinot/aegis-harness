@@ -60,7 +60,7 @@
       "repo": "https://github.com/GoogleChrome/modern-web-guidance.git",
       "branch": "main",
       "remoteSubdir": "skills",
-      "pinnedCommit": "583b65a74d801452949eee62242c1e432b804b1e",
+      "pinnedCommit": "f86bda736bdb4cf7391e097b74adb0c2c8b700d0",
       "fallbackDir": "skills/fallback-cache/googlechrome-modern-web-guidance",
       "skills": [
         "modern-web-guidance"
@@ -126,7 +126,7 @@
         "mantis-summarize",
         "mantis-threat-model"
       ],
-      "pinnedCommit": "7cace0a17d429414b977ca76057a9913b759ab47"
+      "pinnedCommit": "fcb9c415228b9fe1122e84eb090366e5d7327cfd"
     },
     {
       "id": "hallmark",
@@ -154,7 +154,7 @@
       "skills": [
         "safe-anything"
       ],
-      "pinnedCommit": "3e804d8bd96ef9a61eaa5cb9408e963a4ab9d5f4"
+      "pinnedCommit": "95df5cc801a390756373eec97c96b350ec50656a"
     },
     {
       "id": "google-gemini-demolab",
@@ -165,7 +165,7 @@
       "skills": [
         "deep-research"
       ],
-      "pinnedCommit": "6a5e364114af46a31afd64f833a41e3d83271da6"
+      "pinnedCommit": "482f4ef68d6faf4daca4443aca7a63d073f8f21d"
     },
     {
       "id": "anthropics-skills",
@@ -190,7 +190,7 @@
         "postgres-database-migration",
         "schema-exploration"
       ],
-      "pinnedCommit": "1aef6e452b97fae580d57677a807fd0d601ddc7b"
+      "pinnedCommit": "973ba41773a676669857252c3d84e650e66fcf4b"
     },
     {
       "id": "mariadb-skills",
@@ -225,7 +225,7 @@
         "prisma-cli",
         "prisma-client-api"
       ],
-      "pinnedCommit": "8bc720f16102b3acce16e789c027f19b26492e87"
+      "pinnedCommit": "78e8a4c8458f088b772d1d0177c3a632024d3f3d"
     },
     {
       "id": "firebase-agent-skills",
@@ -237,7 +237,7 @@
         "firebase-basics",
         "firebase-firestore"
       ],
-      "pinnedCommit": "2651897b88c2dd3313f4f1b348d46f42ec0b420f"
+      "pinnedCommit": "2b37ae267308d9d608b61ee04de775442c6e6560"
     },
     {
       "id": "mattpocock-engineering",
@@ -254,7 +254,7 @@
         "prototype",
         "retro"
       ],
-      "pinnedCommit": "b2fb44151ea2afdfc7a15b5928eff495285e2dc4"
+      "pinnedCommit": "4cf254eb8ad1036500595515332f8b3030c25cce"
     },
     {
       "id": "mattpocock-productivity",
@@ -268,7 +268,7 @@
       "skills": [
         "writing-for-agents"
       ],
-      "pinnedCommit": "b2fb44151ea2afdfc7a15b5928eff495285e2dc4"
+      "pinnedCommit": "4cf254eb8ad1036500595515332f8b3030c25cce"
     },
     {
       "id": "aegis-sovereign",
