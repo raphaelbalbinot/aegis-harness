@@ -32,11 +32,11 @@ Antes de planejar, refatorar ou codificar, obedeça a `AGENTS.md`, `.agents/rule
 - **Confidence Gate (≥ 95%):** antes de `RequestFeedback: true` (incl. `XS_EXPRESS`), exige **≥ 95%** (`< 95%` → `interview-me`).
 - Todo `implementation_plan.md` abre com **`## 💡 Objetivo`**, `## 🎯 Confidence Gate (≥ 95%)` e **BDD Gherkin (`Dado / Quando / Então`)**. Nunca em `tasks/todo.md`.
 - **`idea-refine`:** só em feature nova (`PRD.md`), pós-`interview-me` ou exploratório (off em bugfix/refactor/`XS_EXPRESS`).
-- **Tríade Viva & Acervo (`docsUpdateScope`):** atualize `docs/` **in-place** em nova ou alterada feature/regra de negócio (`PRD`/`DIRETRIZES`) e novo módulo/topologia (`ARCHITECTURE`); bugfix puro/refactor interno fica isento.
+- **Tríade & Acervo (`docsUpdateScope`):** atualize `docs/` **in-place** em feature/regra nova ou alterada (`PRD`/`DIRETRIZES`) e topologia (`ARCHITECTURE`); bugfix/refactor isento.
 - **Veto Humano (1º Goldfish):** `❓ Requer decisão humana` exige consulta ao usuário antes de `RequestFeedback: true`.
 
 ### 1.3 Proporcionalidade (3 Tiers) & Duplo Portão 🐠 Goldfish
-- **1 Issue = 1 Ciclo.** Rode `node templates/scripts/blast-radius.mjs <arqs> [--new <arqNovo>...] [--register --issue <ID>] --json` 1x no `PLAN`:
+- **1 Issue = 1 Ciclo.** Descoberta: `blast-radius.mjs --discover "<q>" --skeleton --json`. Escopo: `node templates/scripts/blast-radius.mjs <arqs> [--new <arq>...] [--register --issue <ID>] --json` 1x no `PLAN`:
   - **`DOC_OR_CHORE`:** docs/chores → só `npm run audit:verify`.
   - **`XS_EXPRESS`:** **Gherkin + TDD + `audit-verify` + 2º Goldfish** (dispensa 1º Goldfish e semáforo de 2 passos).
   - **`FULL_EGM_DAG`:** **1º e 2º 🐠 Goldfish + BDD 1:1 + DAG**:

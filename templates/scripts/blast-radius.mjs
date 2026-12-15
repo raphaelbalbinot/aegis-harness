@@ -41,15 +41,25 @@ import {
   resolveTierGateFlags,
 } from './blast-radius-heuristics.mjs';
 
+import {
+  CODE_MAP_DEFAULT_LIMIT,
+  CODE_MAP_MAX_LIMIT,
+  discoverCodeMap,
+  formatDiscoverHumanReadable,
+  syncCodeMapIndex,
+} from './aegis-code-map.mjs';
+
 export {
   WEB_FRONTEND_SKILLS,
   computeCeremonyTier,
   computeRecommendedSkills,
+  discoverCodeMap,
   formatCompactBlastPayload,
   formatGoldfishDossierMarkdown,
   isDocOrChoreFile,
   isSecuritySurfaceFile,
   resolveDefaultRootDir,
+  syncCodeMapIndex,
 };
 
 const BYTES_PER_KB = 1024;
@@ -874,13 +884,15 @@ function readNextCliValue(args, idx, flagName) {
   return { ok: true, value: next, error: '' };
 }
 
-const VALUE_CLI_FLAGS = new Set(['--new', '--issue', '--plan', '--out']);
+const VALUE_CLI_FLAGS = new Set(['--new', '--issue', '--plan', '--out', '--discover', '--limit']);
 
 function applyCliValueFlag(state, flag, flagValue) {
   if (flag === '--new') state.newTargetArgs.push(flagValue);
   else if (flag === '--issue') state.issueId = flagValue;
   else if (flag === '--plan') state.planPath = flagValue;
   else if (flag === '--out') state.outPath = flagValue;
+  else if (flag === '--discover') state.discoverQuery = flagValue;
+  else if (flag === '--limit') state.limitRaw = flagValue;
 }
 
 function consumeBlastCliToken(state, args, i) {
@@ -888,6 +900,7 @@ function consumeBlastCliToken(state, args, i) {
   if (arg === '--json') { state.isJson = true; return i; }
   if (arg === '--compact') { state.isCompact = true; return i; }
   if (arg === '--goldfish') { state.isGoldfish = true; return i; }
+  if (arg === '--skeleton') { state.isSkeleton = true; return i; }
   if (arg === '--register') { state.registerPlan = true; return i; }
   if (arg === '--prepare-plan-review') { state.preparePlanReview = true; return i; }
   if (VALUE_CLI_FLAGS.has(arg)) {
@@ -907,14 +920,43 @@ function consumeBlastCliToken(state, args, i) {
   return i;
 }
 
+function validateDiscoverCliOptions(state) {
+  let discoverLimit = state.discoverLimit;
+  if (state.limitRaw) {
+    const parsedLimit = Number.parseInt(state.limitRaw, 10);
+    const valid = /^\d+$/.test(state.limitRaw) && parsedLimit >= 1 && parsedLimit <= CODE_MAP_MAX_LIMIT;
+    if (!valid) {
+      return {
+        parseError: `Flag --limit exige inteiro entre 1 e ${CODE_MAP_MAX_LIMIT} (recebido: "${state.limitRaw}").`,
+        discoverLimit,
+      };
+    }
+    discoverLimit = parsedLimit;
+  }
+  if (state.discoverQuery && (state.registerPlan || state.preparePlanReview)) {
+    return {
+      parseError: 'Flag --discover é somente leitura e não pode ser combinada com --register ou --prepare-plan-review.',
+      discoverLimit,
+    };
+  }
+  return { parseError: '', discoverLimit };
+}
+
 function parseCliArgs(args) {
   const state = {
-    isJson: false, isCompact: false, isGoldfish: false, registerPlan: false, preparePlanReview: false,
-    issueId: '', planPath: '', outPath: '',
+    isJson: false, isCompact: false, isGoldfish: false, isSkeleton: false,
+    registerPlan: false, preparePlanReview: false,
+    issueId: '', planPath: '', outPath: '', discoverQuery: '', limitRaw: '',
+    discoverLimit: CODE_MAP_DEFAULT_LIMIT,
     targetArgs: /** @type {string[]} */ ([]), newTargetArgs: /** @type {string[]} */ ([]), parseError: '',
   };
   for (let i = 0; i < args.length && !state.parseError; i += 1) {
     i = consumeBlastCliToken(state, args, i);
+  }
+  if (!state.parseError) {
+    const validated = validateDiscoverCliOptions(state);
+    state.parseError = validated.parseError;
+    state.discoverLimit = validated.discoverLimit;
   }
   if (!state.parseError && state.registerPlan) {
     const cleanIssue = normalizeSafeIssueId(state.issueId);
@@ -1037,12 +1079,20 @@ async function runCli(args) {
     process.stderr.write(`\x1b[31m✖ ${parsed.parseError}\x1b[0m\n`);
     process.exit(1);
   }
+  const activeRoot = resolveActiveRoot();
+  if (parsed.discoverQuery) {
+    const payload = discoverCodeMap(activeRoot, parsed.discoverQuery, {
+      skeleton: parsed.isSkeleton,
+      limit: parsed.discoverLimit,
+    });
+    printLine(parsed.isJson ? JSON.stringify(payload, null, 2) : formatDiscoverHumanReadable(payload));
+    return;
+  }
   const totalTargets = parsed.targetArgs.length + parsed.newTargetArgs.length;
   if (totalTargets === 0) {
-    process.stderr.write('Uso: node .agents/scripts/blast-radius.mjs <arquivo1> [arquivo2...] [--new <arquivoNovo>...] [--register --issue <ID>] [--prepare-plan-review --plan <plano.md> [--out scratch/arq.md]] [--json] [--goldfish]\n');
+    process.stderr.write('Uso: node .agents/scripts/blast-radius.mjs <arquivo1> [arquivo2...] [--new <arquivoNovo>...] [--discover "<query>" [--skeleton] [--limit <N>]] [--register --issue <ID>] [--prepare-plan-review --plan <plano.md> [--out scratch/arq.md]] [--json] [--goldfish]\n');
     process.exit(1);
   }
-  const activeRoot = resolveActiveRoot();
   const planInputCheck = await maybeValidatePlanReviewInputs({
     activeRoot, preparePlanReview: parsed.preparePlanReview, planPath: parsed.planPath, outPath: parsed.outPath,
   });
