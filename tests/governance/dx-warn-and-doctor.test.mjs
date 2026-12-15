@@ -253,7 +253,19 @@ describe('BDD-04 — Comando aegis doctor / status (motor autocontido + CLI)', (
     assert.match(text, /Carimbos/i);
     assert.match(text, /Módulos Opt-in/i);
     assert.match(text, /Orçamento de Regras/i);
+    assert.match(text, /teto 22 KB/i);
+    assert.match(text, /6 KB\/arq/i);
     assert.match(text, /review\.mjs/i);
+
+    const rulesDir = path.join(repoDir, '.agents', 'rules');
+    fs.mkdirSync(rulesDir, { recursive: true });
+    for (let i = 1; i <= 5; i += 1) {
+      fs.writeFileSync(path.join(rulesDir, `project-${i}.md`), 'R'.repeat(4800), 'utf8');
+    }
+    const overBudgetReport = runDoctor(repoDir);
+    assert.equal(overBudgetReport.ruleBudget.ok, false);
+    assert.equal(overBudgetReport.healthy, false);
+    assert.ok(overBudgetReport.remediations.some((r) => r.code === 'RULE_BUDGET_EXCEEDED' && /22 KB/i.test(r.message)));
   });
 
   it('funciona via bin/init-harness.mjs doctor/status e templates/scripts/aegis-doctor.mjs --json sem rodar bootstrap', () => {

@@ -537,9 +537,9 @@ function emitRemediationList(eventName, violations, { warnMode = false } = {}) {
 function reportRuleBudgetFailure(ruleBudget, warnMode) {
   const violations = (ruleBudget.violations ?? []).map((v) => ({
     file: v.file,
-    message: `Arquivo excede teto de 22 KB (${v.size} bytes).`,
+    message: v.message ?? `Arquivo excede orçamento constitucional (${v.size} bytes).`,
   }));
-  emitRemediationList('rules_budget_exceeded', violations.length > 0 ? violations : [{ file: 'AGENTS.md', message: ruleBudget.error ?? 'Rule files exceed 22 KB budget' }], { warnMode });
+  emitRemediationList('rules_budget_exceeded', violations.length > 0 ? violations : [{ file: 'AGENTS.md', message: ruleBudget.error ?? 'Rule files exceed constitutional budget' }], { warnMode });
 }
 
 function collectGitTouchedRelPaths(repoRoot) {

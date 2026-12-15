@@ -20,6 +20,7 @@ import {
   sanitizeAuditReason,
   validateHotfixToken,
 } from './aegis-overrides.mjs';
+import { findBlockedHotfixFile } from './aegis-hook-guard.mjs';
 import { releasePlanScope } from './plan-collision.mjs';
 
 let cachedFinopsWatermarkModule;
@@ -217,6 +218,24 @@ async function collectOptionalFinopsDelta({ options, repoRoot, trimmedMsg, scena
   });
 }
 
+function listPreStagedRelPaths(repoRoot) {
+  try {
+    const raw = execFileSync('git', ['diff', '--cached', '--name-only', '-z'], {
+      cwd: repoRoot, shell: false, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'],
+    });
+    return raw.split('\0').map((entry) => entry.replace(/\\/g, '/').trim()).filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
+function assertHotfixFilesAllowed(repoRoot, relFiles) {
+  const blocked = findBlockedHotfixFile(repoRoot, relFiles);
+  if (blocked) {
+    throw new Error(blocked.reason);
+  }
+}
+
 function resolveHotfixContext(repoRoot, options) {
   if (options?.hotfix !== true) return { isHotfix: false, hotfixReason: '' };
   const tokenCheck = validateHotfixToken(repoRoot);
@@ -258,6 +277,17 @@ function maybeReleasePlanAfterCommit({ repoRoot, issue }) {
   }
 }
 
+function finalizeCommitAndRelease({ repoRoot, options, watermarkMod, head, isHotfix, hotfixReason, filesToStage }) {
+  if (!options?.noFinops && head.hash && watermarkMod?.stampCommitHashInWatermark) {
+    watermarkMod.stampCommitHashInWatermark({ repoRoot, statePath: options?.statePath, commitHash: head.hash });
+  }
+  const postAuditIssue = isHotfix
+    ? finalizeHotfixPostCommit({ repoRoot, head, hotfixReason, filesToStage, noPostAuditIssue: options?.noPostAuditIssue })
+    : null;
+  const planRelease = maybeReleasePlanAfterCommit({ repoRoot, issue: options?.issue });
+  return { postAuditIssue, planRelease };
+}
+
 /**
  * Executa o fluxo completo de commit cirúrgico único com telemetria FinOps opcional e suporte a Hotfix Auditado (v2.4.0).
  * @param {{ repoRoot?: string; message: string; files: string[]; issue?: string; reason?: string; hotfix?: boolean; noPostAuditIssue?: boolean; scenario?: string; noFinops?: boolean; host?: string; brainDir?: string; claudeDir?: string; codexDir?: string; opencodeDir?: string; statePath?: string; historyDocPath?: string; jsonlPath?: string; conversationIds?: string[]; noAutoSync?: boolean; strictPricing?: boolean }} options
@@ -270,22 +300,17 @@ export async function runAegisCommit(options) {
   }
   const { trimmedMsg, validatedFiles } = validateCommitInputs({ repoRoot, message: options?.message, files: options?.files });
   const { isHotfix, hotfixReason } = resolveHotfixContext(repoRoot, options);
+  if (isHotfix) assertHotfixFilesAllowed(repoRoot, Array.from(new Set([...validatedFiles, ...listPreStagedRelPaths(repoRoot)])));
   const watermarkMod = await loadFinopsWatermarkModule();
   const targetDoc = path.resolve(options?.historyDocPath ?? path.join(repoRoot, 'docs', 'FINOPS_HISTORY.md'));
   const finopsOutcome = await collectOptionalFinopsDelta({ options, repoRoot, trimmedMsg, scenario, targetDoc, watermarkMod });
   const filesToStage = resolveStageList({ repoRoot, validatedFiles, finopsOutcome, targetDoc, watermarkMod });
+  if (isHotfix) assertHotfixFilesAllowed(repoRoot, filesToStage);
   const finalMessage = buildFinalCommitMessage({ trimmedMsg, repoRoot, hotfix: isHotfix, hotfixReason });
   execGitSafe(repoRoot, ['add', '--', ...filesToStage]);
-  const commitEnv = isHotfix ? { AEGIS_POST_COMMIT_ACTIVE: '1', AEGIS_HOTFIX_COMMIT: '1' } : { AEGIS_POST_COMMIT_ACTIVE: '1' };
-  execGitSafe(repoRoot, ['commit', '-m', finalMessage], commitEnv);
+  execGitSafe(repoRoot, ['commit', '-m', finalMessage], isHotfix ? { AEGIS_POST_COMMIT_ACTIVE: '1', AEGIS_HOTFIX_COMMIT: '1' } : { AEGIS_POST_COMMIT_ACTIVE: '1' });
   const head = (watermarkMod?.resolveHeadCommitInfo ?? fallbackResolveHeadInfo)(repoRoot);
-  if (!options?.noFinops && head.hash && watermarkMod?.stampCommitHashInWatermark) {
-    watermarkMod.stampCommitHashInWatermark({ repoRoot, statePath: options?.statePath, commitHash: head.hash });
-  }
-  const postAuditIssue = isHotfix
-    ? finalizeHotfixPostCommit({ repoRoot, head, hotfixReason, filesToStage, noPostAuditIssue: options?.noPostAuditIssue })
-    : null;
-  const planRelease = maybeReleasePlanAfterCommit({ repoRoot, issue: options?.issue });
+  const { postAuditIssue, planRelease } = finalizeCommitAndRelease({ repoRoot, options, watermarkMod, head, isHotfix, hotfixReason, filesToStage });
   return {
     committed: true, commitHash: head.hash, shortHash: head.shortHash, message: finalMessage,
     scenario, hotfix: isHotfix, postAuditIssue, stagedFiles: filesToStage, finops: finopsOutcome, ...planRelease,

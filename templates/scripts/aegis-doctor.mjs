@@ -23,7 +23,7 @@ import {
   readActiveWarnOverride,
   readOnboardingState,
 } from './aegis-overrides.mjs';
-import { MAX_RULE_FILE_BYTES, checkRuleFilesBudget } from './aegis-hook-guard.mjs';
+import { MAX_RULE_FILE_BYTES, MAX_SINGLE_RULE_FILE_BYTES, checkRuleFilesBudget } from './aegis-hook-guard.mjs';
 import {
   computeWorkspaceBlobMap,
   listDirtyRelPaths,
@@ -257,7 +257,12 @@ function collectConfigAndHookRemediations({ harnessConfig, gitHooks, modules, ru
     list.push({ code: 'MISSING_POST_COMMIT_HOOK', severity: 'warn', message: 'Módulo FinOps ativo sem hook Git post-commit instalado.', command: 'npx aegis-engineering-harness --upgrade --with-finops' });
   }
   if (!ruleBudget.ok) {
-    list.push({ code: 'RULE_BUDGET_EXCEEDED', severity: 'blocker', message: 'Arquivo de regras excede o teto de 22 KB.', command: `node ${scriptsPrefix}/aegis-hook-guard.mjs --check-rules` });
+    list.push({
+      code: 'RULE_BUDGET_EXCEEDED',
+      severity: 'blocker',
+      message: ruleBudget.error ?? 'Orçamento de regras excedido (teto 22 KB cumulativo / 6 KB por arquivo).',
+      command: `node ${scriptsPrefix}/aegis-hook-guard.mjs --check-rules`,
+    });
   }
   return list;
 }
@@ -321,6 +326,18 @@ function buildPublicGitHooks(raw) {
   };
 }
 
+function inspectRuleBudget(repoRoot) {
+  const budgetRaw = checkRuleFilesBudget(repoRoot);
+  return {
+    ok: budgetRaw.ok,
+    totalBytes: budgetRaw.bytes,
+    maxBytes: MAX_RULE_FILE_BYTES,
+    maxFileBytes: MAX_SINGLE_RULE_FILE_BYTES,
+    violations: budgetRaw.violations,
+    error: budgetRaw.error ?? null,
+  };
+}
+
 /**
  * Executa diagnóstico completo do Aegis Harness no repositório alvo.
  * Exemplo: const report = runDoctor(process.cwd());
@@ -335,11 +352,7 @@ export function runDoctor(targetDir = process.cwd()) {
   const gitHooksRaw = inspectGitHooks(repoRoot);
   const gitHooks = buildPublicGitHooks(gitHooksRaw);
   const stamps = inspectStamps(repoRoot, gitHooksRaw.gitDirs);
-  const budgetRaw = checkRuleFilesBudget(repoRoot);
-  const ruleBudget = { ok: budgetRaw.ok, totalBytes: budgetRaw.bytes, maxBytes: MAX_RULE_FILE_BYTES, violations: budgetRaw.violations };
-  const warnOverride = readActiveWarnOverride(repoRoot);
-  const baseline = inspectBaselineStatus(repoRoot);
-  const onboarding = readOnboardingState(repoRoot);
+  const ruleBudget = inspectRuleBudget(repoRoot);
   const effectiveEnforcement = readEnforcementMode(repoRoot);
   const remediations = [
     ...collectConfigAndHookRemediations({ harnessConfig, gitHooks, modules, ruleBudget, scriptsPrefix }),
@@ -349,7 +362,11 @@ export function runDoctor(targetDir = process.cwd()) {
     repoRoot, agentDir: resolveAgentDir(repoRoot), scriptsPrefix,
     healthy: !remediations.some((r) => r.severity === 'blocker'),
     harnessConfig: { ...buildPublicHarnessConfig(harnessConfig), enforcement: effectiveEnforcement },
-    ide, gitHooks, stamps, modules, ruleBudget, warnOverride, baseline, onboarding, remediations,
+    ide, gitHooks, stamps, modules, ruleBudget,
+    warnOverride: readActiveWarnOverride(repoRoot),
+    baseline: inspectBaselineStatus(repoRoot),
+    onboarding: readOnboardingState(repoRoot),
+    remediations,
   };
 }
 
@@ -406,6 +423,7 @@ export function formatDoctorReport(report) {
   const shortHead = report.stamps.headSha ? report.stamps.headSha.slice(0, SHORT_SHA_LEN) : 'n/a';
   const budgetKb = (report.ruleBudget.totalBytes / BYTES_PER_KB).toFixed(1);
   const maxKb = (report.ruleBudget.maxBytes / BYTES_PER_KB).toFixed(0);
+  const maxFileKb = ((report.ruleBudget.maxFileBytes ?? MAX_SINGLE_RULE_FILE_BYTES) / BYTES_PER_KB).toFixed(0);
   const hookMode = report.gitHooks.isHusky ? 'Husky' : 'Git';
   const activeModules = Object.entries(report.modules).map(([k, v]) => `${k}=${v ? 'ON' : 'OFF'}`).join(' | ');
   const stampSummary = [
@@ -424,7 +442,7 @@ export function formatDoctorReport(report) {
     `   Carimbos (${report.stamps.status}): ${stampSummary}${tierSuffix}`,
     `   Módulos Opt-in: ${activeModules}`,
     ...formatOperationalStatusLines(report),
-    `   Orçamento de Regras: ${report.ruleBudget.ok ? '✔' : '✖'} ${budgetKb} KB / teto ${maxKb} KB por arquivo`,
+    `   Orçamento de Regras: ${report.ruleBudget.ok ? '✔' : '✖'} ${budgetKb} KB / teto ${maxKb} KB (AGENTS/regras <= ${maxFileKb} KB/arq)`,
     ...formatRemediationLines(report.remediations),
   ];
   return `${lines.join('\n')}\n`;

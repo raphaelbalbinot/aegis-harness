@@ -153,6 +153,7 @@ describe('Overrides Auditados, Hotfix via Chat, Onboarding Brownfield & Schema F
         hotfix: true,
         reason: 'INC-999',
         noPostAuditIssue: true,
+        noFinops: true,
       }),
       /Hotfix bloqueado \(F-07\)/,
     );
@@ -166,6 +167,7 @@ describe('Overrides Auditados, Hotfix via Chat, Onboarding Brownfield & Schema F
         hotfix: true,
         reason: 'INC-999',
         noPostAuditIssue: true,
+        noFinops: true,
       }),
       /Hotfix bloqueado \(aegis:managed\)/,
     );
@@ -175,6 +177,57 @@ describe('Overrides Auditados, Hotfix via Chat, Onboarding Brownfield & Schema F
       toolCall: { name: 'run_command', args: { CommandLine: 'AEGIS_HOTFIX_COMMIT=1 git commit -m "bypass"' } },
     });
     assert.equal(envBypassRes.decision, 'deny');
+  });
+
+  it('S2: BDD-01 (ACH-01) — runAegisCommit --hotfix bloqueia in-process F-07, aegis:managed e arquivo pré-staged mesmo sem hook pre-commit', async () => {
+    const repo = createGitSandbox('aegis-hotfix-nohook-');
+    assert.equal(fs.existsSync(path.join(repo, '.git', 'hooks', 'pre-commit')), false);
+    assert.equal(issueHotfixToken({ repoRoot: repo, reason: 'INC-777', confirmHuman: true }).ok, true);
+
+    fs.writeFileSync(path.join(repo, 'harness.config.json'), JSON.stringify({ version: '2.4.0', enforcement: 'warn', gates: [] }, null, 2), 'utf8');
+    await assert.rejects(
+      () => runAegisCommit({
+        repoRoot: repo,
+        message: 'fix: tentativa sem hook em guardrail',
+        files: ['harness.config.json'],
+        hotfix: true,
+        reason: 'INC-777',
+        noPostAuditIssue: true,
+        noFinops: true,
+      }),
+      /Hotfix bloqueado \(F-07\)/,
+    );
+    assert.equal(validateHotfixToken(repo).valid, true, 'Token não deve ser consumido em hotfix bloqueado');
+
+    fs.writeFileSync(path.join(repo, 'AGENTS.md'), '<!-- aegis:managed -->\n# Managed\n', 'utf8');
+    await assert.rejects(
+      () => runAegisCommit({
+        repoRoot: repo,
+        message: 'fix: tentativa sem hook em aegis:managed',
+        files: ['AGENTS.md'],
+        hotfix: true,
+        reason: 'INC-777',
+        noPostAuditIssue: true,
+        noFinops: true,
+      }),
+      /Hotfix bloqueado \(aegis:managed\)/,
+    );
+
+    execFileSync('git', ['add', 'harness.config.json'], { cwd: repo, stdio: 'ignore', shell: false });
+    fs.writeFileSync(path.join(repo, 'src', 'app.js'), 'export const v = 3;\n', 'utf8');
+    await assert.rejects(
+      () => runAegisCommit({
+        repoRoot: repo,
+        message: 'fix: tentativa via guardrail pré-staged',
+        files: ['src/app.js'],
+        hotfix: true,
+        reason: 'INC-777',
+        noPostAuditIssue: true,
+        noFinops: true,
+      }),
+      /Hotfix bloqueado \(F-07\)/,
+    );
+    assert.equal(validateHotfixToken(repo).valid, true, 'Token deve permanecer intacto após bloqueio de pré-staged');
   });
 
   it('S2: aegis-doctor exibe warn temporário, baseline e onboarding pendente em 1 tela', () => {

@@ -68,6 +68,44 @@ describe('aegis-hook-guard.mjs — Guardrail Determinístico Nativo (GF-01, GF-0
     }
   });
 
+  it('Cenário 1c: BDD-02 (ACH-02) — checkRuleFilesBudget impõe AGENTS.md <= 6 KB, módulos <= 6 KB/arq e soma cumulativa <= 22 KB', () => {
+    const tmpAgents = createTempWorkspace();
+    const tmpModule = createTempWorkspace();
+    const tmpCumulative = createTempWorkspace();
+    try {
+      fs.writeFileSync(path.join(tmpAgents, 'AGENTS.md'), 'A'.repeat(6200), 'utf8');
+      const agentsRes = checkRuleFilesBudget(tmpAgents);
+      assert.equal(agentsRes.ok, false);
+      assert.equal(agentsRes.violations.length, 1);
+      assert.equal(agentsRes.violations[0].kind, 'agents_root');
+
+      const rulesDirMod = path.join(tmpModule, '.agents', 'rules');
+      fs.mkdirSync(rulesDirMod, { recursive: true });
+      fs.writeFileSync(path.join(tmpModule, 'AGENTS.md'), '# Ok\n', 'utf8');
+      fs.writeFileSync(path.join(rulesDirMod, 'big-mod.md'), 'B'.repeat(6200), 'utf8');
+      const modRes = checkRuleFilesBudget(tmpModule);
+      assert.equal(modRes.ok, false);
+      assert.equal(modRes.violations.length, 1);
+      assert.equal(modRes.violations[0].kind, 'rule_module');
+
+      const rulesDirCum = path.join(tmpCumulative, '.agents', 'rules');
+      fs.mkdirSync(rulesDirCum, { recursive: true });
+      fs.writeFileSync(path.join(tmpCumulative, 'AGENTS.md'), 'C'.repeat(2000), 'utf8');
+      for (let i = 1; i <= 5; i += 1) {
+        fs.writeFileSync(path.join(rulesDirCum, `project-${i}.md`), 'D'.repeat(4500), 'utf8');
+      }
+      const cumRes = checkRuleFilesBudget(tmpCumulative);
+      assert.equal(cumRes.ok, false);
+      assert.equal(cumRes.violations.length, 1);
+      assert.equal(cumRes.violations[0].kind, 'cumulative_budget');
+      assert.match(cumRes.error ?? '', /22 KB/i);
+    } finally {
+      fs.rmSync(tmpAgents, { recursive: true, force: true });
+      fs.rmSync(tmpModule, { recursive: true, force: true });
+      fs.rmSync(tmpCumulative, { recursive: true, force: true });
+    }
+  });
+
   it('Cenário 4a: write_file em implementation_plan.md com RequestFeedback: false (rascunho frio) é permitido', () => {
     const res = evaluatePreToolUseHook({
       cwd: REPO_ROOT,

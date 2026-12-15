@@ -73,7 +73,7 @@ test('GF-01 / BDD-01 Sandbox: Plan Collision Slice Concurrency & Wave Isolation'
     releasePlanScope({ issue: 'cleanup-2', rootDir: sandboxDir });
   });
 
-  await t.test('BDD-01 / GF-01: F1 termina antes de F2 com --revert-unauthorized sem apagar F1 nem vazar onda futura de state.plans', () => {
+  await t.test('BDD-01 / GF-01: F1 termina e vira verified antes de F2 sem apagar F1 nem vazar onda futura de state.plans', () => {
     registerPlanScope({
       issue: '42',
       files: ['src/a.ts', 'src/b.ts', 'src/future-wave2.ts'],
@@ -84,7 +84,6 @@ test('GF-01 / BDD-01 Sandbox: Plan Collision Slice Concurrency & Wave Isolation'
     snapshotSliceBaseline({ sliceId: 'F2', allowedFiles: ['src/b.ts'], rootDir: sandboxDir });
 
     fs.writeFileSync(path.join(sandboxDir, 'src/a.ts'), 'export const sliceA = "intact";\n', 'utf8');
-    fs.writeFileSync(path.join(sandboxDir, 'src/b.ts'), 'export const sliceB = "intact";\n', 'utf8');
     fs.writeFileSync(path.join(sandboxDir, 'src/future-wave2.ts'), 'leaked future wave\n', 'utf8');
 
     const resF1 = verifySliceWhitelist({
@@ -93,15 +92,16 @@ test('GF-01 / BDD-01 Sandbox: Plan Collision Slice Concurrency & Wave Isolation'
       revertUnauthorized: true,
       rootDir: sandboxDir,
     });
-    assert.equal(resF1.ok, false, 'Arquivo de onda futura em state.plans não pode vazar para unionAllowed da Onda 1');
+    assert.equal(resF1.ok, false, 'Arquivo de onda futura em state.plans não pode vazar para Onda 1');
     assert.deepEqual(resF1.unauthorizedFiles, ['src/future-wave2.ts']);
     assert.equal(fs.existsSync(path.join(sandboxDir, 'src/future-wave2.ts')), false);
-    assert.equal(fs.existsSync(path.join(sandboxDir, 'src/b.ts')), true, 'F1 não pode apagar trabalho paralelo ativo de F2');
 
     const midState = loadActivePlans(path.join(sandboxDir, '.git', 'active-plans.json'));
     assert.equal(midState.slices.F1.status, 'verified');
     assert.deepEqual(midState.slices.F1.baselineFiles, {});
+    assert.ok(midState.slices.F1.verifiedFileHashes['src/a.ts'], 'F1 verified deve persistir SHA-256 em verifiedFileHashes');
 
+    fs.writeFileSync(path.join(sandboxDir, 'src/b.ts'), 'export const sliceB = "intact";\n', 'utf8');
     fs.writeFileSync(path.join(sandboxDir, 'src/c.ts'), 'intruder during F2\n', 'utf8');
     const resF2 = verifySliceWhitelist({
       sliceId: 'F2',
@@ -114,6 +114,41 @@ test('GF-01 / BDD-01 Sandbox: Plan Collision Slice Concurrency & Wave Isolation'
     assert.equal(fs.existsSync(path.join(sandboxDir, 'src/c.ts')), false, 'Intruso src/c.ts deve ser revertido');
     assert.equal(fs.readFileSync(path.join(sandboxDir, 'src/a.ts'), 'utf8'), 'export const sliceA = "intact";\n');
     assert.equal(fs.readFileSync(path.join(sandboxDir, 'src/b.ts'), 'utf8'), 'export const sliceB = "intact";\n');
+  });
+
+  await t.test('BDD-03 (ACH-03 / GF-04 / GF-05): bloqueia e reverte mutação cruzada em irmã ativa ou verificada preservando verifiedFileHashes', () => {
+    commitFile(sandboxDir, 'src/done.js', 'export const done = 0;\n');
+    commitFile(sandboxDir, 'src/removed.js', 'export const old = true;\n');
+    commitFile(sandboxDir, 'src/b.js', 'export const b = 0;\n');
+
+    snapshotSliceBaseline({ sliceId: 'F0', allowedFiles: ['src/done.js', 'src/removed.js'], rootDir: sandboxDir });
+    fs.writeFileSync(path.join(sandboxDir, 'src/done.js'), 'export const done = 1;\n', 'utf8');
+    fs.unlinkSync(path.join(sandboxDir, 'src/removed.js'));
+    const resF0 = verifySliceWhitelist({ sliceId: 'F0', allowedFiles: ['src/done.js', 'src/removed.js'], revertUnauthorized: true, rootDir: sandboxDir });
+    assert.equal(resF0.ok, true);
+    const stateAfterF0 = loadActivePlans(path.join(sandboxDir, '.git', 'active-plans.json'));
+    assert.equal(stateAfterF0.slices.F0.verifiedFileHashes['src/removed.js'], null, 'Deleção legítima deve gravar sentinela null');
+
+    snapshotSliceBaseline({ sliceId: 'Fatia-1', allowedFiles: ['src/a.js'], rootDir: sandboxDir });
+    snapshotSliceBaseline({ sliceId: 'Fatia-2', allowedFiles: ['src/b.js'], rootDir: sandboxDir });
+
+    fs.writeFileSync(path.join(sandboxDir, 'src/a.js'), 'export const a = 1;\n', 'utf8');
+    fs.writeFileSync(path.join(sandboxDir, 'src/b.js'), 'export const b = 999; // invasao de Fatia-1\n', 'utf8');
+
+    const resF1 = verifySliceWhitelist({ sliceId: 'Fatia-1', allowedFiles: ['src/a.js'], revertUnauthorized: true, rootDir: sandboxDir });
+    assert.equal(resF1.ok, false, 'Fatia-1 não pode modificar arquivo exclusivo da Fatia-2 ativa');
+    assert.deepEqual(resF1.unauthorizedFiles, ['src/b.js']);
+    assert.equal(fs.readFileSync(path.join(sandboxDir, 'src/b.js'), 'utf8').replace(/\r\n/g, '\n'), 'export const b = 0;\n');
+    assert.equal(fs.readFileSync(path.join(sandboxDir, 'src/done.js'), 'utf8').replace(/\r\n/g, '\n'), 'export const done = 1;\n', 'Arquivo consolidado por F0 verified deve permanecer intacto');
+
+    fs.writeFileSync(path.join(sandboxDir, 'src/b.js'), 'export const b = 2;\n', 'utf8');
+    fs.writeFileSync(path.join(sandboxDir, 'src/done.js'), 'export const done = 999; // corrupcao de F0\n', 'utf8');
+    const resF2 = verifySliceWhitelist({ sliceId: 'Fatia-2', allowedFiles: ['src/b.js'], revertUnauthorized: true, rootDir: sandboxDir });
+    assert.equal(resF2.ok, false, 'Fatia-2 não pode corromper arquivo consolidado por F0 verified');
+    assert.deepEqual(resF2.unauthorizedFiles, ['src/done.js']);
+    assert.equal(fs.readFileSync(path.join(sandboxDir, 'src/done.js'), 'utf8'), 'export const done = 1;\n', 'Corrupção de arquivo verified deve restaurar snapshot consolidado de F0');
+    assert.equal(fs.readFileSync(path.join(sandboxDir, 'src/b.js'), 'utf8'), 'export const b = 2;\n');
+    assert.equal(fs.existsSync(path.join(sandboxDir, 'src/removed.js')), false);
   });
 
   await t.test('GF-01: poda automaticamente fatias verificadas obsoletas ao mudar HEAD ou chamar release/register', () => {

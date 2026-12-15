@@ -168,17 +168,30 @@ export function snapshotSliceBaseline({ sliceId, allowedFiles = [], rootDir = pr
   return sliceRecord;
 }
 
-function buildUnionAllowedSet({ slicesMap, sliceId, extraAllowed, currentHead }) {
-  const currentEntry = slicesMap[sliceId];
-  const unionAllowed = new Set([...(currentEntry?.allowedFiles ?? []), ...extraAllowed]);
+function collectVerifiedSiblingIndex({ slicesMap, sliceId, currentHead }) {
+  /** @type {Map<string, { expectedSha: string | null; snapshot: { existed: boolean; sha256: string | null; contentBase64: string | null } | null }>} */
+  const verifiedIndex = new Map();
   for (const [otherId, otherSlice] of Object.entries(slicesMap)) {
-    if (otherId === sliceId || !otherSlice) continue;
+    if (otherId === sliceId || !otherSlice || otherSlice.status !== 'verified') continue;
     if ((otherSlice.headSha ?? currentHead) !== currentHead) continue;
-    for (const file of otherSlice.allowedFiles ?? []) {
-      unionAllowed.add(file);
+    const hashes = otherSlice.verifiedFileHashes ?? {};
+    const snapshots = otherSlice.verifiedSnapshots ?? {};
+    for (const [relPath, expectedSha] of Object.entries(hashes)) {
+      verifiedIndex.set(relPath, { expectedSha, snapshot: snapshots[relPath] ?? null });
     }
   }
-  return unionAllowed;
+  return verifiedIndex;
+}
+
+function matchesVerifiedSiblingHash(rootDir, relPath, verifiedEntry) {
+  if (!verifiedEntry) return false;
+  const absPath = path.resolve(rootDir, relPath);
+  if (!fs.existsSync(absPath)) {
+    return verifiedEntry.expectedSha === null;
+  }
+  if (verifiedEntry.expectedSha === null) return false;
+  const currentSha = crypto.createHash('sha256').update(fs.readFileSync(absPath)).digest('hex');
+  return currentSha === verifiedEntry.expectedSha;
 }
 
 function isFileModifiedSinceBaseline({ rootDir, relPath, baselineFiles, dirtySet }) {
@@ -224,20 +237,47 @@ function revertSingleUnauthorizedFile(rootDir, relPath, baseEntry) {
   }
 }
 
-function buildVerifiedSliceRecord(sliceEntry, normalizedExtra, currentHead) {
+function buildVerifiedFileState(rootDir, allowedFiles) {
+  /** @type {Record<string, string | null>} */
+  const verifiedFileHashes = {};
+  /** @type {Record<string, { existed: boolean; sha256: string | null; contentBase64: string | null }>} */
+  const verifiedSnapshots = {};
+  for (const relPath of allowedFiles) {
+    const snap = buildSingleFileSnapshot(rootDir, relPath);
+    verifiedFileHashes[relPath] = snap.existed ? snap.sha256 : null;
+    verifiedSnapshots[relPath] = snap;
+  }
+  return { verifiedFileHashes, verifiedSnapshots };
+}
+
+function buildVerifiedSliceRecord({ rootDir, sliceEntry, normalizedExtra, currentHead }) {
+  const mergedAllowed = Array.from(new Set([...(sliceEntry.allowedFiles ?? []), ...normalizedExtra]));
+  const { verifiedFileHashes, verifiedSnapshots } = buildVerifiedFileState(rootDir, mergedAllowed);
   return {
     sliceId: sliceEntry.sliceId,
     status: 'verified',
     headSha: sliceEntry.headSha ?? currentHead,
-    allowedFiles: Array.from(new Set([...(sliceEntry.allowedFiles ?? []), ...normalizedExtra])),
+    allowedFiles: mergedAllowed,
+    verifiedFileHashes,
+    verifiedSnapshots,
     baselineFiles: {},
     createdAt: sliceEntry.createdAt,
     verifiedAt: new Date().toISOString(),
   };
 }
 
+function revertUnauthorizedList({ rootDir, unauthorizedFiles, verifiedSiblings, baselineFiles }) {
+  const reverted = [];
+  for (const relPath of unauthorizedFiles) {
+    const restoreEntry = verifiedSiblings.get(relPath)?.snapshot ?? baselineFiles[relPath];
+    revertSingleUnauthorizedFile(rootDir, relPath, restoreEntry);
+    reverted.push(relPath);
+  }
+  return reverted;
+}
+
 /**
- * Verifica o confinamento de arquivos pós-execução de uma fatia DAG preservando fatias paralelas da mesma onda (GF-01).
+ * Verifica o confinamento de arquivos pós-execução de uma fatia DAG com isolamento estrito intra-onda (GF-01, ACH-03).
  * Exemplo: verifySliceWhitelist({ sliceId: 'F1', revertUnauthorized: true });
  * @param {{ sliceId: string; allowedFiles?: string[]; revertUnauthorized?: boolean; rootDir?: string }} options
  */
@@ -245,31 +285,26 @@ export function verifySliceWhitelist({ sliceId, allowedFiles = [], revertUnautho
   const registryFile = resolveRegistryPath(rootDir);
   const state = loadActivePlans(registryFile);
   const sliceEntry = state.slices[sliceId];
-  if (!sliceEntry) {
-    return { ok: false, sliceId, unauthorizedFiles: [], reverted: [], error: 'Slice not found' };
-  }
+  if (!sliceEntry) return { ok: false, sliceId, unauthorizedFiles: [], reverted: [], error: 'Slice not found' };
   const currentHead = readHeadShaOrUnborn(rootDir);
   const sameHeadSlices = pruneHeadMismatchedSlices(state.slices, currentHead);
   const normalizedExtra = allowedFiles.map((f) => normalizeFilePath(f, rootDir)).filter(Boolean);
-  const unionAllowed = buildUnionAllowedSet({ slicesMap: sameHeadSlices, sliceId, extraAllowed: normalizedExtra, currentHead });
+  const ownAllowed = new Set([...(sliceEntry.allowedFiles ?? []), ...normalizedExtra]);
+  const verifiedSiblings = collectVerifiedSiblingIndex({ slicesMap: sameHeadSlices, sliceId, currentHead });
   const dirtyFiles = getDirtyNormalizedPaths(rootDir);
   const dirtySet = new Set(dirtyFiles);
   const baselineFiles = sliceEntry.baselineFiles ?? {};
-  const filesToCheck = Array.from(new Set([...dirtyFiles, ...Object.keys(baselineFiles)]));
+  const filesToCheck = Array.from(new Set([...dirtyFiles, ...Object.keys(baselineFiles), ...verifiedSiblings.keys()]));
   const unauthorizedFiles = filesToCheck.filter(
-    (relPath) => isFileModifiedSinceBaseline({ rootDir, relPath, baselineFiles, dirtySet }) && !unionAllowed.has(relPath),
+    (relPath) => !ownAllowed.has(relPath)
+      && isFileModifiedSinceBaseline({ rootDir, relPath, baselineFiles, dirtySet })
+      && !matchesVerifiedSiblingHash(rootDir, relPath, verifiedSiblings.get(relPath)),
   );
-  const reverted = [];
-  if (revertUnauthorized) {
-    for (const relPath of unauthorizedFiles) {
-      revertSingleUnauthorizedFile(rootDir, relPath, baselineFiles[relPath]);
-      reverted.push(relPath);
-    }
-  }
+  const reverted = revertUnauthorized ? revertUnauthorizedList({ rootDir, unauthorizedFiles, verifiedSiblings, baselineFiles }) : [];
   const ok = unauthorizedFiles.length === 0;
   if (ok || revertUnauthorized) {
-    const nextSlices = { ...sameHeadSlices, [sliceId]: buildVerifiedSliceRecord(sliceEntry, normalizedExtra, currentHead) };
-    saveActivePlans({ plans: state.plans, slices: nextSlices }, registryFile);
+    const record = buildVerifiedSliceRecord({ rootDir, sliceEntry, normalizedExtra, currentHead });
+    saveActivePlans({ plans: state.plans, slices: { ...sameHeadSlices, [sliceId]: record } }, registryFile);
   }
   return { ok, sliceId, unauthorizedFiles, reverted };
 }

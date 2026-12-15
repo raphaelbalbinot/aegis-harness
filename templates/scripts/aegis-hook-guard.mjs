@@ -33,6 +33,7 @@ export {
 };
 
 const BYTES_PER_KB = 1024;
+const SINGLE_RULE_BUDGET_KB = 6;
 const RULE_BUDGET_KB = 22;
 const SKILLS_WARN_TOKEN_THRESHOLD = 16000;
 const CHARS_PER_TOKEN_ESTIMATE = 4;
@@ -45,6 +46,7 @@ const MANAGED_MARKER_RE = /^(?:\uFEFF)?\s*(?:<!--\s*aegis:managed\b|#\s*aegis:ma
 const MANAGED_SURFACE_RE = /^(?:AGENTS\.md|CLAUDE\.md|\.agents?\/rules\/[^/]+\.md|\.github\/ISSUE_TEMPLATE\/.+)$/i;
 const INLINE_MANAGED_CANDIDATE_RE = /[A-Za-z0-9_./\\:-]*(?:AGENTS\.md|CLAUDE\.md|\.agents?[/\\]rules[/\\][^\s"'`();,]+|\.github[/\\]ISSUE_TEMPLATE[/\\][^\s"'`();,]+)/gi;
 
+export const MAX_SINGLE_RULE_FILE_BYTES = SINGLE_RULE_BUDGET_KB * BYTES_PER_KB;
 export const MAX_RULE_FILE_BYTES = RULE_BUDGET_KB * BYTES_PER_KB;
 
 const PROTECTED_GUARDRAIL_SUFFIXES = [
@@ -200,30 +202,52 @@ function listMarkdownRuleFiles(absFolder) {
   return fs.readdirSync(absFolder).filter((name) => name.endsWith('.md')).map((name) => path.join(absFolder, name));
 }
 
+function collectRuleBudgetCandidates(repoRoot) {
+  return [
+    { file: path.join(repoRoot, 'AGENTS.md'), kind: 'agents_root' },
+    { file: path.join(repoRoot, 'docs', 'rules.md'), kind: 'rule_module' },
+    ...listMarkdownRuleFiles(path.join(repoRoot, '.agents/rules')).map((file) => ({ file, kind: 'rule_module' })),
+    ...listMarkdownRuleFiles(path.join(repoRoot, '.agent/rules')).map((file) => ({ file, kind: 'rule_module' })),
+  ];
+}
+
+function buildRuleBudgetViolation({ file, size, limit, kind }) {
+  const limitKb = Math.round(limit / BYTES_PER_KB);
+  if (kind === 'agents_root') {
+    return { file, size, limit, kind, message: `AGENTS.md excede teto individual de ${limitKb} KB (${size} bytes).` };
+  }
+  if (kind === 'cumulative_budget') {
+    return { file, size, limit, kind, message: `Soma cumulativa de regras excede teto de ${limitKb} KB (${size} bytes).` };
+  }
+  return { file, size, limit, kind, message: `Módulo de regra excede teto individual de ${limitKb} KB (${size} bytes).` };
+}
+
 /**
- * Verifica se `AGENTS.md` e `.agents/rules/*.md` respeitam o teto de 22 KB por arquivo.
+ * Verifica os três tetos constitucionais: AGENTS.md <= 6 KB, cada regra modular <= 6 KB e soma cumulativa <= 22 KB.
  * Exemplo: const res = checkRuleFilesBudget(process.cwd());
  * @param {string} repoRoot
  * @param {number} [maxBytes]
  */
 export function checkRuleFilesBudget(repoRoot, maxBytes = MAX_RULE_FILE_BYTES) {
-  /** @type {Array<{ file: string; size: number }>} */
+  const maxFileBytes = Math.min(MAX_SINGLE_RULE_FILE_BYTES, maxBytes);
+  /** @type {Array<{ file: string; size: number; limit: number; kind: string; message: string }>} */
   const violations = [];
   let totalBytes = 0;
-  const candidateFiles = [
-    path.join(repoRoot, 'AGENTS.md'),
-    path.join(repoRoot, 'docs', 'rules.md'),
-    ...listMarkdownRuleFiles(path.join(repoRoot, '.agents/rules')),
-    ...listMarkdownRuleFiles(path.join(repoRoot, '.agent/rules')),
-  ];
-  for (const filePath of candidateFiles) {
-    if (!fs.existsSync(filePath)) continue;
-    const size = fs.statSync(filePath).size;
+  for (const candidate of collectRuleBudgetCandidates(repoRoot)) {
+    if (!fs.existsSync(candidate.file)) continue;
+    const size = fs.statSync(candidate.file).size;
     totalBytes += size;
-    if (size > maxBytes) violations.push({ file: filePath, size });
+    if (size > maxFileBytes) {
+      violations.push(buildRuleBudgetViolation({ file: candidate.file, size, limit: maxFileBytes, kind: candidate.kind }));
+    }
   }
-  if (violations.length > 0) return { ok: false, bytes: totalBytes, violations, error: 'Rule files exceed 22 KB budget' };
-  return { ok: true, bytes: totalBytes, violations: [] };
+  if (totalBytes > maxBytes && !violations.some((v) => v.size > maxBytes)) {
+    violations.push(buildRuleBudgetViolation({ file: '<cumulative>', size: totalBytes, limit: maxBytes, kind: 'cumulative_budget' }));
+  }
+  if (violations.length > 0) {
+    return { ok: false, bytes: totalBytes, maxBytes, maxFileBytes, violations, error: violations[0].message };
+  }
+  return { ok: true, bytes: totalBytes, maxBytes, maxFileBytes, violations: [] };
 }
 
 function addSubdirEntries(dirPath, targetSet) {
@@ -402,13 +426,29 @@ function isInsideRepoTemplatesDir(filePath, repoRoot) {
   return cmpRel.startsWith('templates/');
 }
 
+function matchesProtectedGuardrailSuffix(normPath) {
+  return PROTECTED_GUARDRAIL_SUFFIXES.some(
+    (suffix) => normPath === suffix || normPath.startsWith(suffix) || normPath.endsWith(`/${suffix}`) || normPath.includes(`/${suffix}`),
+  );
+}
+
+/**
+ * Indica se o caminho alvo corresponde a um guardrail protegido (F-07), canonicalizando symlinks.
+ * Exemplo: isProtectedGuardrailPath('harness.config.json', process.cwd()) // true
+ * @param {string} filePath
+ * @param {string} [repoRoot]
+ * @returns {boolean}
+ */
 function isProtectedGuardrailPath(filePath, repoRoot) {
   if (process.env.AEGIS_ALLOW_GUARDRAIL_EDIT === '1') return false;
   if (isInsideRepoTemplatesDir(filePath, repoRoot)) return false;
   const norm = filePath.replace(/\\/g, '/').replace(/^(?:\.\/)+/, '');
-  return PROTECTED_GUARDRAIL_SUFFIXES.some(
-    (suffix) => norm === suffix || norm.startsWith(suffix) || norm.endsWith(`/${suffix}`) || norm.includes(`/${suffix}`),
-  );
+  if (matchesProtectedGuardrailSuffix(norm)) return true;
+  if (!repoRoot) return false;
+  const absRoot = resolveCanonicalTarget(process.cwd(), repoRoot);
+  const absTarget = resolveCanonicalTarget(absRoot, filePath);
+  const relCanonical = path.relative(absRoot, absTarget).replace(/\\/g, '/').replace(/^(?:\.\/)+/, '');
+  return Boolean(relCanonical) && !relCanonical.startsWith('..') && matchesProtectedGuardrailSuffix(relCanonical);
 }
 
 function simulatePlanContent(normReq) {
@@ -624,6 +664,12 @@ function readFileHeaderBytes(absFile, maxBytes = MANAGED_HEADER_READ_BYTES) {
   }
 }
 
+/**
+ * Indica se o arquivo possui cabeçalho `aegis:managed` em superfície gerenciada fora do repositório-fonte.
+ * Exemplo: isManagedAegisFile({ filePath: 'AGENTS.md', repoRoot: '/tmp/app' })
+ * @param {{ filePath: string; repoRoot: string; cwd?: string }} options
+ * @returns {boolean}
+ */
 function isManagedAegisFile({ filePath, repoRoot, cwd = repoRoot }) {
   if (!filePath || process.env.AEGIS_ALLOW_GUARDRAIL_EDIT === '1') return false;
   if (isAegisSourceRepository(repoRoot) || isInsideRepoTemplatesDir(filePath, repoRoot)) return false;
@@ -1107,21 +1153,42 @@ function findActiveFinOpsCommitWrapper(repoRoot) {
   return FINOPS_COMMIT_WRAPPER_CANDIDATES.find((rel) => fs.existsSync(path.join(repoRoot, rel))) ?? '';
 }
 
+/**
+ * Localiza o primeiro arquivo proibido (guardrail F-07 ou `aegis:managed`) em uma lista de caminhos de hotfix.
+ * Exemplo: findBlockedHotfixFile(repoRoot, ['harness.config.json'])
+ * @param {string} repoRoot
+ * @param {string[]} relFiles
+ * @returns {{ file: string; kind: 'guardrail' | 'managed'; reason: string } | null}
+ */
+export function findBlockedHotfixFile(repoRoot, relFiles) {
+  for (const relFile of relFiles) {
+    const absTarget = path.resolve(repoRoot, relFile);
+    if (isProtectedGuardrailPath(absTarget, repoRoot)) {
+      return {
+        file: relFile,
+        kind: 'guardrail',
+        reason: `Hotfix bloqueado (F-07): proibido alterar guardrail protegido (${relFile}) em hotfix emergencial.`,
+      };
+    }
+    if (isManagedAegisFile({ filePath: absTarget, repoRoot })) {
+      return {
+        file: relFile,
+        kind: 'managed',
+        reason: `Hotfix bloqueado (aegis:managed): proibido alterar arquivo gerenciado (${relFile}) em hotfix emergencial.`,
+      };
+    }
+  }
+  return null;
+}
+
 function evaluateHotfixPreCommitBypass(repoRoot, stagedEntries) {
   if (process.env.AEGIS_HOTFIX_COMMIT !== '1') return null;
   const tokenCheck = validateHotfixToken(repoRoot);
   if (!tokenCheck.valid) {
     return buildDenyDecision(`Hotfix bloqueado (fail-closed): ${tokenCheck.reason}`);
   }
-  for (const entry of stagedEntries) {
-    const absTarget = path.resolve(repoRoot, entry.relFile);
-    if (isProtectedGuardrailPath(absTarget, repoRoot)) {
-      return buildDenyDecision(`Hotfix bloqueado (F-07): proibido alterar guardrail protegido (${entry.relFile}) em hotfix emergencial.`);
-    }
-    if (isManagedAegisFile({ filePath: absTarget, repoRoot })) {
-      return buildDenyDecision(`Hotfix bloqueado (aegis:managed): proibido alterar arquivo gerenciado (${entry.relFile}) em hotfix emergencial.`);
-    }
-  }
+  const blocked = findBlockedHotfixFile(repoRoot, stagedEntries.map((entry) => entry.relFile));
+  if (blocked) return buildDenyDecision(blocked.reason);
   return buildAllowDecision();
 }
 
