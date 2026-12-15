@@ -36,6 +36,11 @@ import {
 } from '../../templates/scripts/aegis-project-topology.mjs';
 import { setupRecommendedMcps } from '../../bin/mcp-setup.mjs';
 import { auditMcpAndGovernanceConfigs } from '../../templates/scripts/mcp-config-audit.mjs';
+import {
+  IDE_HOST_MARKERS,
+  detectIdeHostFromMarkers,
+  isDirectCliExecution,
+} from '../../templates/scripts/aegis-modules.mjs';
 
 const STALE_OFFSET_MS = 10000;
 const FRESH_OFFSET_MS = 10000;
@@ -643,5 +648,24 @@ describe('aegis-runtime-core.mjs & Sensores Políglotas 10-Stack (BDD-01, BDD-01
     const auditMidBom = auditMcpAndGovernanceConfigs(targetProj, { touchedFiles: ['.mcp.json'] });
     assert.equal(auditMidBom.ok, false);
     assert.ok(auditMidBom.violations.some((v) => v.message.includes('U+FEFF')));
+  });
+
+  it('Issue #15 BDD-01: IDE_HOST_MARKERS, detectIdeHostFromMarkers e isDirectCliExecution centralizados em aegis-modules.mjs', () => {
+    const hosts = IDE_HOST_MARKERS.map(([name]) => name);
+    assert.deepEqual(hosts, ['claude', 'opencode', 'antigravity', 'codex']);
+
+    const emptyDir = createSandboxDir('aegis-host-empty-');
+    assert.equal(detectIdeHostFromMarkers(emptyDir, {}), '');
+    assert.equal(detectIdeHostFromMarkers(emptyDir, { CODEX_CLI: '1' }), 'codex');
+
+    const claudeDir = createSandboxDir('aegis-host-claude-');
+    fs.writeFileSync(path.join(claudeDir, 'CLAUDE.md'), '# Claude\n', 'utf8');
+    assert.equal(detectIdeHostFromMarkers(claudeDir, {}), 'claude');
+
+    const selfUrl = import.meta.url;
+    const selfPath = path.resolve('tests/governance/runtime-core.test.mjs');
+    assert.equal(isDirectCliExecution(selfUrl, selfPath), true);
+    assert.equal(isDirectCliExecution(selfUrl, ''), false);
+    assert.equal(isDirectCliExecution(selfUrl, path.resolve('package.json')), false);
   });
 });

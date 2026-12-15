@@ -8,7 +8,7 @@
 [![Node >= 20](https://img.shields.io/badge/Node.js-%3E%3D20-339933?logo=nodedotjs&logoColor=white)](#início-rápido-30-segundos)
 [![Multi-Agente](https://img.shields.io/badge/Agentes-4%20Hosts%20Tier%201-orange)](#compatibilidade-multi-agente-e-linguagens)
 [![Skills](https://img.shields.io/badge/Agent%20Skills-82%20em%2015%20Hubs-blue)](#por-baixo-do-capô-7-blocos-no-seu-repositório)
-[![Testes](https://img.shields.io/badge/Testes%20de%20Governança-30%20suítes%20·%20244%20verdes-brightgreen)](#comprove-na-prática-custo-zero-de-api)
+[![Testes](https://img.shields.io/badge/Testes%20de%20Governança-30%20suítes%20·%20247%20verdes-brightgreen)](#comprove-na-prática-custo-zero-de-api)
 [![Dogfooding](https://img.shields.io/badge/Dogfooding-Governado%20pelo%20pr%C3%B3prio%20Aegis-success)](#comprove-na-prática-custo-zero-de-api)
 
 [Início Rápido](#-início-rápido-30-segundos) · [Como Funciona](#-como-funciona-o-ciclo-de-6-etapas) · [Por Baixo do Capô](#-por-baixo-do-capô-7-blocos-no-seu-repositório) · [Comprove na Prática](#-comprove-na-prática-custo-zero-de-api) · [Slides Interativos](#-apresentação-interativa) · [🇺🇸 English](README.md)
@@ -122,7 +122,7 @@ node scripts/simulate-efficacy.mjs
 ```
 
 Também incluído:
-- **Suíte de Testes de Governança (24 arquivos, 30 suítes, 244 testes):** `npm test`
+- **Suíte de Testes de Governança (24 arquivos, 30 suítes, 247 testes):** `npm test`
 - **Sincronização Auditada de Skills Externas (com confirmação interativa em falhas):** `npm run sync:skills`
 - **Benchmark A/B com LLM Real (`Sem Aegis` vs. `Com Aegis v2`):** `GEMINI_API_KEY="<SUA_CHAVE>" node scripts/benchmark-ab.mjs`
 - **Benchmark A/B Empírico de Sprint Completo (`benchmarks/billflow-ab/`):** 6 pedidos em linguagem humana real em repositório TypeScript *strict* (`Vanilla` vs. `Aegis v2.4.0` B2 — `5/5` no oráculo oculto, `30/30` testes, `2/2` alinhamentos `interview-me`, `1` violação Clean Code vs. `5`, e `\$0.0515`/portão Goldfish com Prefixo Estático) — veja [`benchmarks/billflow-ab/RESULTS.md`](benchmarks/billflow-ab/RESULTS.md)

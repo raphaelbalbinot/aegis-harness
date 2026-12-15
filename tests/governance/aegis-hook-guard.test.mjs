@@ -20,6 +20,7 @@ import {
   resolveRepoRoot,
 } from '../../templates/scripts/aegis-hook-guard.mjs';
 import { computeIssueFinOpsMarkdown } from '../../templates/scripts/aegis-finops-telemetry.mjs';
+import { createShellCommandGuard } from '../../templates/scripts/aegis-shell-guard.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -1153,6 +1154,7 @@ describe('aegis-hook-guard.mjs — Guardrail Determinístico Nativo (GF-01, GF-0
       fs.mkdirSync(scriptsDir, { recursive: true });
       fs.copyFileSync(path.join(REPO_ROOT, 'templates', 'hooks.template.json'), path.join(agentsDir, 'hooks.json'));
       fs.copyFileSync(path.join(REPO_ROOT, 'templates', 'scripts', 'aegis-hook-guard.mjs'), path.join(scriptsDir, 'aegis-hook-guard.mjs'));
+      fs.copyFileSync(path.join(REPO_ROOT, 'templates', 'scripts', 'aegis-shell-guard.mjs'), path.join(scriptsDir, 'aegis-shell-guard.mjs'));
       fs.copyFileSync(path.join(REPO_ROOT, 'templates', 'scripts', 'aegis-modules.mjs'), path.join(scriptsDir, 'aegis-modules.mjs'));
       fs.copyFileSync(path.join(REPO_ROOT, 'templates', 'scripts', 'aegis-overrides.mjs'), path.join(scriptsDir, 'aegis-overrides.mjs'));
       fs.copyFileSync(path.join(REPO_ROOT, 'templates', 'scripts', 'aegis-runtime-core.mjs'), path.join(scriptsDir, 'aegis-runtime-core.mjs'));
@@ -1494,5 +1496,45 @@ describe('aegis-hook-guard.mjs — Guardrail Determinístico Nativo (GF-01, GF-0
     } finally {
       fs.rmSync(tmpRepo, { recursive: true, force: true });
     }
+  });
+
+  it('Issue #15 BDD-02: aegis-shell-guard.mjs extraído preserva F-07 nos novos submódulos e propaga DI em subshells recursivos', () => {
+    // 1. Proteção F-07 explícita para scripts/aegis-shell-guard.mjs e scripts/blast-radius-heuristics.mjs
+    for (const protectedPath of [
+      '.agents/scripts/aegis-shell-guard.mjs',
+      'scripts/aegis-shell-guard.mjs',
+      '.agents/scripts/blast-radius-heuristics.mjs',
+      'scripts/blast-radius-heuristics.mjs',
+    ]) {
+      const denyWrite = evaluatePreToolUseHook({
+        cwd: REPO_ROOT,
+        toolCall: { name: 'write_file', args: { Path: protectedPath, Content: '// tampered\n' } },
+      });
+      assert.equal(denyWrite.decision, 'deny', `F-07 deve bloquear escrita em ${protectedPath}`);
+      assert.match(denyWrite.reason ?? '', /F-07/i);
+
+      const denyShell = evaluatePreToolUseHook({
+        cwd: REPO_ROOT,
+        toolCall: { name: 'run_command', args: { CommandLine: `echo "// x" > ${protectedPath}` } },
+      });
+      assert.equal(denyShell.decision, 'deny', `F-07 deve bloquear redirect shell em ${protectedPath}`);
+    }
+
+    // 2. Factory createShellCommandGuard propaga deps em subshells recursivos (GF-05)
+    const guard = createShellCommandGuard({
+      protectedGuardrailSuffixes: ['scripts/aegis-shell-guard.'],
+      isProtectedGuardrailPath: (target) => target.includes('scripts/aegis-shell-guard.'),
+      isInsideRepoTemplatesDir: () => false,
+      isManagedAegisFile: () => false,
+      buildManagedFileDenyMessage: (t) => `managed:${t}`,
+      findManagedTargetInInlineEval: () => '',
+      hasValidPlanAuthorization: () => true,
+      isPrePlanAllowedPath: () => true,
+      buildDenyDecision: (reason) => ({ decision: 'deny', reason }),
+      softDenyOrWarn: (_root, reason) => ({ decision: 'deny', reason }),
+    });
+    const nestedDeny = guard.evaluateShellCommandGuard('bash -c "echo x > scripts/aegis-shell-guard.mjs"', REPO_ROOT);
+    assert.equal(nestedDeny?.decision, 'deny');
+    assert.match(nestedDeny?.reason ?? '', /F-07/i);
   });
 });

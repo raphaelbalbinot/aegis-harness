@@ -11,9 +11,10 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import {
   DEFAULT_ENFORCEMENT_MODE,
+  detectIdeHostFromMarkers,
+  isDirectCliExecution,
   isOptionalModuleEnabled,
   readEnforcementMode,
   resolveEnforcementMode,
@@ -36,13 +37,6 @@ import {
 
 const BYTES_PER_KB = 1024;
 const SHORT_SHA_LEN = 8;
-
-const IDE_HOST_MARKERS = [
-  ['claude', ['.claude', 'CLAUDE.md'], 'CLAUDE_CODE'],
-  ['opencode', ['.opencode', 'opencode.json'], 'OPENCODE'],
-  ['antigravity', ['.gemini', '.agents', '.agent'], ''],
-  ['codex', [], 'CODEX_CLI'],
-];
 
 function isExistingDir(absPath) {
   try {
@@ -100,15 +94,8 @@ function inspectHarnessConfig(repoRoot) {
 }
 
 function inspectIdeHost(repoRoot, configuredHost, env = process.env) {
-  let detectedHost = 'unknown';
-  for (const [hostName, markers, envVar] of IDE_HOST_MARKERS) {
-    const hasMarker = markers.some((rel) => fs.existsSync(path.join(repoRoot, rel)));
-    const hasEnv = Boolean(envVar && env[String(envVar)]);
-    if (hasMarker || hasEnv) {
-      detectedHost = String(hostName);
-      break;
-    }
-  }
+  const rawHost = detectIdeHostFromMarkers(repoRoot, env);
+  const detectedHost = rawHost ? rawHost : 'unknown';
   const agentDir = resolveAgentDir(repoRoot);
   return {
     configuredHost: configuredHost || 'auto',
@@ -476,19 +463,6 @@ export function runDoctorCli(argv = process.argv.slice(2)) {
   return report;
 }
 
-function normalizeEntryPath(filePath) {
-  try {
-    const real = typeof fs.realpathSync.native === 'function' ? fs.realpathSync.native(filePath) : fs.realpathSync(filePath);
-    return process.platform === 'win32' ? real.toLowerCase() : real;
-  } catch {
-    const resolved = path.resolve(filePath);
-    return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
-  }
-}
-
-const isDirectMain = Boolean(
-  process.argv[1] && normalizeEntryPath(process.argv[1]) === normalizeEntryPath(fileURLToPath(import.meta.url)),
-);
-if (isDirectMain) {
+if (isDirectCliExecution(import.meta.url, process.argv[1])) {
   runDoctorCli();
 }

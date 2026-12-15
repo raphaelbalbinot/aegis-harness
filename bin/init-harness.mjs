@@ -35,7 +35,14 @@ import {
 } from './lib/upgrade-diff.mjs';
 import { discoverWorkspaceDirs } from '../templates/scripts/aegis-project-topology.mjs';
 import { readHeadShaOrUnborn, resolveGitDirs } from '../templates/scripts/aegis-runtime-core.mjs';
-import { DEFAULT_ENFORCEMENT_MODE, DEFAULT_OPTIONAL_MODULES, resolveEffectiveModules, resolveEnforcementMode } from '../templates/scripts/aegis-modules.mjs';
+import {
+  DEFAULT_ENFORCEMENT_MODE,
+  DEFAULT_OPTIONAL_MODULES,
+  detectIdeHostFromMarkers,
+  isDirectCliExecution,
+  resolveEffectiveModules,
+  resolveEnforcementMode,
+} from '../templates/scripts/aegis-modules.mjs';
 import { writeOnboardingState } from '../templates/scripts/aegis-overrides.mjs';
 import { runDoctorCli } from '../templates/scripts/aegis-doctor.mjs';
 import { verifyThreatSurfaceAndVaccines } from '../templates/scripts/audit-verify.mjs';
@@ -51,12 +58,6 @@ const MAX_TEST_DOMAINS = 8;
 
 const VALID_AGENT_HOSTS = new Set(['antigravity', 'claude', 'codex', 'opencode', 'all']);
 const RETIRED_AGENT_HOSTS = new Set(['kiro', 'cursor']);
-const HOST_MARKERS = [
-  ['claude', ['.claude', 'CLAUDE.md'], 'CLAUDE_CODE'],
-  ['opencode', ['.opencode', 'opencode.json'], 'OPENCODE'],
-  ['antigravity', ['.gemini', '.agents', '.agent'], ''],
-  ['codex', [], 'CODEX_CLI'],
-];
 const JS_FRAMEWORK_LABELS = [
   ['next', 'Next.js'],
   ['react', 'React'],
@@ -151,12 +152,8 @@ function parseCliOptions(argv) {
 export function detectAgentHost(targetDir, requestedAgent = 'auto', env = process.env) {
   const normalized = String(requestedAgent ?? 'auto').toLowerCase();
   if (VALID_AGENT_HOSTS.has(normalized)) return normalized;
-  for (const [hostName, markers, envVar] of HOST_MARKERS) {
-    const markerFound = markers.some((rel) => fs.existsSync(path.join(targetDir, rel)));
-    const envActive = envVar ? Boolean(env[envVar]) : false;
-    if (markerFound || envActive) return String(hostName);
-  }
-  return 'all';
+  const detected = detectIdeHostFromMarkers(targetDir, env);
+  return detected ? detected : 'all';
 }
 
 function copyFileIfAllowed(srcFile, destFile, force = false) {
@@ -1046,16 +1043,6 @@ async function runBootstrapCli() {
   if (optionalToolsHint) cliPrint(optionalToolsHint);
 }
 
-function normalizeCliEntryPath(filePath) {
-  try {
-    const real = typeof fs.realpathSync.native === 'function' ? fs.realpathSync.native(filePath) : fs.realpathSync(filePath);
-    return process.platform === 'win32' ? real.toLowerCase() : real;
-  } catch {
-    const resolved = path.resolve(filePath);
-    return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
-  }
-}
-
-if (process.argv[1] && normalizeCliEntryPath(process.argv[1]) === normalizeCliEntryPath(__filename)) {
+if (isDirectCliExecution(import.meta.url, process.argv[1])) {
   await runBootstrapCli();
 }

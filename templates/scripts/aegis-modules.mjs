@@ -8,7 +8,15 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { readActiveWarnOverride } from './aegis-overrides.mjs';
+
+export const IDE_HOST_MARKERS = Object.freeze([
+  Object.freeze(['claude', Object.freeze(['.claude', 'CLAUDE.md']), 'CLAUDE_CODE']),
+  Object.freeze(['opencode', Object.freeze(['.opencode', 'opencode.json']), 'OPENCODE']),
+  Object.freeze(['antigravity', Object.freeze(['.gemini', '.agents', '.agent']), '']),
+  Object.freeze(['codex', Object.freeze([]), 'CODEX_CLI']),
+]);
 
 export const DEFAULT_ENFORCEMENT_MODE = 'enforce';
 export const VALID_ENFORCEMENT_MODES = Object.freeze(['enforce', 'warn']);
@@ -133,4 +141,47 @@ export function readGoldfishStrictSchema(repoRoot) {
   } catch {
     return false;
   }
+}
+
+/**
+ * Detecta o host agêntico Tier 1 (`claude` | `opencode` | `antigravity` | `codex`) a partir de marcadores no projeto ou variáveis de ambiente.
+ * Retorna `''` quando nenhum marcador é encontrado, permitindo fallback contextual (`'all'` ou `'unknown'`).
+ * Exemplo: detectIdeHostFromMarkers(repoRoot, process.env)
+ * @param {string} targetDir
+ * @param {Record<string, string | undefined>} [env]
+ * @returns {string}
+ */
+export function detectIdeHostFromMarkers(targetDir, env = process.env) {
+  for (const [hostName, markers, envVar] of IDE_HOST_MARKERS) {
+    const markerFound = markers.some((rel) => fs.existsSync(path.join(targetDir, rel)));
+    const envActive = Boolean(envVar && env[String(envVar)]);
+    if (markerFound || envActive) return String(hostName);
+  }
+  return '';
+}
+
+function normalizeEntryComparePath(filePath) {
+  try {
+    const real = typeof fs.realpathSync.native === 'function' ? fs.realpathSync.native(filePath) : fs.realpathSync(filePath);
+    return process.platform === 'win32' ? real.toLowerCase() : real;
+  } catch (err) {
+    if (process.env.AEGIS_DEBUG === '1') {
+      process.stderr.write(`${JSON.stringify({ event: 'cli_entry_realpath_fallback', filePath, error: String(err) })}\n`);
+    }
+    const resolved = path.resolve(filePath);
+    return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+  }
+}
+
+/**
+ * Verifica de forma multiplataforma (Windows case-insensitive + symlinks/junctions) se o módulo ESM foi invocado diretamente como CLI.
+ * Exemplo: if (isDirectCliExecution(import.meta.url)) runCli();
+ * @param {string} importMetaUrl
+ * @param {string} [argv1]
+ * @returns {boolean}
+ */
+export function isDirectCliExecution(importMetaUrl, argv1 = process.argv[1]) {
+  if (!argv1 || !importMetaUrl) return false;
+  const selfPath = importMetaUrl.startsWith('file:') ? fileURLToPath(importMetaUrl) : importMetaUrl;
+  return normalizeEntryComparePath(argv1) === normalizeEntryComparePath(selfPath);
 }

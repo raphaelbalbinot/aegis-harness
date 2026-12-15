@@ -17,6 +17,7 @@ import {
   recordBlastRadiusStamp,
   resolveDefaultRootDir,
 } from '../../templates/scripts/blast-radius.mjs';
+import { classifyTargetContext } from '../../templates/scripts/blast-radius-heuristics.mjs';
 import { execFileSync, spawnSync } from 'node:child_process';
 
 /**
@@ -686,6 +687,38 @@ describe('blast-radius.mjs — Arquivos Novos Planejados (--new / plannedNewFile
       });
       assert.equal(humanRun.status, 0, `Saída humana deveria passar: ${humanRun.stderr}`);
       assert.match(humanRun.stdout, /NOVO PLANEJADO/);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('17. Issue #15 BDD-03: blast-radius-heuristics.mjs decompõe heurísticas/formatadores preservando 100% da API pública e CLI --compact', () => {
+    const tmpDir = createGitTempRepo({
+      'src/auth/guard.ts': 'export const ok = true;\n',
+      'src/utils/leaf.ts': 'export const leaf = 1;\n',
+    });
+    try {
+      const ctx = classifyTargetContext({
+        foundNorm: 'src/auth/guard.ts',
+        isTest: false,
+        repoRoot: tmpDir,
+        directConsumers: [],
+        transitiveCount: 0,
+      });
+      assert.equal(ctx.securitySurfaceTouched, true);
+      assert.equal(ctx.governanceAxis, 'B_SECURITY_HARDENING');
+      assert.deepEqual(ctx.relatedDocs, ['workspace/kb/THREAT_MODEL.md']);
+      assert.equal(ctx.riskLevel, 'LOW');
+
+      const compactRun = spawnSync(
+        process.execPath,
+        [BLAST_RADIUS_SCRIPT, 'src/utils/leaf.ts', '--json', '--compact'],
+        { cwd: tmpDir, encoding: 'utf8' }
+      );
+      assert.equal(compactRun.status, 0, `CLI --compact deve sair com 0: ${compactRun.stderr}`);
+      const parsed = JSON.parse(compactRun.stdout);
+      assert.equal(parsed.ceremonyTier, 'XS_EXPRESS');
+      assert.equal(parsed.target, 'src/utils/leaf.ts');
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
