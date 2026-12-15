@@ -11,6 +11,7 @@ import { buildLivingDocsAuditSection, checkDiagramSourcesStaleness, checkLivingD
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const MIN_WORKFLOW_USES_COUNT = 2;
 const MAX_AGENTS_MD_BYTES = 6000;
+const MAX_AGENTS_TEMPLATE_BYTES = 5200;
 const EXPECTED_SOURCE_DIRS = [
   'bin',
   'templates/scripts',
@@ -273,11 +274,11 @@ describe('Living Docs Governance — Estado Atual In-Place (Anti-Tripona & Stale
     }
   });
 
-  it('Cenário 10: BDD-02 (ACH-05) — AGENTS.md e template roteiam os 7 módulos de .agents/rules/ abaixo de 6144 bytes UTF-8', () => {
-    for (const relPath of ['AGENTS.md', 'templates/AGENTS.template.md']) {
-      const content = fs.readFileSync(path.join(REPO_ROOT, relPath), 'utf8');
+  it('Cenário 10: BDD-02 (ACH-05) — AGENTS.md (< 6 KB) e template (<= 5,2 KB) roteiam os 7 módulos de .agents/rules/', () => {
+    for (const [relPath, maxBytes] of [['AGENTS.md', MAX_AGENTS_MD_BYTES], ['templates/AGENTS.template.md', MAX_AGENTS_TEMPLATE_BYTES]]) {
+      const content = fs.readFileSync(path.join(REPO_ROOT, String(relPath)), 'utf8');
       const byteSize = Buffer.byteLength(content, 'utf8');
-      assert.ok(byteSize < MAX_AGENTS_MD_BYTES, `${relPath} excedeu 6 KB: ${byteSize} bytes`);
+      assert.ok(byteSize <= Number(maxBytes), `${relPath} excedeu teto de ${maxBytes} B: ${byteSize} bytes`);
       for (const modPath of EXPECTED_RULE_MODULES) {
         assert.ok(content.includes(modPath), `${relPath} deve rotear ${modPath}`);
       }

@@ -24,7 +24,12 @@ import {
   readActiveWarnOverride,
   readOnboardingState,
 } from './aegis-overrides.mjs';
-import { MAX_RULE_FILE_BYTES, MAX_SINGLE_RULE_FILE_BYTES, checkRuleFilesBudget } from './aegis-hook-guard.mjs';
+import {
+  MAX_ONDEMAND_RULE_FILE_BYTES,
+  MAX_RULE_FILE_BYTES,
+  MAX_SINGLE_RULE_FILE_BYTES,
+  checkRuleFilesBudget,
+} from './aegis-hook-guard.mjs';
 import {
   computeWorkspaceBlobMap,
   listDirtyRelPaths,
@@ -247,7 +252,7 @@ function collectConfigAndHookRemediations({ harnessConfig, gitHooks, modules, ru
     list.push({
       code: 'RULE_BUDGET_EXCEEDED',
       severity: 'blocker',
-      message: ruleBudget.error ?? 'Orçamento de regras excedido (teto 22 KB cumulativo / 6 KB por arquivo).',
+      message: ruleBudget.error ?? 'Orçamento de regras excedido (teto 22 KB always-on / 6 KB raiz / 8 KB sob demanda).',
       command: `node ${scriptsPrefix}/aegis-hook-guard.mjs --check-rules`,
     });
   }
@@ -318,8 +323,11 @@ function inspectRuleBudget(repoRoot) {
   return {
     ok: budgetRaw.ok,
     totalBytes: budgetRaw.bytes,
+    alwaysOnBytes: budgetRaw.alwaysOnBytes,
+    onDemandBytes: budgetRaw.onDemandBytes,
     maxBytes: MAX_RULE_FILE_BYTES,
     maxFileBytes: MAX_SINGLE_RULE_FILE_BYTES,
+    maxOnDemandBytes: budgetRaw.maxOnDemandBytes ?? MAX_ONDEMAND_RULE_FILE_BYTES,
     violations: budgetRaw.violations,
     error: budgetRaw.error ?? null,
   };
@@ -400,6 +408,15 @@ function formatOperationalStatusLines(report) {
   return extra;
 }
 
+function formatRuleBudgetLine(ruleBudget) {
+  const alwaysOnKb = ((ruleBudget.alwaysOnBytes ?? ruleBudget.totalBytes) / BYTES_PER_KB).toFixed(1);
+  const maxKb = (ruleBudget.maxBytes / BYTES_PER_KB).toFixed(0);
+  const maxFileKb = ((ruleBudget.maxFileBytes ?? MAX_SINGLE_RULE_FILE_BYTES) / BYTES_PER_KB).toFixed(0);
+  const maxOnDemandKb = ((ruleBudget.maxOnDemandBytes ?? MAX_ONDEMAND_RULE_FILE_BYTES) / BYTES_PER_KB).toFixed(0);
+  const icon = ruleBudget.ok ? '✔' : '✖';
+  return `   Orçamento de Regras: ${icon} ${alwaysOnKb} KB always-on / teto ${maxKb} KB (AGENTS/regras <= ${maxFileKb} KB/arq, sob demanda <= ${maxOnDemandKb} KB/arq)`;
+}
+
 /**
  * Formata o diagnóstico do `runDoctor` em 1 tela compacta legível no terminal.
  * Exemplo: process.stdout.write(formatDoctorReport(runDoctor()));
@@ -408,9 +425,6 @@ function formatOperationalStatusLines(report) {
 export function formatDoctorReport(report) {
   const statusIcon = report.healthy ? '✔ SAUDÁVEL' : '⚠ ATENÇÃO / BLOQUEIOS ATIVOS';
   const shortHead = report.stamps.headSha ? report.stamps.headSha.slice(0, SHORT_SHA_LEN) : 'n/a';
-  const budgetKb = (report.ruleBudget.totalBytes / BYTES_PER_KB).toFixed(1);
-  const maxKb = (report.ruleBudget.maxBytes / BYTES_PER_KB).toFixed(0);
-  const maxFileKb = ((report.ruleBudget.maxFileBytes ?? MAX_SINGLE_RULE_FILE_BYTES) / BYTES_PER_KB).toFixed(0);
   const hookMode = report.gitHooks.isHusky ? 'Husky' : 'Git';
   const activeModules = Object.entries(report.modules).map(([k, v]) => `${k}=${v ? 'ON' : 'OFF'}`).join(' | ');
   const stampSummary = [
@@ -429,7 +443,7 @@ export function formatDoctorReport(report) {
     `   Carimbos (${report.stamps.status}): ${stampSummary}${tierSuffix}`,
     `   Módulos Opt-in: ${activeModules}`,
     ...formatOperationalStatusLines(report),
-    `   Orçamento de Regras: ${report.ruleBudget.ok ? '✔' : '✖'} ${budgetKb} KB / teto ${maxKb} KB (AGENTS/regras <= ${maxFileKb} KB/arq)`,
+    formatRuleBudgetLine(report.ruleBudget),
     ...formatRemediationLines(report.remediations),
   ];
   return `${lines.join('\n')}\n`;

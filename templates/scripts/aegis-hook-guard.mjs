@@ -34,7 +34,9 @@ export {
 
 const BYTES_PER_KB = 1024;
 const SINGLE_RULE_BUDGET_KB = 6;
+const ONDEMAND_RULE_BUDGET_KB = 8;
 const RULE_BUDGET_KB = 22;
+const RULE_ONDEMAND_TRIGGER_RE = /^\s*trigger\s*:\s*(?:['"])?(model_decision|glob)(?:['"])?\s*(?:#.*)?$/i;
 const SKILLS_WARN_TOKEN_THRESHOLD = 16000;
 const CHARS_PER_TOKEN_ESTIMATE = 4;
 const DRAFT_HEADER_LINES = 5;
@@ -47,6 +49,7 @@ const MANAGED_SURFACE_RE = /^(?:AGENTS\.md|CLAUDE\.md|\.agents?\/rules\/[^/]+\.m
 const INLINE_MANAGED_CANDIDATE_RE = /[A-Za-z0-9_./\\:-]*(?:AGENTS\.md|CLAUDE\.md|\.agents?[/\\]rules[/\\][^\s"'`();,]+|\.github[/\\]ISSUE_TEMPLATE[/\\][^\s"'`();,]+)/gi;
 
 export const MAX_SINGLE_RULE_FILE_BYTES = SINGLE_RULE_BUDGET_KB * BYTES_PER_KB;
+export const MAX_ONDEMAND_RULE_FILE_BYTES = ONDEMAND_RULE_BUDGET_KB * BYTES_PER_KB;
 export const MAX_RULE_FILE_BYTES = RULE_BUDGET_KB * BYTES_PER_KB;
 
 const PROTECTED_GUARDRAIL_SUFFIXES = [
@@ -193,11 +196,37 @@ function listMarkdownRuleFiles(absFolder) {
 
 function collectRuleBudgetCandidates(repoRoot) {
   return [
-    { file: path.join(repoRoot, 'AGENTS.md'), kind: 'agents_root' },
-    { file: path.join(repoRoot, 'docs', 'rules.md'), kind: 'rule_module' },
-    ...listMarkdownRuleFiles(path.join(repoRoot, '.agents/rules')).map((file) => ({ file, kind: 'rule_module' })),
-    ...listMarkdownRuleFiles(path.join(repoRoot, '.agent/rules')).map((file) => ({ file, kind: 'rule_module' })),
+    { file: path.join(repoRoot, 'AGENTS.md'), kind: 'agents_root', canBeOnDemand: false },
+    { file: path.join(repoRoot, 'docs', 'rules.md'), kind: 'rule_module', canBeOnDemand: false },
+    ...listMarkdownRuleFiles(path.join(repoRoot, '.agents/rules')).map((file) => ({ file, kind: 'rule_module', canBeOnDemand: true })),
+    ...listMarkdownRuleFiles(path.join(repoRoot, '.agent/rules')).map((file) => ({ file, kind: 'rule_module', canBeOnDemand: true })),
   ];
+}
+
+function readRuleFrontmatterTrigger(absFile) {
+  let header = '';
+  try {
+    header = readFileHeaderBytes(absFile, MANAGED_HEADER_READ_BYTES).replace(/^\uFEFF/, '');
+  } catch {
+    return '';
+  }
+  const lines = header.split(/\r?\n/);
+  if ((lines[0] ?? '').trim() !== '---') return '';
+  let trigger = '';
+  for (let i = 1; i < lines.length; i += 1) {
+    const trimmed = lines[i].trim();
+    if (trimmed === '---' || trimmed === '...') return trigger;
+    const match = RULE_ONDEMAND_TRIGGER_RE.exec(lines[i]);
+    if (match) trigger = match[1].toLowerCase();
+  }
+  return '';
+}
+
+function classifyRuleCandidate(candidate) {
+  if (candidate.canBeOnDemand && readRuleFrontmatterTrigger(candidate.file)) {
+    return { kind: 'rule_module_ondemand', isOnDemand: true };
+  }
+  return { kind: candidate.kind, isOnDemand: false };
 }
 
 function buildRuleBudgetViolation({ file, size, limit, kind }) {
@@ -206,37 +235,44 @@ function buildRuleBudgetViolation({ file, size, limit, kind }) {
     return { file, size, limit, kind, message: `AGENTS.md excede teto individual de ${limitKb} KB (${size} bytes).` };
   }
   if (kind === 'cumulative_budget') {
-    return { file, size, limit, kind, message: `Soma cumulativa de regras excede teto de ${limitKb} KB (${size} bytes).` };
+    return { file, size, limit, kind, message: `Soma cumulativa de regras always-on excede teto de ${limitKb} KB (${size} bytes).` };
+  }
+  if (kind === 'rule_module_ondemand') {
+    return { file, size, limit, kind, message: `Módulo de regra sob demanda excede teto individual de ${limitKb} KB (${size} bytes).` };
   }
   return { file, size, limit, kind, message: `Módulo de regra excede teto individual de ${limitKb} KB (${size} bytes).` };
 }
 
 /**
- * Verifica os três tetos constitucionais: AGENTS.md <= 6 KB, cada regra modular <= 6 KB e soma cumulativa <= 22 KB.
+ * Verifica os tetos constitucionais: AGENTS.md <= 6 KB, regras always-on <= 6 KB/arq (soma <= 22 KB) e regras sob demanda <= 8 KB/arq.
  * Exemplo: const res = checkRuleFilesBudget(process.cwd());
  * @param {string} repoRoot
  * @param {number} [maxBytes]
  */
 export function checkRuleFilesBudget(repoRoot, maxBytes = MAX_RULE_FILE_BYTES) {
   const maxFileBytes = Math.min(MAX_SINGLE_RULE_FILE_BYTES, maxBytes);
+  const maxOnDemandBytes = Math.min(MAX_ONDEMAND_RULE_FILE_BYTES, maxBytes);
   /** @type {Array<{ file: string; size: number; limit: number; kind: string; message: string }>} */
   const violations = [];
   let totalBytes = 0;
+  let alwaysOnBytes = 0;
+  let onDemandBytes = 0;
   for (const candidate of collectRuleBudgetCandidates(repoRoot)) {
     if (!fs.existsSync(candidate.file)) continue;
     const size = fs.statSync(candidate.file).size;
+    const { kind, isOnDemand } = classifyRuleCandidate(candidate);
     totalBytes += size;
-    if (size > maxFileBytes) {
-      violations.push(buildRuleBudgetViolation({ file: candidate.file, size, limit: maxFileBytes, kind: candidate.kind }));
-    }
+    if (isOnDemand) onDemandBytes += size;
+    else alwaysOnBytes += size;
+    const limit = isOnDemand ? maxOnDemandBytes : maxFileBytes;
+    if (size > limit) violations.push(buildRuleBudgetViolation({ file: candidate.file, size, limit, kind }));
   }
-  if (totalBytes > maxBytes && !violations.some((v) => v.size > maxBytes)) {
-    violations.push(buildRuleBudgetViolation({ file: '<cumulative>', size: totalBytes, limit: maxBytes, kind: 'cumulative_budget' }));
+  const hasAlwaysOnExceedingMax = violations.some((v) => v.kind !== 'rule_module_ondemand' && v.size > maxBytes);
+  if (alwaysOnBytes > maxBytes && !hasAlwaysOnExceedingMax) {
+    violations.push(buildRuleBudgetViolation({ file: '<cumulative>', size: alwaysOnBytes, limit: maxBytes, kind: 'cumulative_budget' }));
   }
-  if (violations.length > 0) {
-    return { ok: false, bytes: totalBytes, maxBytes, maxFileBytes, violations, error: violations[0].message };
-  }
-  return { ok: true, bytes: totalBytes, maxBytes, maxFileBytes, violations: [] };
+  const base = { bytes: totalBytes, alwaysOnBytes, onDemandBytes, maxBytes, maxFileBytes, maxOnDemandBytes, violations };
+  return violations.length > 0 ? { ok: false, ...base, error: violations[0].message } : { ok: true, ...base };
 }
 
 function addSubdirEntries(dirPath, targetSet) {

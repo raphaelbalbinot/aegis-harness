@@ -253,12 +253,22 @@ describe('BDD-04 — Comando aegis doctor / status (motor autocontido + CLI)', (
     assert.match(text, /Carimbos/i);
     assert.match(text, /Módulos Opt-in/i);
     assert.match(text, /Orçamento de Regras/i);
+    assert.match(text, /always-on/i);
     assert.match(text, /teto 22 KB/i);
     assert.match(text, /6 KB\/arq/i);
+    assert.match(text, /8 KB\/arq/i);
     assert.match(text, /review\.mjs/i);
 
     const rulesDir = path.join(repoDir, '.agents', 'rules');
     fs.mkdirSync(rulesDir, { recursive: true });
+    for (let i = 1; i <= 4; i += 1) {
+      fs.writeFileSync(path.join(rulesDir, `ondemand-${i}.md`), `---\ntrigger: model_decision\n---\n${'O'.repeat(6500)}`, 'utf8');
+    }
+    const onDemandOkReport = runDoctor(repoDir);
+    assert.equal(onDemandOkReport.ruleBudget.ok, true);
+    assert.ok(onDemandOkReport.ruleBudget.alwaysOnBytes <= MAX_RULE_FILE_BYTES);
+    assert.ok(onDemandOkReport.ruleBudget.totalBytes > MAX_RULE_FILE_BYTES);
+
     for (let i = 1; i <= 5; i += 1) {
       fs.writeFileSync(path.join(rulesDir, `project-${i}.md`), 'R'.repeat(4800), 'utf8');
     }

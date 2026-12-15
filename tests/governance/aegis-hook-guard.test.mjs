@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 import {
   DELETED_BLOB_SHA,
+  MAX_ONDEMAND_RULE_FILE_BYTES,
   MAX_RULE_FILE_BYTES,
   checkRuleFilesBudget,
   checkSkillsFrontmatterBudget,
@@ -40,7 +41,7 @@ describe('aegis-hook-guard.mjs — Guardrail Determinístico Nativo (GF-01, GF-0
       tplBytes <= MAX_RULE_FILE_BYTES,
       `templates/AGENTS.template.md (${tplBytes} B) deve ter <= ${MAX_RULE_FILE_BYTES} B`
     );
-    const MAX_COMPACT_CONSTITUTION_BYTES = 6000;
+    const MAX_COMPACT_CONSTITUTION_BYTES = 5200;
     const tplText = fs.readFileSync(tplPath, 'utf8');
     assert.ok(tplBytes <= MAX_COMPACT_CONSTITUTION_BYTES, `templates/AGENTS.template.md v2 (${tplBytes} B) deve ser enxuto (<= ${MAX_COMPACT_CONSTITUTION_BYTES} B)`);
     assert.match(tplText, /## 🧭 0\. Roteamento Modular/);
@@ -104,6 +105,56 @@ describe('aegis-hook-guard.mjs — Guardrail Determinístico Nativo (GF-01, GF-0
       fs.rmSync(tmpAgents, { recursive: true, force: true });
       fs.rmSync(tmpModule, { recursive: true, force: true });
       fs.rmSync(tmpCumulative, { recursive: true, force: true });
+    }
+  });
+
+  it('Cenário 1d: BDD-02 — checkRuleFilesBudget separa always-on (<= 22 KB) de on-demand (trigger: model_decision|glob <= 8 KB/arq)', () => {
+    const tmpOk = createTempWorkspace();
+    const tmpOverOnDemand = createTempWorkspace();
+    const tmpBypassAgents = createTempWorkspace();
+    try {
+      const rulesOk = path.join(tmpOk, '.agents', 'rules');
+      fs.mkdirSync(rulesOk, { recursive: true });
+      fs.writeFileSync(path.join(tmpOk, 'AGENTS.md'), 'A'.repeat(5000), 'utf8');
+      for (let i = 1; i <= 5; i += 1) {
+        const header = i % 2 === 0
+          ? '---\ntrigger: "glob" # css/tsx\n---\n'
+          : '\uFEFF---\r\ntrigger: model_decision\r\n---\r\n';
+        fs.writeFileSync(path.join(rulesOk, `mod-${i}.md`), `${header}${'M'.repeat(6500)}`, 'utf8');
+      }
+      const okRes = checkRuleFilesBudget(tmpOk);
+      assert.equal(okRes.ok, true, `Múltiplos on-demand <= 8 KB somando > 22 KB devem passar: ${okRes.error ?? ''}`);
+      assert.equal(okRes.alwaysOnBytes, 5000);
+      assert.ok(okRes.bytes > MAX_RULE_FILE_BYTES);
+      assert.equal(okRes.maxOnDemandBytes, MAX_ONDEMAND_RULE_FILE_BYTES);
+
+      const rulesOver = path.join(tmpOverOnDemand, '.agents', 'rules');
+      fs.mkdirSync(rulesOver, { recursive: true });
+      fs.writeFileSync(path.join(tmpOverOnDemand, 'AGENTS.md'), '# Ok\n', 'utf8');
+      fs.writeFileSync(
+        path.join(rulesOver, 'huge-ondemand.md'),
+        `---\ntrigger: model_decision\n---\n${'X'.repeat(MAX_ONDEMAND_RULE_FILE_BYTES + 100)}`,
+        'utf8',
+      );
+      const overRes = checkRuleFilesBudget(tmpOverOnDemand);
+      assert.equal(overRes.ok, false);
+      assert.equal(overRes.violations.length, 1);
+      assert.equal(overRes.violations[0].kind, 'rule_module_ondemand');
+      assert.match(overRes.error ?? '', /8 KB/i);
+
+      // GF-02: AGENTS.md nunca pode virar on-demand mesmo com frontmatter trigger: model_decision
+      fs.writeFileSync(
+        path.join(tmpBypassAgents, 'AGENTS.md'),
+        `---\ntrigger: model_decision\n---\n${'Z'.repeat(6200)}`,
+        'utf8',
+      );
+      const bypassRes = checkRuleFilesBudget(tmpBypassAgents);
+      assert.equal(bypassRes.ok, false);
+      assert.equal(bypassRes.violations[0].kind, 'agents_root');
+    } finally {
+      fs.rmSync(tmpOk, { recursive: true, force: true });
+      fs.rmSync(tmpOverOnDemand, { recursive: true, force: true });
+      fs.rmSync(tmpBypassAgents, { recursive: true, force: true });
     }
   });
 
