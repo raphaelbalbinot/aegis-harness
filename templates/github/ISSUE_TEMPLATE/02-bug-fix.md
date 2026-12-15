@@ -18,8 +18,8 @@ assignees: []
 ## 🧱 Fatiamento Cirúrgico TDD (`🔴 RED` → `🟢 GREEN` → `🔵 REFACTOR`)
 
 1. 🔴 **RED (Reprodução do Bug):** Escrever teste automatizado que reproduz a falha e comprovar que falha antes da correção.
-2. 🟢 **GREEN (Correção Mínima):** Aplicar correção cirúrgica sem dual-schema legado (Regra 1.12).
-3. 🔵 **REFACTOR & AUDIT:** Executar `audit-verify` e `scripts/review.ps1 -Issue <ID>` até obter `APROVADO`.
+2. 🟢 **GREEN (Correção Mínima):** Aplicar correção cirúrgica sem dual-schema legado.
+3. 🔵 **REFACTOR & AUDIT:** Executar `node .agents/scripts/audit-verify.mjs --prepare-review --issue <ID>` e `node .agents/scripts/review.mjs --verify-goldfish` até obter `APROVADO`.
 
 ---
 

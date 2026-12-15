@@ -11,12 +11,13 @@ Antes de planejar, refatorar ou codificar, obedeça a `AGENTS.md`, `.agents/rule
 
 | Domínio | Módulo | Quando Carregar |
 | :--- | :--- | :--- |
-| **Issues & GitHub/GitLab** | `.agents/rules/issue-workflow.md` | `model_decision`: espelhe plano, feche no `SHIP`, `e2e:checkpoint`, 1 `self` limpo/issue. |
+| **Issues & GitHub/GitLab** | `.agents/rules/issue-workflow.md` | Espelhe plano, feche no `SHIP`, `e2e:checkpoint`, 1 `self`/issue. |
 | **Infra & Persistência** | `.agents/rules/runtime-infra.md` | APIs, workers, subprocessos, DB/storage, containers/serverless. |
 | **Segurança & Threat** | `.agents/rules/security-threat-model.md` | `blast-radius` com `securitySurfaceTouched: true`. |
 | **IA, LLMs & FinOps** | `.agents/rules/ai-finops.md` | Pipelines de IA, prompts, context caching ou custo. |
 | **Frontend & UX Web** | `.agents/rules/web-frontend.md` | HTML/CSS/DOM/JS, `ux-engineering`, a11y, CWV, SEO. |
 | **Debugging & Pesquisa** | `.agents/rules/debugging-tools-research.md` | Bugs (Anti-Guessing), `ast-grep`/`knip`/`Repomix`, web. |
+| **Modos Operacionais** | `.agents/rules/operational-modes.md` | Onboarding, `warn` temporário, baseline e hotfix auditado. |
 
 ---
 

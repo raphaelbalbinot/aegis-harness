@@ -8,7 +8,7 @@
 [![Node >= 20](https://img.shields.io/badge/Node.js-%3E%3D20-339933?logo=nodedotjs&logoColor=white)](#quick-start-30-seconds)
 [![Multi-Agent](https://img.shields.io/badge/Agents-4%20Tier%201%20Hosts-orange)](#works-with-your-ai-agent--stack)
 [![Skills](https://img.shields.io/badge/Agent%20Skills-82%20in%2015%20Hubs-blue)](#under-the-hood-7-blocks-in-your-repo)
-[![Tests](https://img.shields.io/badge/Governance%20Tests-30%20suites%20%C2%B7%20238%20passing-brightgreen)](#verify-it-yourself-zero-api-cost)
+[![Tests](https://img.shields.io/badge/Governance%20Tests-30%20suites%20%C2%B7%20241%20passing-brightgreen)](#verify-it-yourself-zero-api-cost)
 [![Dogfooding](https://img.shields.io/badge/Dogfooding-Self--governed%20by%20Aegis-success)](#verify-it-yourself-zero-api-cost)
 
 [Quick Start](#-quick-start-30-seconds) · [How It Works](#-how-it-works-the-6-stage-cycle) · [Under the Hood](#-under-the-hood-7-blocks-in-your-repo) · [Verify It Yourself](#-verify-it-yourself-zero-api-cost) · [Interactive Slides](#-interactive-presentation) · [🇧🇷 Português](README.pt-BR.md)
@@ -108,7 +108,7 @@ node scripts/simulate-efficacy.mjs
 ```
 
 ```text
-🛡️  AEGIS HARNESS v2.3 — SCORECARD DE EFICÁCIA (SIMULAÇÃO DETERMINÍSTICA)
+🛡️  AEGIS HARNESS v2.4 — SCORECARD DE EFICÁCIA (SIMULAÇÃO DETERMINÍSTICA)
 ✅ 1. Proporcionalidade XS_EXPRESS (Gherkin + 2º Goldfish sem 1º Goldfish)
 ✅ 2. Spec & Blob Drift — Anti-Burla Criptográfico no Commit (GF-01)
 ✅ 3. Superfície de Segurança — FULL_EGM_DAG + mantis-advise + 1º Goldfish (GF-01)
@@ -122,7 +122,7 @@ node scripts/simulate-efficacy.mjs
 ```
 
 Also included:
-- **Governance Test Suite (24 files, 30 suites, 238 tests):** `npm test`
+- **Governance Test Suite (24 files, 30 suites, 241 tests):** `npm test`
 - **Audited Upstream Skill Sync (with interactive security gate):** `npm run sync:skills`
 - **Live LLM A/B Benchmark (Without Aegis vs. With Aegis v2):** `GEMINI_API_KEY="<YOUR_KEY>" node scripts/benchmark-ab.mjs`
 - **Empirical End-to-End Sprint A/B Benchmark (`benchmarks/billflow-ab/`):** 6 real human-language prompts on a strict TypeScript repo (`Vanilla` vs. `Aegis v2.4.0` B2 — `5/5` hidden oracle, `30/30` tests, `2/2` `interview-me` alignments, `1` Clean Code violation vs. `5`, and `\$0.0515`/Goldfish gate with Static Prefix) — see [`benchmarks/billflow-ab/RESULTS.md`](benchmarks/billflow-ab/RESULTS.md)

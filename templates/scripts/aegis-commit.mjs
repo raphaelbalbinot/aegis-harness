@@ -259,7 +259,7 @@ function maybeReleasePlanAfterCommit({ repoRoot, issue }) {
 }
 
 /**
- * Executa o fluxo completo de commit cirúrgico único com telemetria FinOps opcional e suporte a Hotfix Auditado (v2.5.0).
+ * Executa o fluxo completo de commit cirúrgico único com telemetria FinOps opcional e suporte a Hotfix Auditado (v2.4.0).
  * @param {{ repoRoot?: string; message: string; files: string[]; issue?: string; reason?: string; hotfix?: boolean; noPostAuditIssue?: boolean; scenario?: string; noFinops?: boolean; host?: string; brainDir?: string; claudeDir?: string; codexDir?: string; opencodeDir?: string; statePath?: string; historyDocPath?: string; jsonlPath?: string; conversationIds?: string[]; noAutoSync?: boolean; strictPricing?: boolean }} options
  */
 export async function runAegisCommit(options) {

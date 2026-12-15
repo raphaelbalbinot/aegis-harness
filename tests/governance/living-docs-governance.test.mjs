@@ -1,5 +1,6 @@
 // @ts-check
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -9,6 +10,23 @@ import { buildLivingDocsAuditSection, checkDiagramSourcesStaleness, checkLivingD
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const MIN_WORKFLOW_USES_COUNT = 2;
+const MAX_AGENTS_MD_BYTES = 6000;
+const EXPECTED_SOURCE_DIRS = [
+  'bin',
+  'templates/scripts',
+  'scripts',
+  'skills/sovereign/clean-code-audit/scripts',
+  'skills/sovereign/skill-studio/scripts',
+];
+const EXPECTED_RULE_MODULES = [
+  '.agents/rules/issue-workflow.md',
+  '.agents/rules/runtime-infra.md',
+  '.agents/rules/security-threat-model.md',
+  '.agents/rules/ai-finops.md',
+  '.agents/rules/web-frontend.md',
+  '.agents/rules/debugging-tools-research.md',
+  '.agents/rules/operational-modes.md',
+];
 
 function countFileTestMetrics(filePath) {
   let suites = 0;
@@ -234,6 +252,51 @@ describe('Living Docs Governance — Estado Atual In-Place (Anti-Tripona & Stale
     const postCommitPath = path.join(REPO_ROOT, '.git', 'hooks', 'post-commit');
     if (fs.existsSync(postCommitPath)) {
       assert.doesNotMatch(fs.readFileSync(postCommitPath, 'utf8'), /--amend/, '.git/hooks/post-commit não deve conter --amend');
+    }
+  });
+
+  it('Cenário 9: BDD-01 (ACH-04) — dogfooding ativo em harness.config.json (modules, Lockfile Sync e sourceDirs expandido)', () => {
+    const cfg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'harness.config.json'), 'utf8'));
+    assert.equal(cfg.modules?.livingDocs, true, 'modules.livingDocs deve estar ativo');
+    assert.equal(cfg.modules?.hallmark, true, 'modules.hallmark deve estar ativo');
+    assert.deepEqual(cfg.architectureBoundaries?.sourceDirs, EXPECTED_SOURCE_DIRS);
+    assert.deepEqual(cfg.deadCode?.sourceDirs, EXPECTED_SOURCE_DIRS);
+    assert.ok(cfg.gates.some((g) => /check-lockfile-sync\.mjs/.test(String(g.command ?? ''))), 'Gate Lockfile Sync Check obrigatório');
+
+    const doctorRaw = execFileSync(process.execPath, ['templates/scripts/aegis-doctor.mjs', '--json'], { cwd: REPO_ROOT, encoding: 'utf8', shell: false });
+    const doctor = JSON.parse(doctorRaw);
+    assert.equal(doctor.modules?.livingDocs, true);
+    assert.equal(doctor.modules?.hallmark, true);
+
+    for (const script of ['check-lockfile-sync.mjs', 'check-architecture-boundaries.mjs', 'check-dead-code.mjs']) {
+      execFileSync(process.execPath, [path.join('templates', 'scripts', script)], { cwd: REPO_ROOT, stdio: 'pipe', shell: false });
+    }
+  });
+
+  it('Cenário 10: BDD-02 (ACH-05) — AGENTS.md e template roteiam os 7 módulos de .agents/rules/ abaixo de 6144 bytes UTF-8', () => {
+    for (const relPath of ['AGENTS.md', 'templates/AGENTS.template.md']) {
+      const content = fs.readFileSync(path.join(REPO_ROOT, relPath), 'utf8');
+      const byteSize = Buffer.byteLength(content, 'utf8');
+      assert.ok(byteSize < MAX_AGENTS_MD_BYTES, `${relPath} excedeu 6 KB: ${byteSize} bytes`);
+      for (const modPath of EXPECTED_RULE_MODULES) {
+        assert.ok(content.includes(modPath), `${relPath} deve rotear ${modPath}`);
+      }
+    }
+  });
+
+  it('Cenário 11: BDD-03 (ACH-05) — versões uniformizadas em v2.4.0 e templates GitHub sem resíduos .ps1', () => {
+    for (const relPath of ['.agents/rules/operational-modes.md', 'templates/rules/operational-modes.md', 'templates/scripts/aegis-overrides.mjs', 'templates/scripts/aegis-commit.mjs']) {
+      const content = fs.readFileSync(path.join(REPO_ROOT, relPath), 'utf8');
+      assert.doesNotMatch(content, /v2\.5(?:\.0)?\b/, `${relPath} não deve conter rótulo residual v2.5`);
+      assert.match(content, /v2\.4\.0/, `${relPath} deve referenciar v2.4.0`);
+    }
+    for (const relPath of ['README.md', 'README.pt-BR.md']) {
+      assert.doesNotMatch(fs.readFileSync(path.join(REPO_ROOT, relPath), 'utf8'), /AEGIS HARNESS v2\.3/, `${relPath} não deve conter scorecard v2.3`);
+    }
+    for (const relPath of ['templates/github/ISSUE_TEMPLATE/01-feature-slice.md', 'templates/github/ISSUE_TEMPLATE/02-bug-fix.md']) {
+      const tpl = fs.readFileSync(path.join(REPO_ROOT, relPath), 'utf8');
+      assert.doesNotMatch(tpl, /review\.ps1|powershell/i, `${relPath} não deve conter resíduo PowerShell .ps1`);
+      assert.match(tpl, /node \.agents\/scripts\/review\.mjs/, `${relPath} deve usar node .agents/scripts/review.mjs`);
     }
   });
 });

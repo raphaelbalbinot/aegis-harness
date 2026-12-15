@@ -1,14 +1,34 @@
 {
   "language": "javascript",
   "autoSyncStacks": false,
+  "modules": {
+    "livingDocs": true,
+    "hallmark": true
+  },
   "testDomains": ["tests/governance/"],
   "architectureBoundaries": {
-    "sourceDirs": ["bin", "templates/scripts"]
+    "sourceDirs": [
+      "bin",
+      "templates/scripts",
+      "scripts",
+      "skills/sovereign/clean-code-audit/scripts",
+      "skills/sovereign/skill-studio/scripts"
+    ]
   },
   "deadCode": {
-    "sourceDirs": ["bin", "templates/scripts"]
+    "sourceDirs": [
+      "bin",
+      "templates/scripts",
+      "scripts",
+      "skills/sovereign/clean-code-audit/scripts",
+      "skills/sovereign/skill-studio/scripts"
+    ]
   },
   "gates": [
+    {
+      "name": "Lockfile Sync Check",
+      "command": "node templates/scripts/check-lockfile-sync.mjs"
+    },
     {
       "name": "Test Naming Governance",
       "command": "node templates/scripts/check-test-naming-governance.mjs"

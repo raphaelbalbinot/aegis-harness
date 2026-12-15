@@ -3,7 +3,7 @@ trigger: model_decision
 description: "Modos Operacionais via Chat — Onboarding Brownfield, Hotfix Auditado (bloqueia /goal), Modo Observação (warn) temporário e Baseline."
 ---
 <!-- aegis:managed — NÃO edite; customizações em .agents/rules/project-*.md -->
-# 🚦 Modos Operacionais via Chat (Aegis v2.5)
+# 🚦 Modos Operacionais via Chat (Aegis v2.4.0)
 
 Opere scripts do Aegis de forma **100% transparente** (sem pedir comandos internos). Toda ação de relaxamento (`hotfix`, `warn`, baseline) **PAUSA exigindo confirmação humana no chat — bloqueando inclusive `/goal`**.
 

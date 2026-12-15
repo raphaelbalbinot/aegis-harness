@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // @ts-check
 /**
- * templates/scripts/aegis-overrides.mjs — Motor de Overrides Auditados, Baseline & Onboarding Brownfield (v2.5.0)
+ * templates/scripts/aegis-overrides.mjs — Motor de Overrides Auditados, Baseline & Onboarding Brownfield (v2.4.0)
  *
  * Centraliza estado local fora de `harness.config.json` (preservando trava F-07):
  *  - `commonGitDir/aegis-warn-override.json` (Modo Observação temporário com `expiresAt` <= 90d)

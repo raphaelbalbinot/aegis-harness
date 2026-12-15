@@ -16,7 +16,7 @@ Descreva de forma clara e objetiva o que será construído e por quê:
 
 ---
 
-## 🧭 Classificação Preventiva nos 5 Eixos Técnicos (`AGENTS.md` Regra 1.11)
+## 🧭 Classificação Preventiva nos 5 Eixos Técnicos (`AGENTS.md`)
 
 - [ ] **Eixo A (Infraestrutura & Cloud Serverless):** Workers, filas assíncronas, storage, CI/CD, timeouts longos.
 - [ ] **Eixo B (Segurança & Hardening / CWE):** Sanitização, autenticação, isolamento multilocatário, regras de acesso.
@@ -28,19 +28,19 @@ Descreva de forma clara e objetiva o que será construído e por quê:
 
 ## 📂 Arquivos Impactados & Blast Radius (`blast-radius`)
 
-### 1. Documentação Canônica (`docs/` — Regra 1.4):
+### 1. Documentação Canônica (`docs/` — Tríade Viva):
 - [ ] `docs/PRD.md`
 - [ ] `docs/ARCHITECTURE.md`
 
 ### 2. Código de Produção:
 - `src/...` — Descrição da alteração
 
-### 3. Testes Automatizados por Contexto de Domínio (Regra 1.14 — Proibido `issue-*.test.*`):
+### 3. Testes Automatizados por Contexto de Domínio (Proibido `issue-*.test.*`):
 - `tests/<dominio>/<contexto-semantico>.test.*`
 
 ---
 
-## ⚖️ Alternativas Arquiteturais Consideradas — Boost Trade-off Matrix (Regra 1.3.5)
+## ⚖️ Alternativas Arquiteturais Consideradas — Boost Trade-off Matrix
 
 | Critério | Opção A (Escolhida) | Opção B (Alternativa) |
 | :--- | :--- | :--- |
@@ -70,4 +70,4 @@ Funcionalidade: [Nome da Funcionalidade]
 - [ ] Documentação `docs/` sincronizada (`PRD.md`, `ARCHITECTURE.md`)
 - [ ] Auditoria Clean Code Incremental (`scan-clean-code.mjs --changed`)
 - [ ] Esteira Determinística Completa (`audit-verify` com saída `0`)
-- [ ] 2º Portão EGM Goldfish (`powershell -File .\scripts\review.ps1 -Issue <ID> -Files "..."`) com veredito `APROVADO`
+- [ ] 2º Portão EGM Goldfish (`node .agents/scripts/audit-verify.mjs --prepare-review --issue <ID>` + `node .agents/scripts/review.mjs --verify-goldfish`) com veredito `APROVADO`

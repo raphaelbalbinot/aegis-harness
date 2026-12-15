@@ -7,16 +7,17 @@ Antes de planejar, refatorar ou codificar, obedeça a `AGENTS.md`, `.agents/rule
 
 ## 🧭 0. Roteamento Modular (`.agents/rules/` — `< 6 KB`/arq)
 
-**`<!-- aegis:managed -->` é imutável** (`--upgrade`); customizações em `.agents/rules/project-*.md`:
+**`<!-- aegis:managed -->` imutável**; customizações em `.agents/rules/project-*.md`:
 
 | Domínio | Módulo | Quando Carregar |
 | :--- | :--- | :--- |
-| **Issues & GitHub/GitLab** | `.agents/rules/issue-workflow.md` | `model_decision`: espelhe plano, feche no `SHIP`, `e2e:checkpoint`, 1 `self` limpo/issue. |
-| **Infra & Persistência** | `.agents/rules/runtime-infra.md` | APIs, workers, subprocessos, DB/storage, containers/serverless. |
+| **Issues & GitHub/GitLab** | `.agents/rules/issue-workflow.md` | Espelhe plano, feche no `SHIP`, `e2e:checkpoint`, 1 `self`/issue. |
+| **Infra & Persistência** | `.agents/rules/runtime-infra.md` | APIs, workers, DB/storage, containers/serverless. |
 | **Segurança & Threat** | `.agents/rules/security-threat-model.md` | `blast-radius` com `securitySurfaceTouched: true`. |
-| **IA, LLMs & FinOps** | `.agents/rules/ai-finops.md` | Pipelines de IA, prompts, context caching ou custo. |
+| **IA, LLMs & FinOps** | `.agents/rules/ai-finops.md` | IA, prompts, context caching ou custo. |
 | **Frontend & UX Web** | `.agents/rules/web-frontend.md` | HTML/CSS/DOM/JS, `ux-engineering`, a11y, CWV, SEO. |
 | **Debugging & Pesquisa** | `.agents/rules/debugging-tools-research.md` | Bugs (Anti-Guessing), `ast-grep`/`knip`/`Repomix`, web. |
+| **Modos Operacionais** | `.agents/rules/operational-modes.md` | Onboarding, `warn` temporário, baseline e hotfix auditado. |
 
 ---
 
@@ -25,14 +26,14 @@ Antes de planejar, refatorar ou codificar, obedeça a `AGENTS.md`, `.agents/rule
 ### 1.1 Sem Commit Proativo & Staging Cirúrgico
 - **NUNCA** rode `git commit`/`git push` sem ordem expressa. Proibido `git add .`/`-A` e `commit -a`.
 - Staging cirúrgico (`<type>(<scope>): <desc> (#<ID>)`); FinOps: `aegis-commit.mjs -m "<msg>" --issue <ID> -- <arqs>` (+ release).
-- **Opt-in (`harness.config.json`):** `--with-finops`, `--with-hallmark`, `--with-mutation`, `--with-living-docs` (Núcleo + **Mantis** obrigatórios).
+- **Opt-in:** `--with-finops`, `--with-hallmark`, `--with-mutation`, `--with-living-docs` (Núcleo + **Mantis** obrigatórios).
 
 ### 1.2 Alinhamento, Confidence Gate (≥ 95%) & Gherkin
 - **NUNCA** inicie `BUILD` sem autorização expressa.
 - **Confidence Gate (≥ 95%):** antes de `RequestFeedback: true` (incl. `XS_EXPRESS`), exige **≥ 95%** (`< 95%` → `interview-me`).
 - Todo `implementation_plan.md` abre com **`## 💡 Objetivo`**, `## 🎯 Confidence Gate (≥ 95%)` e **BDD Gherkin (`Dado / Quando / Então`)**. Nunca em `tasks/todo.md`.
 - **`idea-refine`:** só em feature nova (`PRD.md`), pós-`interview-me` ou exploratório (off em bugfix/refactor/`XS_EXPRESS`).
-- **Tríade & Acervo Documental (`docsUpdateScope`):** atualize `docs/` **in-place** em nova ou alterada feature/regra (`PRD`/`DIRETRIZES`) e topologia (`ARCHITECTURE`); bugfix puro/refactor isento.
+- **Tríade & Acervo Documental (`docsUpdateScope`):** atualize `docs/` **in-place** em feature/regra nova ou alterada (`PRD`/`DIRETRIZES`) e topologia (`ARCHITECTURE`); bugfix/refactor isento.
 - **Veto Humano (1º Goldfish):** `❓ Requer decisão humana` exige consulta ao usuário antes de `RequestFeedback: true`.
 
 ### 1.3 Proporcionalidade (3 Tiers) & Duplo Portão 🐠 Goldfish
@@ -59,7 +60,7 @@ Antes de planejar, refatorar ou codificar, obedeça a `AGENTS.md`, `.agents/rule
 - **`ARCHITECTURE` & `SHIP`, Dados & Skills:** `using-agent-skills/references/{git-workflow-and-versioning,shipping-and-launch}.md` + `architecture-diagrams` + `engineering-craft` (`retro` pré-commit: sugira em 1 linha se houve fricção, sem editar skills; `prototype`/`writing`) | `database-hub` | `skill-studio`
 
 ### 1.7 Transparência
-Opere scripts do Aegis de forma transparente (sem pedir comandos internos ao usuário); ao concluir, entregue **resumo executivo (3–5 linhas)** com mudanças e micro-gate verde.
+Opere scripts Aegis transparentemente; ao concluir, entregue **resumo executivo (3–5 linhas)** com mudanças e micro-gate verde.
 
 ---
 
