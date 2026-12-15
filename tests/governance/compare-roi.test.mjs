@@ -31,6 +31,7 @@ import { resolveDefaultCatalogPath } from '../../templates/scripts/finops-pricin
 import * as watermarkModule from '../../templates/scripts/finops-watermark.mjs';
 import {
   loadFinOpsWatermarkState,
+  recordPreCommitFinOpsDelta,
   resolveDefaultWatermarkPath,
   resolveHeadCommitInfo,
   runPostCommitFinOpsRecorder,
@@ -564,6 +565,82 @@ describe('Resolução de raiz 2 níveis & --render-report idempotente (GF-02, GF
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it('BDD-03 (Issue #18): --render-report consolida linhas do mesmo commit/entrega somando métricas, recalculando Cache Hit % ponderado e preservando JSONL intacto', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-render-consolidate-'));
+    try {
+      const historyDocPath = path.join(tmpDir, 'docs', 'FINOPS_HISTORY.md');
+      const jsonlPath = path.join(tmpDir, 'scratch', 'finops_history.jsonl');
+      fs.mkdirSync(path.dirname(historyDocPath), { recursive: true });
+      fs.mkdirSync(path.dirname(jsonlPath), { recursive: true });
+      fs.writeFileSync(historyDocPath, TEMPLATE_HISTORY_DOC, 'utf8');
+
+      const records = [
+        {
+          date: '2026-12-10', mode: 'passive', scenario: 'issue', label: 'feat: commit com mesmo sha', commitHash: 'sha111',
+          defects: 0, deviationsPct: null, testsCount: 10,
+          aegis: { calls: 2, subagents: 0, inputTokens: 10000, cacheReadTokens: 30000, outputTokens: 1000, cacheHitPct: 75, realUsd: 0.25, noCacheUsd: 0.5, wallClockSeconds: 30, unmappedModels: [] },
+        },
+        {
+          date: '2026-12-10', mode: 'passive', scenario: 'issue', label: 'feat: commit com mesmo sha', commitHash: 'sha111',
+          defects: 1, deviationsPct: 2.5, testsCount: 12,
+          aegis: { calls: 3, subagents: 1, inputTokens: 30000, cacheReadTokens: 30000, outputTokens: 2000, cacheHitPct: 50, realUsd: 0.50, noCacheUsd: 0.9, wallClockSeconds: 45, unmappedModels: [] },
+        },
+        {
+          date: '2026-12-10', mode: 'passive', scenario: 'issue', label: 'feat: retry sem sha', commitHash: '',
+          defects: 0, deviationsPct: null, testsCount: null,
+          aegis: { calls: 2, subagents: 0, inputTokens: 5000, cacheReadTokens: 45000, outputTokens: 500, cacheHitPct: 90, realUsd: 0.13, noCacheUsd: 0.4, wallClockSeconds: 48, unmappedModels: [] },
+        },
+        {
+          date: '2026-12-10', mode: 'passive', scenario: 'issue', label: 'feat: retry sem sha', commitHash: '',
+          defects: 0, deviationsPct: null, testsCount: null,
+          aegis: { calls: 65, subagents: 1, inputTokens: 50000, cacheReadTokens: 450000, outputTokens: 5000, cacheHitPct: 90, realUsd: 5.28, noCacheUsd: 12.0, wallClockSeconds: 3106, unmappedModels: [] },
+        },
+        {
+          date: '2026-12-10', mode: 'passive', scenario: 'issue', label: 'feat: mesmo titulo no mesmo dia', commitHash: '',
+          defects: 0, deviationsPct: null, testsCount: null,
+          aegis: { calls: 1, subagents: 0, inputTokens: 10000, cacheReadTokens: 10000, outputTokens: 500, cacheHitPct: 50, realUsd: 0.10, noCacheUsd: 0.2, wallClockSeconds: 10, unmappedModels: [] },
+        },
+        {
+          date: '2026-12-10', mode: 'passive', scenario: 'issue', label: 'feat: mesmo titulo no mesmo dia', commitHash: 'sha222',
+          defects: 0, deviationsPct: null, testsCount: null,
+          aegis: { calls: 2, subagents: 0, inputTokens: 10000, cacheReadTokens: 30000, outputTokens: 500, cacheHitPct: 75, realUsd: 0.20, noCacheUsd: 0.4, wallClockSeconds: 20, unmappedModels: [] },
+        },
+        {
+          date: '2026-12-10', mode: 'passive', scenario: 'issue', label: 'feat: mesmo titulo no mesmo dia', commitHash: '',
+          defects: 0, deviationsPct: null, testsCount: null,
+          aegis: { calls: 4, subagents: 1, inputTokens: 20000, cacheReadTokens: 60000, outputTokens: 1000, cacheHitPct: 75, realUsd: 0.40, noCacheUsd: 0.8, wallClockSeconds: 40, unmappedModels: [] },
+        },
+        {
+          date: '2026-12-10', mode: 'passive', scenario: 'issue', label: 'feat: mesmo titulo no mesmo dia', commitHash: 'sha333',
+          defects: 0, deviationsPct: null, testsCount: null,
+          aegis: { calls: 5, subagents: 0, inputTokens: 20000, cacheReadTokens: 20000, outputTokens: 1000, cacheHitPct: 50, realUsd: 0.50, noCacheUsd: 1.0, wallClockSeconds: 50, unmappedModels: [] },
+        },
+      ];
+      const jsonlBefore = `${records.map((r) => JSON.stringify(r)).join('\n')}\n`;
+      fs.writeFileSync(jsonlPath, jsonlBefore, 'utf8');
+
+      const result = renderFinOpsReport({ historyDocPath, jsonlPath });
+      assert.equal(result.rendered, 4, 'Deve consolidar em 4 entregas: sha111, retry sem sha, sha222 e sha333');
+
+      const docLines = fs.readFileSync(historyDocPath, 'utf8').split(/\r?\n/);
+      const sha111Row = docLines.find((l) => l.includes('feat: commit com mesmo sha')) ?? '';
+      assert.match(sha111Row, /\|\s*`5`\s*\|\s*`1`\s*\|\s*`40\.0k`\s*\|\s*`60%`\s*\|\s*`3\.0k`\s*\|\s*\*\*`US\$ 0\.75`\*\*\s*\|\s*`1`\s*\|\s*`75s`\s*\|\s*`2\.5%`\s*\|\s*`12`\s*\|$/);
+
+      const retryRows = docLines.filter((l) => l.includes('feat: retry sem sha'));
+      assert.equal(retryRows.length, 1);
+      assert.match(retryRows[0], /\|\s*`67`\s*\|\s*`1`\s*\|\s*`55\.0k`\s*\|\s*`90%`\s*\|\s*`5\.5k`\s*\|\s*\*\*`US\$ 5\.41`\*\*\s*\|\s*`0`\s*\|\s*`3154s`/);
+
+      const sameTitleRows = docLines.filter((l) => l.includes('feat: mesmo titulo no mesmo dia'));
+      assert.equal(sameTitleRows.length, 2, 'Dois commits distintos no mesmo dia com mesmo rótulo devem permanecer separados (GF-04)');
+      assert.match(sameTitleRows[0], /\|\s*`9`\s*\|\s*`1`\s*\|.*US\$ 0\.90.*`90s`/);
+      assert.match(sameTitleRows[1], /\|\s*`3`\s*\|\s*`0`\s*\|.*US\$ 0\.30.*`30s`/);
+
+      assert.equal(fs.readFileSync(jsonlPath, 'utf8'), jsonlBefore, 'scratch/finops_history.jsonl deve permanecer estritamente intacto (append-only)');
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('aegis-commit.mjs — Commit Cirúrgico Único + FinOps Pré-Commit (BDD-04, GF-10)', () => {
@@ -689,6 +766,154 @@ describe('aegis-commit.mjs — Commit Cirúrgico Único + FinOps Pré-Commit (BD
       assert.ok(fs.existsSync(path.join(repoDir, 'scratch', 'finops_history.jsonl')));
     } finally {
       fs.rmSync(repoDir, { recursive: true, force: true });
+      fs.rmSync(brainDir, { recursive: true, force: true });
+    }
+  });
+
+  it('BDD-01 (Issue #18): aegis-commit.mjs atualiza docs/FINOPS_HISTORY.md localmente com commitHash real no JSONL mesmo quando no .gitignore (sem git add)', async () => {
+    const repo = initTempGitRepo('aegis-finops-ignored-local-', { ignoreHistory: true });
+    const brainDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-brain-ignored-'));
+    try {
+      const canonicalRepo = fs.realpathSync.native(repo);
+      const t1 = new Date(Date.now() + 2000).toISOString();
+      writeSyntheticTranscript({
+        brainDir,
+        id: 'conv-ignored-1',
+        steps: [
+          { step_index: 0, type: 'USER_INPUT', created_at: t1, content: `Workspace: ${canonicalRepo}` },
+          { step_index: 1, source: 'MODEL', type: 'PLANNER_RESPONSE', model: 'gemini-3.8-flash', input_tokens: 40000, cache_read_tokens: 60000, output_tokens: 4000, created_at: t1 },
+        ],
+      });
+
+      fs.writeFileSync(path.join(repo, 'feature-ignored.txt'), 'ok\n', 'utf8');
+      const outcome = await runAegisCommit({
+        repoRoot: repo,
+        message: 'feat(finops): local ignored doc (#18)',
+        files: ['feature-ignored.txt'],
+        brainDir,
+        noAutoSync: true,
+      });
+
+      assert.equal(outcome.committed, true);
+      assert.equal(outcome.finops.skipped, false);
+      assert.equal(outcome.finops.docUpdated, false);
+      assert.equal(outcome.finops.shouldStageDoc, false);
+      assert.equal(outcome.finops.docWritten, true);
+
+      const committedFiles = execFileSync('git', ['show', '--name-only', '--pretty='], { cwd: repo, shell: false, encoding: 'utf8' }).trim().split(/\r?\n/);
+      assert.ok(committedFiles.includes('feature-ignored.txt'));
+      assert.equal(committedFiles.includes('docs/FINOPS_HISTORY.md'), false, 'Arquivo no .gitignore não pode entrar no commit');
+      assert.equal(execFileSync('git', ['status', '--porcelain'], { cwd: repo, shell: false, encoding: 'utf8' }).trim(), '');
+
+      const docContent = fs.readFileSync(path.join(repo, 'docs', 'FINOPS_HISTORY.md'), 'utf8');
+      assert.match(docContent, /feat\(finops\): local ignored doc \(#18\)/);
+
+      const jsonlRows = fs.readFileSync(path.join(repo, 'scratch', 'finops_history.jsonl'), 'utf8').trim().split(/\r?\n/).map((line) => JSON.parse(line));
+      assert.equal(jsonlRows.length, 1);
+      assert.equal(jsonlRows[0].commitHash, outcome.commitHash);
+      assert.ok(jsonlRows[0].commitHash.length >= 7, 'commitHash real de HEAD deve ser persistido no JSONL');
+
+      const t2 = new Date(Date.now() + 6000).toISOString();
+      writeSyntheticTranscript({
+        brainDir,
+        id: 'conv-ignored-1',
+        steps: [
+          { step_index: 0, type: 'USER_INPUT', created_at: t1, content: `Workspace: ${canonicalRepo}` },
+          { step_index: 1, source: 'MODEL', type: 'PLANNER_RESPONSE', model: 'gemini-3.8-flash', input_tokens: 40000, cache_read_tokens: 60000, output_tokens: 4000, created_at: t1 },
+          { step_index: 2, source: 'MODEL', type: 'PLANNER_RESPONSE', model: 'gemini-3.8-flash', input_tokens: 10000, cache_read_tokens: 10000, output_tokens: 1000, created_at: t2 },
+        ],
+      });
+      const preRes = await recordPreCommitFinOpsDelta({
+        repoRoot: repo,
+        brainDir,
+        noAutoSync: true,
+        label: 'feat(finops): direct pre-commit ignored (#18)',
+      });
+      assert.equal(preRes.skipped, false);
+      assert.equal(preRes.docUpdated, false);
+      assert.equal(preRes.shouldStageDoc, false);
+      assert.equal(preRes.docWritten, true);
+      assert.match(fs.readFileSync(path.join(repo, 'docs', 'FINOPS_HISTORY.md'), 'utf8'), /feat\(finops\): direct pre-commit ignored \(#18\)/);
+    } finally {
+      fs.rmSync(repo, { recursive: true, force: true });
+      fs.rmSync(brainDir, { recursive: true, force: true });
+    }
+  });
+
+  it('BDD-02 (Issue #18): rollback transacional em falha de pre-commit reverte JSONL, watermark e docs/FINOPS_HISTORY.md (cold-start) evitando duplicação no retry', async () => {
+    const repo = initTempGitRepo('aegis-finops-rollback-', { ignoreHistory: false });
+    const brainDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-brain-rollback-'));
+    try {
+      const docPath = path.join(repo, 'docs', 'FINOPS_HISTORY.md');
+      const jsonlPath = path.join(repo, 'scratch', 'finops_history.jsonl');
+      const watermarkPath = resolveDefaultWatermarkPath(repo);
+      const docBefore = fs.readFileSync(docPath, 'utf8');
+      assert.equal(fs.existsSync(jsonlPath), false);
+      assert.equal(fs.existsSync(watermarkPath), false);
+
+      const hookPath = path.join(repo, '.git', 'hooks', 'pre-commit');
+      fs.writeFileSync(hookPath, '#!/usr/bin/env sh\nif [ -f ".fail-pre-commit" ]; then\n  echo "pre-commit blocked" >&2\n  exit 1\nfi\nexit 0\n', { mode: 0o755 });
+
+      const canonicalRepo = fs.realpathSync.native(repo);
+      const t1 = new Date(Date.now() + 2000).toISOString();
+      writeSyntheticTranscript({
+        brainDir,
+        id: 'conv-rollback-1',
+        steps: [
+          { step_index: 0, type: 'USER_INPUT', created_at: t1, content: `Workspace: ${canonicalRepo}` },
+          { step_index: 1, source: 'MODEL', type: 'PLANNER_RESPONSE', model: 'gemini-3.8-flash', input_tokens: 30000, cache_read_tokens: 30000, output_tokens: 3000, created_at: t1 },
+        ],
+      });
+
+      fs.writeFileSync(path.join(repo, '.fail-pre-commit'), '1\n', 'utf8');
+      fs.writeFileSync(path.join(repo, 'retry-work.txt'), 'attempt-1\n', 'utf8');
+
+      await assert.rejects(() =>
+        runAegisCommit({
+          repoRoot: repo,
+          message: 'feat(finops): retry transactional (#18)',
+          files: ['retry-work.txt'],
+          brainDir,
+          noAutoSync: true,
+        }),
+      );
+
+      assert.equal(fs.existsSync(jsonlPath), false, 'JSONL deve ser removido no rollback em cold-start');
+      assert.equal(fs.existsSync(watermarkPath), false, 'Watermark deve ser removido no rollback em cold-start');
+      assert.equal(fs.readFileSync(docPath, 'utf8'), docBefore, 'docs/FINOPS_HISTORY.md deve ser restaurado no rollback');
+      const stagedAfterFail = execFileSync('git', ['diff', '--cached', '--name-only'], { cwd: repo, shell: false, encoding: 'utf8' }).trim().split(/\r?\n/).filter(Boolean);
+      assert.equal(stagedAfterFail.includes('docs/FINOPS_HISTORY.md'), false, 'docs/FINOPS_HISTORY.md deve ser removido do index Git no rollback');
+
+      fs.rmSync(path.join(repo, '.fail-pre-commit'), { force: true });
+      const t2 = new Date(Date.now() + 6000).toISOString();
+      writeSyntheticTranscript({
+        brainDir,
+        id: 'conv-rollback-1',
+        steps: [
+          { step_index: 0, type: 'USER_INPUT', created_at: t1, content: `Workspace: ${canonicalRepo}` },
+          { step_index: 1, source: 'MODEL', type: 'PLANNER_RESPONSE', model: 'gemini-3.8-flash', input_tokens: 30000, cache_read_tokens: 30000, output_tokens: 3000, created_at: t1 },
+          { step_index: 2, source: 'MODEL', type: 'PLANNER_RESPONSE', model: 'gemini-3.8-flash', input_tokens: 20000, cache_read_tokens: 20000, output_tokens: 2000, created_at: t2 },
+        ],
+      });
+      fs.writeFileSync(path.join(repo, 'retry-work.txt'), 'attempt-2\n', 'utf8');
+
+      const retryRes = await runAegisCommit({
+        repoRoot: repo,
+        message: 'feat(finops): retry transactional (#18)',
+        files: ['retry-work.txt'],
+        brainDir,
+        noAutoSync: true,
+      });
+      assert.equal(retryRes.committed, true);
+      assert.equal(retryRes.finops.metrics.calls, 2);
+      assert.equal(retryRes.finops.metrics.inputTokens, 50000);
+
+      const jsonlRows = fs.readFileSync(jsonlPath, 'utf8').trim().split(/\r?\n/);
+      assert.equal(jsonlRows.length, 1, 'Retry bem-sucedido deve gravar exatamente 1 linha no JSONL');
+      const docMatches = fs.readFileSync(docPath, 'utf8').split(/\r?\n/).filter((line) => line.includes('feat(finops): retry transactional (#18)'));
+      assert.equal(docMatches.length, 1, 'Retry bem-sucedido deve renderizar exatamente 1 linha em docs/FINOPS_HISTORY.md');
+    } finally {
+      fs.rmSync(repo, { recursive: true, force: true });
       fs.rmSync(brainDir, { recursive: true, force: true });
     }
   });

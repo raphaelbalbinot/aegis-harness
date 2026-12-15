@@ -11,6 +11,7 @@
  */
 
 import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
@@ -277,8 +278,85 @@ function maybeReleasePlanAfterCommit({ repoRoot, issue }) {
   }
 }
 
-function finalizeCommitAndRelease({ repoRoot, options, watermarkMod, head, isHotfix, hotfixReason, filesToStage }) {
-  if (!options?.noFinops && head.hash && watermarkMod?.stampCommitHashInWatermark) {
+function captureFinopsSnapshots(filePaths) {
+  return filePaths.filter(Boolean).map((filePath) => {
+    const existed = fs.existsSync(filePath);
+    return { filePath, existed, content: existed ? fs.readFileSync(filePath) : null };
+  });
+}
+
+function tryRemoveFileQuiet(filePath) {
+  try {
+    if (fs.existsSync(filePath)) fs.rmSync(filePath, { force: true });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function restoreSingleSnapshot({ filePath, existed, content }) {
+  if (!existed) {
+    tryRemoveFileQuiet(filePath);
+    return;
+  }
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  const stagingPath = `${filePath}.${process.pid}.rollback`;
+  try {
+    fs.writeFileSync(stagingPath, content);
+    fs.renameSync(stagingPath, filePath);
+  } catch {
+    tryRemoveFileQuiet(stagingPath);
+    fs.writeFileSync(filePath, content);
+  }
+}
+
+function unstageDocBestEffort(repoRoot, relHistoryDoc) {
+  try {
+    execGitSafe(repoRoot, ['reset', '--', relHistoryDoc]);
+    return true;
+  } catch {
+    try {
+      execGitSafe(repoRoot, ['rm', '--cached', '--', relHistoryDoc]);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+}
+
+function rollbackPreCommitFinops({ snapshots, repoRoot, relHistoryDoc, shouldUnstageDoc }) {
+  for (const snap of snapshots) {
+    try {
+      restoreSingleSnapshot(snap);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      process.stderr.write(`[WARN] aegis-commit: falha no rollback de ${snap.filePath}: ${msg}\n`);
+    }
+  }
+  if (shouldUnstageDoc) unstageDocBestEffort(repoRoot, relHistoryDoc);
+}
+
+async function recordPostCommitIgnoredFinops({ options, repoRoot, trimmedMsg, scenario, targetDoc, watermarkMod }) {
+  if (options?.noFinops) return { skipped: true, reason: 'no-finops-flag', docUpdated: false, shouldStageDoc: false, docWritten: false };
+  if (!watermarkMod?.runPostCommitFinOpsRecorder) return { skipped: true, reason: 'finops-module-absent', docUpdated: false, shouldStageDoc: false, docWritten: false };
+  try {
+    return await watermarkMod.runPostCommitFinOpsRecorder({
+      repoRoot, label: trimmedMsg, scenario, host: options?.host, brainDir: options?.brainDir,
+      claudeDir: options?.claudeDir, codexDir: options?.codexDir, opencodeDir: options?.opencodeDir,
+      statePath: options?.statePath, historyDocPath: targetDoc, jsonlPath: options?.jsonlPath,
+      conversationIds: options?.conversationIds, noAutoSync: options?.noAutoSync,
+      strictPricing: options?.strictPricing, writeDoc: fs.existsSync(targetDoc),
+      skipInitialCutoff: true, bypassReentrantGuard: true,
+    });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    process.stderr.write(`[WARN] aegis-commit: falha pós-commit ao registrar FinOps local: ${msg}\n`);
+    return { skipped: true, reason: 'post-commit-error', docUpdated: false, shouldStageDoc: false, docWritten: false, error: msg };
+  }
+}
+
+function finalizeCommitAndRelease({ repoRoot, options, watermarkMod, head, isHotfix, hotfixReason, filesToStage, skipStampWatermark = false }) {
+  if (!skipStampWatermark && !options?.noFinops && head.hash && watermarkMod?.stampCommitHashInWatermark) {
     watermarkMod.stampCommitHashInWatermark({ repoRoot, statePath: options?.statePath, commitHash: head.hash });
   }
   const postAuditIssue = isHotfix
@@ -288,6 +366,38 @@ function finalizeCommitAndRelease({ repoRoot, options, watermarkMod, head, isHot
   return { postAuditIssue, planRelease };
 }
 
+async function executeTrackedPreCommit({ options, repoRoot, trimmedMsg, scenario, targetDoc, relHistoryDoc, validatedFiles, preStagedPaths, watermarkMod, isHotfix, hotfixReason, commitEnv }) {
+  const statePath = options?.statePath ?? watermarkMod?.resolveDefaultWatermarkPath?.(repoRoot);
+  const jsonlPath = options?.jsonlPath ?? path.join(repoRoot, 'scratch', 'finops_history.jsonl');
+  const snapshots = options?.noFinops ? [] : captureFinopsSnapshots([statePath, jsonlPath, targetDoc]);
+  let finopsOutcome = { skipped: true, reason: 'not-started', docUpdated: false };
+  try {
+    finopsOutcome = await collectOptionalFinopsDelta({ options, repoRoot, trimmedMsg, scenario, targetDoc, watermarkMod });
+    const filesToStage = resolveStageList({ repoRoot, validatedFiles, finopsOutcome, targetDoc, watermarkMod });
+    if (isHotfix) assertHotfixFilesAllowed(repoRoot, filesToStage);
+    const finalMessage = buildFinalCommitMessage({ trimmedMsg, repoRoot, hotfix: isHotfix, hotfixReason });
+    execGitSafe(repoRoot, ['add', '--', ...filesToStage]);
+    execGitSafe(repoRoot, ['commit', '-m', finalMessage], commitEnv);
+    return { finopsOutcome, filesToStage, finalMessage };
+  } catch (err) {
+    if (snapshots.length > 0) {
+      const shouldUnstageDoc = Boolean(finopsOutcome?.docUpdated) && !validatedFiles.includes(relHistoryDoc) && !preStagedPaths.includes(relHistoryDoc);
+      rollbackPreCommitFinops({ snapshots, repoRoot, relHistoryDoc, shouldUnstageDoc });
+    }
+    throw err;
+  }
+}
+
+async function executeIgnoredPostCommit({ options, repoRoot, trimmedMsg, scenario, targetDoc, validatedFiles, watermarkMod, isHotfix, hotfixReason, commitEnv }) {
+  const filesToStage = [...validatedFiles];
+  if (isHotfix) assertHotfixFilesAllowed(repoRoot, filesToStage);
+  const finalMessage = buildFinalCommitMessage({ trimmedMsg, repoRoot, hotfix: isHotfix, hotfixReason });
+  execGitSafe(repoRoot, ['add', '--', ...filesToStage]);
+  execGitSafe(repoRoot, ['commit', '-m', finalMessage], commitEnv);
+  const finopsOutcome = await recordPostCommitIgnoredFinops({ options, repoRoot, trimmedMsg, scenario, targetDoc, watermarkMod });
+  return { finopsOutcome, filesToStage, finalMessage };
+}
+
 /**
  * Executa o fluxo completo de commit cirúrgico único com telemetria FinOps opcional e suporte a Hotfix Auditado (v2.4.0).
  * @param {{ repoRoot?: string; message: string; files: string[]; issue?: string; reason?: string; hotfix?: boolean; noPostAuditIssue?: boolean; scenario?: string; noFinops?: boolean; host?: string; brainDir?: string; claudeDir?: string; codexDir?: string; opencodeDir?: string; statePath?: string; historyDocPath?: string; jsonlPath?: string; conversationIds?: string[]; noAutoSync?: boolean; strictPricing?: boolean }} options
@@ -295,22 +405,24 @@ function finalizeCommitAndRelease({ repoRoot, options, watermarkMod, head, isHot
 export async function runAegisCommit(options) {
   const repoRoot = path.resolve(options?.repoRoot ?? process.cwd());
   const scenario = options?.scenario ?? 'issue';
-  if (!ALLOWED_SCENARIOS.has(scenario)) {
-    throw new RangeError(`Cenário inválido: recebido "${scenario}", esperado "issue" ou "epic".`);
-  }
+  if (!ALLOWED_SCENARIOS.has(scenario)) throw new RangeError(`Cenário inválido: recebido "${scenario}", esperado "issue" ou "epic".`);
   const { trimmedMsg, validatedFiles } = validateCommitInputs({ repoRoot, message: options?.message, files: options?.files });
   const { isHotfix, hotfixReason } = resolveHotfixContext(repoRoot, options);
-  if (isHotfix) assertHotfixFilesAllowed(repoRoot, Array.from(new Set([...validatedFiles, ...listPreStagedRelPaths(repoRoot)])));
+  const preStagedPaths = listPreStagedRelPaths(repoRoot);
+  if (isHotfix) assertHotfixFilesAllowed(repoRoot, Array.from(new Set([...validatedFiles, ...preStagedPaths])));
   const watermarkMod = await loadFinopsWatermarkModule();
   const targetDoc = path.resolve(options?.historyDocPath ?? path.join(repoRoot, 'docs', 'FINOPS_HISTORY.md'));
-  const finopsOutcome = await collectOptionalFinopsDelta({ options, repoRoot, trimmedMsg, scenario, targetDoc, watermarkMod });
-  const filesToStage = resolveStageList({ repoRoot, validatedFiles, finopsOutcome, targetDoc, watermarkMod });
-  if (isHotfix) assertHotfixFilesAllowed(repoRoot, filesToStage);
-  const finalMessage = buildFinalCommitMessage({ trimmedMsg, repoRoot, hotfix: isHotfix, hotfixReason });
-  execGitSafe(repoRoot, ['add', '--', ...filesToStage]);
-  execGitSafe(repoRoot, ['commit', '-m', finalMessage], isHotfix ? { AEGIS_POST_COMMIT_ACTIVE: '1', AEGIS_HOTFIX_COMMIT: '1' } : { AEGIS_POST_COMMIT_ACTIVE: '1' });
+  const relHistoryDoc = path.relative(repoRoot, targetDoc).replace(/\\/g, '/');
+  const isHistoryDocIgnored = !options?.noFinops && (watermarkMod?.isPathGitIgnored ?? fallbackIsPathGitIgnored)(repoRoot, relHistoryDoc);
+  const commitEnv = isHotfix ? { AEGIS_POST_COMMIT_ACTIVE: '1', AEGIS_HOTFIX_COMMIT: '1' } : { AEGIS_POST_COMMIT_ACTIVE: '1' };
+  const execCtx = { options, repoRoot, trimmedMsg, scenario, targetDoc, relHistoryDoc, validatedFiles, preStagedPaths, watermarkMod, isHotfix, hotfixReason, commitEnv };
+  const { finopsOutcome, filesToStage, finalMessage } = isHistoryDocIgnored
+    ? await executeIgnoredPostCommit(execCtx)
+    : await executeTrackedPreCommit(execCtx);
   const head = (watermarkMod?.resolveHeadCommitInfo ?? fallbackResolveHeadInfo)(repoRoot);
-  const { postAuditIssue, planRelease } = finalizeCommitAndRelease({ repoRoot, options, watermarkMod, head, isHotfix, hotfixReason, filesToStage });
+  const { postAuditIssue, planRelease } = finalizeCommitAndRelease({
+    repoRoot, options, watermarkMod, head, isHotfix, hotfixReason, filesToStage, skipStampWatermark: isHistoryDocIgnored,
+  });
   return {
     committed: true, commitHash: head.hash, shortHash: head.shortHash, message: finalMessage,
     scenario, hotfix: isHotfix, postAuditIssue, stagedFiles: filesToStage, finops: finopsOutcome, ...planRelease,

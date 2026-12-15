@@ -112,9 +112,15 @@ export function saveFinOpsWatermarkState(statePath, state) {
     watermarks: { ...state.watermarks },
     recordedCommits: state.recordedCommits.slice(-MAX_RECORDED_COMMITS),
   };
+  const serialized = `${JSON.stringify(payload, null, 2)}\n`;
   const stagingPath = `${statePath}.${process.pid}.staging`;
-  fs.writeFileSync(stagingPath, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
-  fs.renameSync(stagingPath, statePath);
+  try {
+    fs.writeFileSync(stagingPath, serialized, 'utf8');
+    fs.renameSync(stagingPath, statePath);
+  } catch {
+    fs.rmSync(stagingPath, { force: true });
+    fs.writeFileSync(statePath, serialized, 'utf8');
+  }
 }
 
 function runGitQuiet(repoRoot, gitArgs) {
@@ -244,13 +250,13 @@ function collectDeltaMetrics({ conversationIds = [], sessions = [], host = 'anti
   return { metrics, nextWatermarks: walkResult.nextWatermarks, deltaStepCount: walkResult.allDeltaSteps.length };
 }
 
-function computeDiscoveryCutoffs({ exists, state, repoRoot, preCommit = false }) {
+function computeDiscoveryCutoffs({ exists, state, repoRoot, preCommit = false, skipInitialCutoff = false }) {
   const defaultLookbackMs = Date.now() - DEFAULT_LOOKBACK_HOURS * MS_PER_HOUR;
   if (exists && state.lastCommitAt) {
     const lastMs = Date.parse(state.lastCommitAt);
     return { discoveryCutoffMs: Number.isFinite(lastMs) ? lastMs : defaultLookbackMs, initialStepCutoffMs: 0 };
   }
-  if (preCommit) return { discoveryCutoffMs: defaultLookbackMs, initialStepCutoffMs: 0 };
+  if (preCommit || skipInitialCutoff) return { discoveryCutoffMs: defaultLookbackMs, initialStepCutoffMs: 0 };
   const prevCommitMs = resolvePreviousCommitMs(repoRoot);
   const cutoffMs = prevCommitMs > 0 ? Math.max(defaultLookbackMs, prevCommitMs) : defaultLookbackMs;
   return { discoveryCutoffMs: cutoffMs, initialStepCutoffMs: prevCommitMs > 0 ? cutoffMs : 0 };
@@ -391,19 +397,72 @@ export function recordFinOpsHistory(recordOrOptions, options = {}) {
   insertRowBelowMarker({ filePath: targetDoc, marker, row });
 }
 
-function deduplicatePassiveRows(records, columnsCount) {
-  const seenKeys = new Set();
-  const renderedRows = [];
-  for (const record of [...records].reverse()) {
-    if (record.mode === 'ab' || !record.aegis) continue;
-    const dateStr = String(record.date ?? new Date().toISOString().slice(0, ISO_DATE_LENGTH));
-    const row = buildPassiveHistoryRow({ dateStr, record, columnsCount });
-    const dedupKey = record.commitHash ? `sha:${record.commitHash}` : `row:${row}`;
-    if (seenKeys.has(dedupKey)) continue;
-    seenKeys.add(dedupKey);
-    renderedRows.push(row);
-  }
-  return renderedRows;
+function normalizePassiveTupleKey(record) {
+  const dateStr = String(record.date ?? '').slice(0, ISO_DATE_LENGTH).trim();
+  const scenario = String(record.scenario ?? 'issue').trim().toLowerCase();
+  const label = String(record.label ?? '').replace(/\s+/g, ' ').trim();
+  return `${dateStr}|${scenario}|${label}`;
+}
+
+function mergePassiveRecord(group, incoming, idx) {
+  const dst = group.record.aegis;
+  const src = incoming.aegis;
+  const inputTokens = dst.inputTokens + Number(src.inputTokens ?? 0);
+  const cacheReadTokens = dst.cacheReadTokens + Number(src.cacheReadTokens ?? 0);
+  const totalIn = inputTokens + cacheReadTokens;
+  const cacheHitPct = totalIn > 0 ? Number(((cacheReadTokens / totalIn) * PERCENT_SCALE).toFixed(CACHE_HIT_DECIMALS)) : 0;
+  const mergedAegis = {
+    ...dst, calls: dst.calls + Number(src.calls ?? 0), subagents: dst.subagents + Number(src.subagents ?? 0),
+    inputTokens, cacheReadTokens, outputTokens: dst.outputTokens + Number(src.outputTokens ?? 0), cacheHitPct,
+    realUsd: Number((dst.realUsd + Number(src.realUsd ?? 0)).toFixed(USD_PRECISION)),
+    noCacheUsd: Number((dst.noCacheUsd + Number(src.noCacheUsd ?? 0)).toFixed(USD_PRECISION)),
+    wallClockSeconds: dst.wallClockSeconds + Number(src.wallClockSeconds ?? 0),
+    unmappedModels: Array.from(new Set([...(dst.unmappedModels ?? []), ...(src.unmappedModels ?? [])])),
+  };
+  return {
+    lastSeenIndex: idx,
+    record: {
+      ...group.record, defects: Number(group.record.defects ?? 0) + Number(incoming.defects ?? 0),
+      deviationsPct: incoming.deviationsPct ?? group.record.deviationsPct,
+      testsCount: incoming.testsCount ?? group.record.testsCount,
+      specDriftPct: incoming.specDriftPct ?? group.record.specDriftPct, aegis: mergedAegis,
+    },
+  };
+}
+
+function findConsolidationIndex({ bySha, byTuple, sha, tupleKey, groups }) {
+  if (sha && bySha.has(sha)) return bySha.get(sha);
+  if (!byTuple.has(tupleKey)) return -1;
+  const tupleIdx = byTuple.get(tupleKey);
+  if (!sha || !groups[tupleIdx].record.commitHash) return tupleIdx;
+  return -1;
+}
+
+function consolidatePassiveRows(records, columnsCount) {
+  const groups = [];
+  const bySha = new Map();
+  const byTuple = new Map();
+  records.forEach((record, idx) => {
+    if (record.mode === 'ab' || !record.aegis) return;
+    const sha = String(record.commitHash ?? '').trim();
+    const tupleKey = normalizePassiveTupleKey(record);
+    const matchIdx = findConsolidationIndex({ bySha, byTuple, sha, tupleKey, groups });
+    if (matchIdx >= 0) {
+      const merged = mergePassiveRecord(groups[matchIdx], record, idx);
+      if (sha && !merged.record.commitHash) {
+        groups[matchIdx] = { ...merged, record: { ...merged.record, commitHash: sha } };
+        bySha.set(sha, matchIdx);
+        byTuple.delete(tupleKey);
+      } else {
+        groups[matchIdx] = merged;
+      }
+      return;
+    }
+    const newIdx = groups.push({ record: { ...record, commitHash: sha, defects: Number(record.defects ?? 0), aegis: { ...record.aegis, calls: Number(record.aegis.calls ?? 0), subagents: Number(record.aegis.subagents ?? 0), inputTokens: Number(record.aegis.inputTokens ?? 0), cacheReadTokens: Number(record.aegis.cacheReadTokens ?? 0), outputTokens: Number(record.aegis.outputTokens ?? 0), realUsd: Number(Number(record.aegis.realUsd ?? 0).toFixed(USD_PRECISION)), noCacheUsd: Number(Number(record.aegis.noCacheUsd ?? 0).toFixed(USD_PRECISION)), wallClockSeconds: Number(record.aegis.wallClockSeconds ?? 0), unmappedModels: [...(record.aegis.unmappedModels ?? [])] } }, lastSeenIndex: idx }) - 1;
+    if (sha) bySha.set(sha, newIdx);
+    else byTuple.set(tupleKey, newIdx);
+  });
+  return groups.sort((a, b) => b.lastSeenIndex - a.lastSeenIndex).map(({ record }) => buildPassiveHistoryRow({ dateStr: String(record.date ?? new Date().toISOString().slice(0, ISO_DATE_LENGTH)), record, columnsCount }));
 }
 
 /** Re-renderiza a tabela `<!-- FINOPS-HISTORY:ROWS -->` em `docs/FINOPS_HISTORY.md` a partir de `scratch/finops_history.jsonl` (GF-11). */
@@ -416,7 +475,7 @@ export function renderFinOpsReport({ historyDocPath, jsonlPath } = {}) {
   const docContent = existing.includes(HISTORY_MARKER) ? existing : `${existing.trimEnd()}\n\n${DEFAULT_HISTORY_TABLE_HEADER}\n`;
   const detectedCols = detectTableColumnsForMarker(docContent, HISTORY_MARKER);
   const columnsCount = detectedCols > 0 ? detectedCols : ENRICHED_PASSIVE_MIN_COLS;
-  const rows = deduplicatePassiveRows(records, columnsCount);
+  const rows = consolidatePassiveRows(records, columnsCount);
   const lines = docContent.split(/\r?\n/);
   const markerIdx = lines.findIndex((line) => line.includes(HISTORY_MARKER));
   const dataStart = lines[markerIdx + 1]?.trim().startsWith('|') && lines[markerIdx + 2]?.includes('---') ? markerIdx + HEADER_SEPARATOR_OFFSET : markerIdx + 1;
@@ -452,7 +511,8 @@ function persistDeltaOutcome({ options, statePath, targetDoc, targetJsonl, head,
   const scenario = options.scenario ?? 'issue';
   const recordWriter = options.recordFn ?? recordFinOpsHistory;
   const record = buildPassiveRecord({ dateIso: nowIso, scenario, label, commitHash: head.hash, options, metrics });
-  recordWriter({ historyDocPath: targetDoc, jsonlPath: targetJsonl, writeDoc: options.writeDoc === true, record });
+  const writeDoc = options.writeDoc === true;
+  recordWriter({ historyDocPath: targetDoc, jsonlPath: targetJsonl, writeDoc, record });
   saveFinOpsWatermarkState(statePath, {
     schemaVersion: SCHEMA_VERSION,
     lastCommitHash: head.hash ? head.hash : state.lastCommitHash,
@@ -460,7 +520,7 @@ function persistDeltaOutcome({ options, statePath, targetDoc, targetJsonl, head,
     watermarks: nextWatermarks,
     recordedCommits,
   });
-  return { skipped: false, amended: false, commitHash: head.hash, label, scenario, metrics };
+  return { skipped: false, amended: false, docUpdated: false, shouldStageDoc: false, docWritten: writeDoc && fs.existsSync(targetDoc), commitHash: head.hash, label, scenario, metrics };
 }
 
 /** Resolve o caminho padrão do watermark dentro do `.git` (nunca suja `git status`, mesmo sem `.gitignore`). */
@@ -493,12 +553,13 @@ function writePreCommitOutcome({ options, repoRoot, statePath, targetDoc, target
   const label = options.label ?? 'Entrega sem rótulo';
   const scenario = options.scenario ?? 'issue';
   const relDoc = path.relative(repoRoot, targetDoc).replace(/\\/g, '/');
-  const docUpdated = fs.existsSync(targetDoc) && !isPathGitIgnored(repoRoot, relDoc);
+  const docExists = fs.existsSync(targetDoc);
+  const shouldStageDoc = docExists && !isPathGitIgnored(repoRoot, relDoc);
   const recordWriter = options.recordFn ?? recordFinOpsHistory;
   const record = buildPassiveRecord({ dateIso: nowIso, scenario, label, commitHash: '', options, metrics });
-  recordWriter({ historyDocPath: targetDoc, jsonlPath: targetJsonl, writeDoc: docUpdated, record });
+  recordWriter({ historyDocPath: targetDoc, jsonlPath: targetJsonl, writeDoc: docExists, record });
   saveFinOpsWatermarkState(statePath, { ...state, lastCommitAt: nowIso, watermarks: nextWatermarks });
-  return { skipped: false, amended: false, docUpdated, host, label, scenario, metrics, jsonlPath: targetJsonl, historyDocPath: targetDoc };
+  return { skipped: false, amended: false, docUpdated: shouldStageDoc, shouldStageDoc, docWritten: docExists, host, label, scenario, metrics, jsonlPath: targetJsonl, historyDocPath: targetDoc };
 }
 
 /**
@@ -542,13 +603,13 @@ function recordEmptyPostCommit({ statePath, state, head, nextWatermarks }) {
 
 /** Orquestra o registro FinOps determinístico pós-commit JSONL-only (watermark delta + anti-loop, zero `--amend`, BDD-04). */
 export async function runPostCommitFinOpsRecorder(options) {
-  if (process.env.AEGIS_POST_COMMIT_ACTIVE === '1') return { skipped: true, reason: 'reentrant-guard' };
+  if (process.env.AEGIS_POST_COMMIT_ACTIVE === '1' && options?.bypassReentrantGuard !== true) return { skipped: true, reason: 'reentrant-guard' };
   const repoRoot = path.resolve(options.repoRoot);
   const statePath = path.resolve(options.statePath ?? resolveDefaultWatermarkPath(repoRoot));
   const head = resolveHeadCommitInfo(repoRoot);
   const { exists, state } = loadFinOpsWatermarkState(statePath);
   if (head.hash && state.recordedCommits.includes(head.hash)) return { skipped: true, reason: 'already-recorded' };
-  const { discoveryCutoffMs, initialStepCutoffMs } = computeDiscoveryCutoffs({ exists, state, repoRoot });
+  const { discoveryCutoffMs, initialStepCutoffMs } = computeDiscoveryCutoffs({ exists, state, repoRoot, skipInitialCutoff: options?.skipInitialCutoff === true });
   const discovered = discoverActiveSessions({ options, repoRoot, cutoffMs: discoveryCutoffMs, knownIds: Object.keys(state.watermarks) });
   if (!discovered.supported) return { skipped: true, reason: discovered.reason ?? 'host-unsupported', host: discovered.host, commitHash: head.hash };
   await ensurePricingSyncedAsync({ rootDir: repoRoot, noAutoSync: Boolean(options.noAutoSync) });
