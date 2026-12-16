@@ -5,7 +5,9 @@
     "livingDocs": true,
     "hallmark": true
   },
-  "testDomains": ["tests/governance/"],
+  "testDomains": [
+    "tests/governance/"
+  ],
   "architectureBoundaries": {
     "sourceDirs": [
       "bin",
@@ -49,5 +51,9 @@
       "name": "Governance Test Suite",
       "command": "npm test"
     }
-  ]
+  ],
+  "orchestration": {
+    "contextLimitTokens": 80000,
+    "subagentModelStrategy": "tiered"
+  }
 }

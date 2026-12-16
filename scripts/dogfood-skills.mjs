@@ -9,7 +9,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { installGitPostCommitHook } from '../bin/lib/git-hooks.mjs';
+import { installGitPostCommitHook, installGitPreCommitHook } from '../bin/lib/git-hooks.mjs';
 import { syncBootstrapSkills } from '../bin/lib/skill-sync.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -29,6 +29,7 @@ function cleanDogfoodRepoHygiene(harnessRoot) {
     if (fs.existsSync(target)) fs.rmSync(target, { recursive: true, force: true });
   }
   if (fs.existsSync(path.join(harnessRoot, '.git'))) {
+    installGitPreCommitHook(harnessRoot, { force: false, upgrade: true });
     installGitPostCommitHook(harnessRoot, { force: false, upgrade: true });
   }
 }

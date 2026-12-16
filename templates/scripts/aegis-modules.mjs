@@ -21,6 +21,10 @@ export const IDE_HOST_MARKERS = Object.freeze([
 export const DEFAULT_ENFORCEMENT_MODE = 'enforce';
 export const VALID_ENFORCEMENT_MODES = Object.freeze(['enforce', 'warn']);
 
+const DEFAULT_CONTEXT_LIMIT_TOKENS = 80000;
+const DEFAULT_SUBAGENT_MODEL_STRATEGY = 'tiered';
+const VALID_SUBAGENT_MODEL_STRATEGIES = new Set(['tiered', 'inherit']);
+
 export const DEFAULT_OPTIONAL_MODULES = Object.freeze({
   finops: false,
   hallmark: false,
@@ -124,6 +128,30 @@ export function readEnforcementMode(repoRoot) {
   }
   if (configMode === 'warn') return 'warn';
   return readActiveWarnOverride(repoRoot).active ? 'warn' : DEFAULT_ENFORCEMENT_MODE;
+}
+
+/**
+ * Resolve e sanitiza a configuração de orquestração (`orchestration`) a partir de `harness.config.json`.
+ * Fail-safe: `contextLimitTokens` exige safeInteger > 0 (default `80000`) e `subagentModelStrategy` aceita
+ * exclusivamente `'tiered' | 'inherit'` (default `'tiered'`, imune a chaves de `Object.prototype` — GF-01).
+ * Exemplo: resolveOrchestrationConfig(config)
+ * @param {Record<string, any> | null | undefined} config
+ * @returns {{ contextLimitTokens: number; subagentModelStrategy: 'tiered' | 'inherit' }}
+ */
+export function resolveOrchestrationConfig(config) {
+  const rawOrch = config && typeof config === 'object' && !Array.isArray(config) && Object.hasOwn(config, 'orchestration')
+    ? config.orchestration
+    : null;
+  const orchObj = rawOrch && typeof rawOrch === 'object' && !Array.isArray(rawOrch) ? rawOrch : null;
+  const rawLimit = orchObj && Object.hasOwn(orchObj, 'contextLimitTokens') ? orchObj.contextLimitTokens : undefined;
+  const contextLimitTokens = Number.isSafeInteger(rawLimit) && rawLimit > 0 ? rawLimit : DEFAULT_CONTEXT_LIMIT_TOKENS;
+  const rawStrategy = orchObj && Object.hasOwn(orchObj, 'subagentModelStrategy') && typeof orchObj.subagentModelStrategy === 'string'
+    ? orchObj.subagentModelStrategy.trim().toLowerCase()
+    : '';
+  const subagentModelStrategy = VALID_SUBAGENT_MODEL_STRATEGIES.has(rawStrategy)
+    ? /** @type {'tiered' | 'inherit'} */ (rawStrategy)
+    : DEFAULT_SUBAGENT_MODEL_STRATEGY;
+  return { contextLimitTokens, subagentModelStrategy };
 }
 
 /**

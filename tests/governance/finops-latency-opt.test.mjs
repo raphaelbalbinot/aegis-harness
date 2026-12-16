@@ -11,6 +11,8 @@ import { copyTemplateScripts, installGitPreCommitHook } from '../../bin/init-har
 import { parseAegisCommitArgs, runAegisCommit } from '../../templates/scripts/aegis-commit.mjs';
 import { checkBlastRadiusScopeAlignment } from '../../templates/scripts/audit-verify.mjs';
 import { readGateStamp, recordGateStamp } from '../../templates/scripts/aegis-runtime-core.mjs';
+import { checkRuleFilesBudget } from '../../templates/scripts/aegis-hook-guard.mjs';
+import { resolveOrchestrationConfig } from '../../templates/scripts/aegis-modules.mjs';
 import { buildGraph, calculateMultiTargetBlastRadius } from '../../templates/scripts/blast-radius.mjs';
 import {
   detectAntigravityModel31Bug,
@@ -28,6 +30,8 @@ const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const BLAST_SCRIPT = path.join(REPO_ROOT, 'templates', 'scripts', 'blast-radius.mjs');
 const AUDIT_VERIFY_SCRIPT = path.join(REPO_ROOT, 'templates', 'scripts', 'audit-verify.mjs');
 const MAX_CONSTITUTION_BYTES = 6 * 1024;
+const MAX_COMPACT_AGENTS_BYTES = 6000;
+const MAX_TEMPLATE_AGENTS_BYTES = 5200;
 
 describe('FinOps & Latency Optimization — Grouped Commands, Semantic Goldfish & Selective Living Docs', () => {
   const seedFactory = createGitSeedFactory({
@@ -567,5 +571,98 @@ describe('FinOps & Latency Optimization — Grouped Commands, Semantic Goldfish 
     assert.equal(parsedCliOut.contextTokens, 85000);
     assert.equal(parsedCliOut.contextLimitTokens, 100000);
     assert.equal(parsedCliOut.rotateSessionRecommended, false);
+  });
+
+  it('BDD-01..04 (Issue #22): Orquestração Híbrida 80K Dual-Slot, resolveOrchestrationConfig (GF-01/GF-02), aegis-goldfish Zero-Contexto e paridade de regras/orçamentos', () => {
+    // 1. resolveOrchestrationConfig: defaults fail-safe, safeInteger > 0 e Set(['tiered', 'inherit']) anti-prototype (GF-01, GF-02)
+    assert.deepEqual(resolveOrchestrationConfig(null), { contextLimitTokens: 80000, subagentModelStrategy: 'tiered' });
+    assert.deepEqual(resolveOrchestrationConfig({ orchestration: { contextLimitTokens: -5, subagentModelStrategy: 'pro' } }), {
+      contextLimitTokens: 80000,
+      subagentModelStrategy: 'tiered',
+    });
+    assert.deepEqual(resolveOrchestrationConfig({ orchestration: { contextLimitTokens: 80000.5, subagentModelStrategy: 'toString' } }), {
+      contextLimitTokens: 80000,
+      subagentModelStrategy: 'tiered',
+    });
+    assert.deepEqual(resolveOrchestrationConfig({ orchestration: { contextLimitTokens: '90000', subagentModelStrategy: ' INHERIT ' } }), {
+      contextLimitTokens: 80000,
+      subagentModelStrategy: 'inherit',
+    });
+    assert.deepEqual(resolveOrchestrationConfig({ orchestration: { contextLimitTokens: 96000, subagentModelStrategy: 'inherit' } }), {
+      contextLimitTokens: 96000,
+      subagentModelStrategy: 'inherit',
+    });
+
+    const repoCfg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'harness.config.json'), 'utf8'));
+    assert.deepEqual(repoCfg.orchestration, { contextLimitTokens: 80000, subagentModelStrategy: 'tiered' });
+
+    // 1b. Costura real init-harness.mjs: bootstrap gera orchestration default e --upgrade preserva válido / saneia inválido (BDD-01, GF-02)
+    const initScript = path.join(REPO_ROOT, 'bin', 'init-harness.mjs');
+    const bootstrapDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-orch-init-'));
+    extraTempDirs.push(bootstrapDir);
+    fs.writeFileSync(path.join(bootstrapDir, 'package.json'), JSON.stringify({ name: 'orch-app' }), 'utf8');
+    execFileSync(process.execPath, [initScript, '--target', bootstrapDir, '--offline', '--skip-skills'], { stdio: 'ignore', shell: false });
+    const generatedCfgPath = path.join(bootstrapDir, 'harness.config.json');
+    const initialGenerated = JSON.parse(fs.readFileSync(generatedCfgPath, 'utf8'));
+    assert.deepEqual(initialGenerated.orchestration, { contextLimitTokens: 80000, subagentModelStrategy: 'tiered' });
+
+    fs.writeFileSync(
+      generatedCfgPath,
+      JSON.stringify({ ...initialGenerated, orchestration: { contextLimitTokens: 96000, subagentModelStrategy: 'inherit' } }, null, 2),
+      'utf8',
+    );
+    execFileSync(process.execPath, [initScript, '--target', bootstrapDir, '--upgrade', '--offline', '--skip-skills'], { stdio: 'ignore', shell: false });
+    const upgradedValid = JSON.parse(fs.readFileSync(generatedCfgPath, 'utf8'));
+    assert.deepEqual(upgradedValid.orchestration, { contextLimitTokens: 96000, subagentModelStrategy: 'inherit' });
+
+    fs.writeFileSync(
+      generatedCfgPath,
+      JSON.stringify({ ...upgradedValid, orchestration: { contextLimitTokens: -10, subagentModelStrategy: 'pro' } }, null, 2),
+      'utf8',
+    );
+    execFileSync(process.execPath, [initScript, '--target', bootstrapDir, '--upgrade', '--offline', '--skip-skills'], { stdio: 'ignore', shell: false });
+    const upgradedSanitized = JSON.parse(fs.readFileSync(generatedCfgPath, 'utf8'));
+    assert.deepEqual(upgradedSanitized.orchestration, { contextLimitTokens: 80000, subagentModelStrategy: 'tiered' });
+
+    // 2. Orçamento constitucional estrito e paridade templates/ <-> raiz dogfooding (Cenário 1 Issue #22, GF-03)
+    const budget = checkRuleFilesBudget(REPO_ROOT);
+    assert.equal(budget.ok, true, `Orçamento constitucional falhou: ${JSON.stringify(budget.violations)}`);
+    const agentsRoot = fs.readFileSync(path.join(REPO_ROOT, 'AGENTS.md'), 'utf8');
+    const agentsTpl = fs.readFileSync(path.join(REPO_ROOT, 'templates', 'AGENTS.template.md'), 'utf8');
+    assert.ok(Buffer.byteLength(agentsRoot, 'utf8') <= MAX_COMPACT_AGENTS_BYTES);
+    assert.ok(Buffer.byteLength(agentsTpl, 'utf8') <= MAX_TEMPLATE_AGENTS_BYTES);
+    for (const content of [agentsRoot, agentsTpl]) {
+      assert.match(content, /changedSinceLastRun/);
+      assert.match(content, /aegis-commit\.mjs\s+--verify-goldfish/);
+      assert.doesNotMatch(content, /1\s+`?self`?\s*\/\s*issue/i);
+    }
+
+    const issueWfRoot = fs.readFileSync(path.join(REPO_ROOT, '.agents', 'rules', 'issue-workflow.md'), 'utf8');
+    const issueWfTpl = fs.readFileSync(path.join(REPO_ROOT, 'templates', 'rules', 'issue-workflow.md'), 'utf8');
+    const aiFinopsRoot = fs.readFileSync(path.join(REPO_ROOT, '.agents', 'rules', 'ai-finops.md'), 'utf8');
+    const aiFinopsTpl = fs.readFileSync(path.join(REPO_ROOT, 'templates', 'rules', 'ai-finops.md'), 'utf8');
+    assert.equal(issueWfRoot.replaceAll('templates/scripts/', '.agents/scripts/'), issueWfTpl);
+    assert.equal(aiFinopsRoot, aiFinopsTpl);
+    for (const content of [issueWfRoot, aiFinopsRoot]) {
+      assert.doesNotMatch(content, /1\s+Subagente\s+`?self`?\s+Limpo\s+por\s+Issue|1\s+self\s+limpo/i);
+    }
+
+    // 3. Cenário 2 Issue #22: Dual-Slot flash/inherit 80K, changedSinceLastRun, --hub-index, aegis-goldfish sem send_message, 3 estados Portão 1 e guarda gemini-3.1
+    const dagSkill = fs.readFileSync(path.join(REPO_ROOT, 'skills', 'sovereign', 'dag-slice-orchestrator', 'SKILL.md'), 'utf8');
+    const gfSkill = fs.readFileSync(path.join(REPO_ROOT, 'skills', 'sovereign', 'egm-goldfish-review', 'SKILL.md'), 'utf8');
+    for (const doc of [issueWfRoot, dagSkill]) {
+      assert.match(doc, /aegis-builder/);
+      assert.match(doc, /builderFlash/);
+      assert.match(doc, /builderInherit/);
+      assert.match(doc, /changedSinceLastRun/);
+      assert.match(doc, /--hub-index/);
+      assert.match(doc, /gemini-3\.1/);
+    }
+    assert.match(gfSkill, /aegis-goldfish/);
+    assert.match(gfSkill, /APROVADO COM RESSALVAS/);
+    assert.match(gfSkill, /REPROVADO ESTRUTURAL/);
+    assert.match(gfSkill, /send_message/);
+    assert.match(gfSkill, /SHA-256/);
+    assert.match(gfSkill, /gemini-3\.1/);
   });
 });

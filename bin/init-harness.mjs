@@ -42,6 +42,7 @@ import {
   isDirectCliExecution,
   resolveEffectiveModules,
   resolveEnforcementMode,
+  resolveOrchestrationConfig,
 } from '../templates/scripts/aegis-modules.mjs';
 import { writeOnboardingState } from '../templates/scripts/aegis-overrides.mjs';
 import { runDoctorCli } from '../templates/scripts/aegis-doctor.mjs';
@@ -846,6 +847,7 @@ function backfillMissingGatesOnUpgrade(cfgPath, stack, { agentDirName = '.agents
       ...(typeof existing.version === 'string' ? { version: HARNESS_CONFIG_VERSION } : {}),
       ...(existing.enforcement !== undefined ? { enforcement: resolveEnforcementMode(existing) } : {}),
       ...(nextAgentHost ? { agentHost: nextAgentHost } : {}),
+      orchestration: resolveOrchestrationConfig(existing),
       modules: { ...DEFAULT_OPTIONAL_MODULES, ...effectiveModules },
       gates: reconcileJsSensorGates(migratedGates, stack.gates ?? []),
     };
@@ -865,6 +867,7 @@ function createHarnessConfigObject(stack, agentHost, modules = DEFAULT_OPTIONAL_
     agentHost,
     language: stack.language,
     stackSummary: stack.stackSummary,
+    orchestration: resolveOrchestrationConfig(null),
     modules: { ...DEFAULT_OPTIONAL_MODULES, ...modules },
     testDomains: stack.testDomains,
     blastRadius: { securityPatterns: [] },

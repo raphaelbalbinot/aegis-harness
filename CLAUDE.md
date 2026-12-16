@@ -11,9 +11,8 @@ Este repositório utiliza **Fonte Única da Verdade** em `@AGENTS.md` + Tríade 
 | Capacidade do Harness | **Google Antigravity** | **Anthropic Claude Code** | **OpenAI Codex CLI** |
 | :--- | :--- | :--- | :--- |
 | **Leitura / Constituição Soberana** | `AGENTS.md` + `docs/{PRD,ARCHITECTURE,DIRETRIZES_DOMINIO}.md` | `@AGENTS.md` (via `CLAUDE.md`) + `docs/` | `AGENTS.md` + `docs/` |
-| **Subagente Auditor Frio (`🐠 Goldfish`)** | `invoke_subagent(TypeName: "research", Profile: "reasoning")` | `.claude/agents/goldfish-auditor.md` | `codex exec --sandbox read-only "..."` |
-| **Subagente Executor de Fatia DAG** | `slice-executor` | `.claude/agents/slice-executor.md` | `codex exec --full-auto "..."` |
-| **Classificação em 3 Tiers** | `node templates/scripts/blast-radius.mjs <arqs> --json` | `node templates/scripts/blast-radius.mjs <arqs> --json` | `node templates/scripts/blast-radius.mjs <arqs> --json` |
-| **Extrator do 2º Portão Goldfish** | `node templates/scripts/review.mjs` | `node templates/scripts/review.mjs` | `node templates/scripts/review.mjs` |
-| **Auditoria & Portões** | `npm run audit:verify` | `npm run audit:verify` | `npm run audit:verify` |
-| **Commit FinOps Pré-Commit** | `node templates/scripts/aegis-commit.mjs -m "<msg>" -- <arqs>` | `node templates/scripts/aegis-commit.mjs -m "<msg>" -- <arqs>` | `node templates/scripts/aegis-commit.mjs -m "<msg>" -- <arqs>` |
+| **Subagente Auditor Frio (`🐠 aegis-goldfish`)** | `define_subagent("aegis-goldfish")` + `invoke_subagent(TypeName: "aegis-goldfish", Model: "inherit")` *(zero `send_message`, proibido `"pro"` sob `gemini-3.1*`)* | `.claude/agents/goldfish-auditor.md` (instância limpa) | `codex exec --sandbox read-only "..."` |
+| **Dual-Slot `aegis-builder` (`80K`) & Fatia DAG** | `aegis-builder` (`--hub-index`: `builderFlash` `flash` + `builderInherit` `inherit` até `80K` + `changedSinceLastRun`) / `slice-executor` | `.claude/agents/slice-executor.md` | `codex exec --full-auto "..."` |
+| **Classificação em 3 Tiers** | `node templates/scripts/blast-radius.mjs <arqs> --register --issue <ID> --compact --json` | `node templates/scripts/blast-radius.mjs <arqs> --register --issue <ID> --compact --json` | `node templates/scripts/blast-radius.mjs <arqs> --register --issue <ID> --compact --json` |
+| **Encerramento Unificado (`--prepare-review`)** | `node templates/scripts/audit-verify.mjs --prepare-review --issue <ID>` | `node templates/scripts/audit-verify.mjs --prepare-review --issue <ID>` | `node templates/scripts/audit-verify.mjs --prepare-review --issue <ID>` |
+| **Commit em 1 Passo + Sensor `80K`** | `node templates/scripts/aegis-commit.mjs --verify-goldfish <id> -m "<msg>" --issue <ID> -- <arqs>` | `node templates/scripts/aegis-commit.mjs --verify-goldfish <id> --host claude -m "<msg>" --issue <ID> -- <arqs>` | `node templates/scripts/aegis-commit.mjs --verify-goldfish <id> --host codex -m "<msg>" --issue <ID> -- <arqs>` |

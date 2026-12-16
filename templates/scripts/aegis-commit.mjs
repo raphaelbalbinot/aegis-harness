@@ -22,6 +22,7 @@ import {
   validateHotfixToken,
 } from './aegis-overrides.mjs';
 import { findBlockedHotfixFile } from './aegis-hook-guard.mjs';
+import { resolveOrchestrationConfig } from './aegis-modules.mjs';
 import { readJsonSafe } from './aegis-runtime-core.mjs';
 import { detectAntigravityModel31Bug, readActiveSessionContextWindow } from './finops-ide-adapters.mjs';
 import { verifyGoldfishVerdict } from './goldfish-verifier.mjs';
@@ -60,7 +61,6 @@ const RESERVED_ISSUE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const CLI_ARGS_OFFSET = 2;
 const JSON_INDENT = 2;
 const COST_DECIMALS = 2;
-const DEFAULT_CONTEXT_LIMIT_TOKENS = 80000;
 const PATH_RESOLVED_FLAGS = new Set(['--brain-dir', '--claude-dir', '--codex-dir', '--opencode-dir', '--verdict-file']);
 const BOOL_FLAG_MAP = Object.freeze({
   '--no-finops': 'noFinops',
@@ -440,8 +440,7 @@ function runStepZeroGoldfishVerification(repoRoot, options) {
 
 function readConfiguredContextLimitTokens(repoRoot) {
   const cfg = readJsonSafe(path.join(repoRoot, 'harness.config.json'), null);
-  const rawLimit = cfg?.orchestration?.contextLimitTokens;
-  return Number.isInteger(rawLimit) && rawLimit > 0 ? rawLimit : DEFAULT_CONTEXT_LIMIT_TOKENS;
+  return resolveOrchestrationConfig(cfg).contextLimitTokens;
 }
 
 function computeCommitContextTelemetry(repoRoot, options, goldfishCheck) {

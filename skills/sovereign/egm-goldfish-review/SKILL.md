@@ -1,84 +1,76 @@
 ---
 name: egm-goldfish-review
-description: Protocolo EGM (Elephant-Goldfish Model) para Revisão Adversarial conforme os 3 tiers de cerimônia (DOC_OR_CHORE, XS_EXPRESS com Gherkin e 2º Portão Goldfish, FULL_EGM_DAG com 1º e 2º Portões via .agents/scripts/review.mjs, telemetria AST/CRAP e carimbo --verify-goldfish). Use ao finalizar um implementation_plan.md em FULL_EGM_DAG ou ao concluir a implementação de uma entrega antes de reportar ao usuário.
+description: Protocolo EGM (Elephant-Goldfish Model) com molde estático Zero-Contexto aegis-goldfish conforme os 3 tiers de cerimônia (DOC_OR_CHORE, XS_EXPRESS com Gherkin e 2º Portão Goldfish, FULL_EGM_DAG com 1º e 2º Portões via .agents/scripts/audit-verify.mjs --prepare-review e aegis-commit.mjs --verify-goldfish). Use ao finalizar um implementation_plan.md em FULL_EGM_DAG ou ao concluir a implementação antes de reportar ao usuário.
 ---
 
-# 🐘🐠 Padrão EGM (Elephant-Goldfish Model) — Revisão Adversarial
+# 🐘🐠 Padrão EGM (Elephant-Goldfish Model) — Molde Estático `aegis-goldfish`
 
-Separa o agente executor com contexto acumulado (**🐘 Elephant**) do subagente auditor em contexto frio (**🐠 Goldfish**), com suporte Multi-OS (`node .agents/scripts/review.mjs`) e aos 4 hosts oficiais Tier 1 (`Antigravity`, `Claude Code`, `OpenAI Codex CLI`, `OpenCode`).
+Separa o agente arquiteto/executor (**🐘 Elephant** / **`aegis-builder`**) do subagente auditor estático em **Zero-Contexto estrito** (**🐠 `aegis-goldfish`**), com suporte Multi-OS e aos 4 hosts oficiais Tier 1 (`Antigravity`, `Claude Code`, `OpenAI Codex CLI`, `OpenCode`).
 
 ## 🚦 1. Matriz de 3 Tiers de Cerimônia (`blast-radius.mjs`)
 
-Calcule o tier no pré-voo via `node .agents/scripts/blast-radius.mjs <arquivos> [--new <arqNovo>...] --json` (use `--new` para arquivos planejados que ainda não existem no disco/HEAD; o motor avalia virtualmente com `plannedNewFile: true` e aplica anti-mascaramento case-insensitive):
+Calcule o tier no pré-voo via `node .agents/scripts/blast-radius.mjs <arquivos> [--new <arqNovo>...] --register --issue <ID> --skeleton --compact --json` (`--new` avalia virtualmente com `plannedNewFile: true` e anti-mascaramento case-insensitive):
 
 | Tier (`ceremonyTier`) | Critério | 1º Portão (`PLAN`) | 2º Portão (`REVIEW`) |
 | :--- | :--- | :---: | :---: |
-| **`DOC_OR_CHORE`** | Apenas docs (`docs/`, `README*`, `.md`) ou chores sem código de produção | Dispensado | Dispensado *(apenas sensores determinísticos)* |
-| **`XS_EXPRESS`** | Mudança localizada (`Blast Radius: LOW`, `securitySurfaceTouched: false`) | Dispensado *(Gherkin BDD obrigatório)* | **Obrigatório** (`review.mjs` + `--verify-goldfish`) |
-| **`FULL_EGM_DAG`** | Mudança estrutural, multi-arquivo ou com superfície de segurança | **Obrigatório** *(Semáforo `RequestFeedback: false -> true`)* | **Obrigatório** (`review.mjs` + `--verify-goldfish`) |
+| **`DOC_OR_CHORE`** | Apenas docs (`docs/`, `README*`, `.md`) ou chores inertes sem código executável/manifestos | Dispensado | Dispensado *(apenas `audit-verify.mjs` + `aegis-commit.mjs`)* |
+| **`XS_EXPRESS`** | Mudança localizada (`Blast Radius: LOW`, `securitySurfaceTouched: false`) | Dispensado *(Gherkin BDD obrigatório)* | **Obrigatório** (`audit-verify.mjs --prepare-review` + `aegis-goldfish` + `--verify-goldfish`) |
+| **`FULL_EGM_DAG`** | Mudança estrutural, multi-arquivo ou com superfície de segurança | **Obrigatório** *(Semáforo `RequestFeedback: false -> true`)* | **Obrigatório** (`audit-verify.mjs --prepare-review` + `aegis-goldfish` + `--verify-goldfish`) |
 
-- **Semáforo (`FULL_EGM_DAG`):** grave o rascunho de `implementation_plan.md` com `RequestFeedback: false`, invoque o 1º Goldfish, consolide a tabela `GF-01..N` + Grafo DAG, e só na edição final ative `RequestFeedback: true` (fiscalizado por `.agents/scripts/aegis-hook-guard.mjs`).
+- **Semáforo (`FULL_EGM_DAG`):** grave o rascunho de `implementation_plan.md` com `RequestFeedback: false`, gere `scratch/plan_review_dossier.md`, invoque `aegis-goldfish` (`PORTÃO: 1`), consolide `GF-01..N` + Grafo DAG, e só na edição final ative `RequestFeedback: true` (fiscalizado por `.agents/scripts/aegis-hook-guard.mjs`).
 
-## 🤝 2. Despacho Multi-Host & Tiers Abstratos de Modelo
+## 🤝 2. Molde Estático `aegis-goldfish` (Zero-Contexto Estrito) & Despacho Multi-Host
+
+No Antigravity, registre **1 única vez na sessão** via `define_subagent` o molde `Name: "aegis-goldfish"`:
+- **Permissões Read-Only Puras:** `EnableWriteTools: false`, `EnableSubagentTools: false`, `EnableMCPTools: false`, `Model: "inherit"`.
+- **Guarda Antigravity (`Gemini 3.1` bug):** enquanto `Model: "pro"` resolver para `gemini-3.1*` (`detectAntigravityModel31Bug`), é **estritamente proibido** usar `Model: "pro"` — o `aegis-goldfish` DEVE rodar em `Model: "inherit"` (e **NUNCA** em `fast`/`flash`).
+- **Isolamento Frio Inviolável (Proibido `send_message`):** chame **sempre via `invoke_subagent(TypeName: "aegis-goldfish", Model: "inherit", ...)`**. É **estritamente proibido** reutilizar uma instância anterior via `send_message` (preserva zero-contexto absoluto em cada auditoria).
+- **`SystemPrompt` Estático + Contenção de I/O:** o `SystemPrompt` contém os **4 pilares semânticos** dos Portões 1 e 2, todos os vereditos oficiais e trava explícita proibindo reler arquivos do workspace cujo código ou diff já esteja empacotado no dossiê (exceto nota explícita de `[TRUNCADO]`). No `Prompt` de invocação passe apenas `PORTÃO: 1 | 2`, o caminho do dossiê e o `SHA-256` (no Portão 2).
 
 | Portão | Tier | **Antigravity** | **Claude Code** | **OpenAI Codex CLI / OpenCode** |
 | :--- | :---: | :--- | :--- | :--- |
-| **1º Portão (`PLAN`)** | `reasoning` *(fallback `default`)* | `define_subagent` read-only (`EnableWriteTools: false`, `EnableMCPTools: false`, `EnableSubagentTools: false`) + `invoke_subagent(Model: "inherit", Role: "Goldfish Cold Spec Auditor")` *(passar caminhos explícitos dos alvos)* | `.claude/agents/goldfish-auditor.md` (`Task`/`Agent`) | `codex exec --sandbox read-only "Audite implementation_plan.md (Portão 1)"` / `@goldfish-auditor` (`OpenCode`) |
-| **2º Portão (`REVIEW`)** | `reasoning` *(fallback `default`)* | `define_subagent` read-only (`EnableWriteTools: false`, `EnableMCPTools: false`, `EnableSubagentTools: false`) + `invoke_subagent(Model: "inherit", Role: "Revisor Tecnico Senior - EGM Goldfish")` lendo `scratch/review_prompt.md` | `.claude/agents/goldfish-auditor.md` lendo `scratch/review_prompt.md` | `codex exec --sandbox read-only "Leia scratch/review_prompt.md e emita APROVADO ou REPROVADO"` / `@goldfish-auditor` |
+| **1º Portão (`PLAN`)** | `reasoning` *(fallback `default`)* | `define_subagent("aegis-goldfish")` 1x + `invoke_subagent(TypeName: "aegis-goldfish", Model: "inherit")` com `PORTÃO: 1` + `scratch/plan_review_dossier.md` *(proibido `send_message`)* | `.claude/agents/goldfish-auditor.md` (`Task`/`Agent` novo, zero resume) | `codex exec --sandbox read-only "PORTÃO: 1 — Audite scratch/plan_review_dossier.md"` / `@goldfish-auditor` (`OpenCode`) |
+| **2º Portão (`REVIEW`)** | `reasoning` *(fallback `default`)* | `invoke_subagent(TypeName: "aegis-goldfish", Model: "inherit")` com `PORTÃO: 2` + `scratch/review_prompt.md` + `SHA-256` *(proibido `send_message`)* | `.claude/agents/goldfish-auditor.md` novo lendo `scratch/review_prompt.md` | `codex exec --sandbox read-only "PORTÃO: 2 — Leia scratch/review_prompt.md e emita VEREDITO: APROVADO ou VEREDITO: REPROVADO + SHA-256"` / `@goldfish-auditor` |
 
-- O auditor 🐠 Goldfish roda em **`reasoning`** (ou **`default`** quando equivalente) e **NUNCA** em **`fast`**.
+## 🛡️ 3. 1º Portão: Cold Spec Review (`FULL_EGM_DAG` — 3 Vereditos Oficiais)
 
-## 🛡️ 3. 1º Portão: Cold Spec Review (`FULL_EGM_DAG`)
-
-1. **Preparação (comando agrupado):** na abertura do `PLAN`, rode `node .agents/scripts/blast-radius.mjs <arquivos> [--new <arqNovo>...] --register --issue <ID> --json` (entrega `exportedSymbols`, `consumerSymbolMap`, `docsUpdateScope` e `recommendedTestCommand` a \$0). Após redigir o rascunho de `implementation_plan.md` (`RequestFeedback: false`, com Objetivo, Confidence Gate `>= 95%`, BDD Gherkin e avaliação seletiva da Tríade Viva), gere o dossiê pré-montado a \$0 com `--prepare-plan-review --plan <caminho_plano>` (`scratch/plan_review_dossier.md`).
-2. **Auditoria Fria nos 4 Eixos (`P1..P4`):** envie ao 1º Goldfish apenas `scratch/plan_review_dossier.md` (já empacota plano, resumo do `blast-radius`, consumidores e código-alvo, reduzindo o auditor de 8–14 para ~2–3 chamadas):
+1. **Dossiê Pré-Montado ($0):** após redigir o rascunho de `implementation_plan.md` (`RequestFeedback: false`), gere `scratch/plan_review_dossier.md` com `node .agents/scripts/blast-radius.mjs <arquivos> [--new <arqNovo>...] --register --issue <ID> --prepare-plan-review --plan <caminho_plano> --compact --json` (inclui Prefixo Estático `<!-- aegis:static-prefix-end -->`, `docsUpdateScope`, `requiredProjectRules`, `projectCustomSkills` e código-alvo).
+2. **Os 4 Pilares Semânticos (`P1..P4`):**
    - **P1 — Pre-Mortem, Cold Start & Multi-OS:** concorrência, *race conditions*, idempotência, cold start em base existente, throttling serverless, `/tmp`, CWE e compatibilidade Windows/Linux/macOS.
-   - **P2 — Navalha de Occam & Orçamento Estrutural:** simplificação máxima e alerta preventivo para arquivos próximos ao teto de Clean Code (`500` linhas / `CRAP < 10`).
+   - **P2 — Navalha de Occam & Orçamento Estrutural:** simplificação máxima e alerta preventivo para arquivos próximos ao teto de Clean Code (`500` linhas / `CRAP < 10`) e orçamento constitucional (`< 6 KB` / `< 22 KB` / `<= 8 KB`).
    - **P3 — Efeitos Colaterais no Repositório:** impedir lixo fora de `.git/` no `git status`, conflitos com hooks e gargalos de I/O.
    - **P4 — DAG, BDD 1:1 & Acervo Documental:** paralelismo real entre ondas, roteamento coerente (`fast`/`default`/`reasoning`), BDD 1:1 por fatia funcional (happy path + erro/borda + costura real) e atualização do Acervo Documental/Glossário.
-3. **Tabela Anti-Inferência (`GF-01..N`) & Veredito (3 estados):** nunca altere silenciosamente o pedido do usuário; classifique cada achado (`✅ Recomendado` → alocar 100% no DAG; `⚠️ Conflita com o pedido` → rejeitado salvo ordem em contrário; `❓ Ambiguidade aberta` → `Requer decisão humana`, bloqueia Proceed) e emita um dos 3 vereditos:
-   - **`APROVADO`** → plano limpo, segue direto.
-   - **`APROVADO COM RESSALVAS`** → ajustes locais dentro do escopo/arquivos planejados; incorpore `GF-01..N` no plano e siga (**1 passada, sem re-rodar**).
-   - **`REPROVADO ESTRUTURAL`** *(máx. 1 re-auditoria)* → apenas se a correção exigir **novos arquivos fora do `blast-radius`**, **mudança de schema/contrato público**, **nova fronteira de segurança (AuthZ/tenant/CWE)** ou **mudança de escopo pós-decisão humana**; revise o plano e re-rode o 1º Goldfish 1x.
+3. **Tabela Anti-Inferência (`GF-01..N`) & 3 Estados de Veredito:** classifique cada item como `🔧 Correção determinística` (`✅ Recomendado` → alocar 100% no DAG), `⚠️ Conflita com o pedido` (rejeitado salvo ordem expressa) ou `❓ Ambiguidade aberta / Requer decisão humana` (bloqueia `RequestFeedback: true` até consulta ao humano), encerrando com um dos 3 estados:
+   - **`VEREDITO: APROVADO`** → plano limpo, segue direto.
+   - **`VEREDITO: APROVADO COM RESSALVAS`** → ajustes locais determinísticos dentro do escopo/arquivos planejados; incorpore `GF-01..N` no plano e siga (**1 passada, sem re-rodar o 1º Goldfish**).
+   - **`VEREDITO: REPROVADO ESTRUTURAL`** *(máx. 1 re-auditoria via novo `invoke_subagent`)* → apenas se exigir **novos arquivos fora do `blast-radius`**, **mudança de schema/contrato público**, **nova fronteira de segurança (AuthZ/tenant/CWE)** ou **mudança de escopo pós-decisão humana**.
 
 ## 🔬 4. 2º Portão: Goldfish de Implementação (`XS_EXPRESS` & `FULL_EGM_DAG`)
 
-### Passo 1 — Pré-Requisitos & Extração do Dossiê (comando agrupado)
+### Passo 1 — Encerramento Unificado do `BUILD` & Extração Fail-Fast
+Ao concluir o `BUILD` (sem rodar `npm test` ou `scan-clean-code.mjs` avulsos redundantes imediatamente antes), execute direto:
 ```bash
 node .agents/scripts/audit-verify.mjs --prepare-review --issue <ID> --files "<arq1>,<arq2>,..."
 # Ou com plano local (100% offline):
 node .agents/scripts/audit-verify.mjs --prepare-review --plan <caminho_plano> --files "<arq1>,<arq2>,..."
 ```
-`audit-verify.mjs --prepare-review` roda todos os portões determinísticos e, somente quando verde (`auditVerifyPassedAt` gravado), invoca `review.mjs` no mesmo processo gravando `scratch/review_prompt.md` (sem re-executar `scan-clean-code.mjs`).
+`audit-verify.mjs --prepare-review` roda em ondas *fail-fast* e, somente quando verde (`auditVerifyPassedAt` gravado), gera `scratch/review_prompt.md` enxuto no mesmo processo.
 
-### Passo 2 — Os 4 Eixos Semânticos do 2º Portão (Zero Retrabalho Determinístico)
-Quando `auditVerifyPassedAt` está válido no `HEAD` atual, Clean Code 22 regras/`CRAP < 10`, dead-code/exports órfãos, fronteiras arquiteturais, links 404, `.skip`/`.only`, `.mcp.json`/Unicode Bidi e `aegis-surface-hash` **já foram validados a $0**. Concentre o 2º Goldfish exclusivamente no que AST não captura:
-1. **Eixo 1 — Rastreabilidade BDD 1:1, Costura Real & Higiene de Testes:** cada cláusula `Então` tem asserção comportamental real (sem stubs/callbacks no-op), testes 100% offline-safe e cleanup determinístico (`try/finally`/`after`).
-2. **Eixo 2 — Zero Spec Drift, Wiring (`0 ORPHAN_PRODUCTION_EXPORT`), Compatibilidade Zumbi, Docs & UI Smoke:** zero compatibilidade zumbi (`novo ?? legado`); Tríade (`docs/{PRD,ARCHITECTURE,DIRETRIZES_DOMINIO}.md`) atualizada *in-place* em nova ou alterada feature/regra/topologia respeitando o Glossário; dados legados degradam com segurança; mudanças de UI possuem evidência real em navegador.
-3. **Eixo 3 — Segurança Semântica & Runtime:** zero `CWE-78`, zero SSRF (`CWE-918`), zero Prototype Pollution (`Object.create(null)`), zero AuthZ/IDOR (`CWE-284`/`CWE-639`), zero `CWE-22`, zero segredos/PII em logs, zero promessas sem `await` pós-resposta HTTP, zero estado global mutável, limpeza `finally` de `/tmp` e `??` em vez de `||`.
-4. **Eixo 4 — Simulação Mental de Execução:** leitura linha a linha caçando bugs lógicos, *race conditions*, DOM/Strict Mode e casos de borda.
+### Passo 2 — Os 4 Pilares Semânticos do 2º Portão & Higiene de Veredito
+Com `auditVerifyPassedAt` válido no `HEAD`, não repita lint/AST/$0 nem releia arquivos cujo diff já consta no dossiê. Audite exclusivamente:
+1. **Eixo 1 — Rastreabilidade BDD 1:1, Costura Real & Higiene de Testes:** cada cláusula `Então` tem asserção comportamental real (sem stubs/callbacks no-op), testes **offline-safe** e **cleanup** determinístico (`try/finally`/`after`).
+2. **Eixo 2 — Zero Spec Drift, Wiring (`0 ORPHAN_PRODUCTION_EXPORT`), Compatibilidade Zumbi, Docs & UI Smoke:** zero compatibilidade zumbi (`novo ?? legado`); Tríade (`docs/{PRD,ARCHITECTURE,DIRETRIZES_DOMINIO}.md`) atualizada *in-place* em nova ou alterada feature/regra/topologia respeitando o **Glossário**; estado legado degrada com segurança; mudanças de UI possuem evidência real (`UI Smoke` no navegador).
+3. **Eixo 3 — Segurança Semântica & Runtime:** zero `CWE-78`, zero SSRF (`CWE-918`), zero **Prototype Pollution** (`Object.create(null)`), zero AuthZ/IDOR (`CWE-284`/`CWE-639`), zero `CWE-22`, zero segredos/PII em logs, zero fire-and-forget pós-resposta HTTP, limpeza `finally` de `/tmp` e `??` em vez de `||`.
+4. **Eixo 4 — Simulação Mental de Execução (`CRAP < 10`):** leitura linha a linha caçando bugs lógicos, *race conditions*, DOM/Strict Mode e casos de borda.
 
-### Passo 3 — Carimbo Criptográfico (`--verify-goldfish`) & Resolução
-Gerar `scratch/review_prompt.md` não libera commit. Após `APROVADO`, grave `goldfishApprovedAt` de forma síncrona validando o transcript real da sessão Multi-IDE:
+- **Estados do Portão 2 + `SHA-256` Literal:** o `aegis-goldfish` emite `SHA-256: <64-hex>` literal de `scratch/review_prompt.md` e encerra com **`VEREDITO: APROVADO`** ou **`VEREDITO: REPROVADO`**. **Regra Anti-Falso-Negativo:** dentro de um parecer `VEREDITO: APROVADO`, o auditor **jamais** deve escrever a palavra `REPROVADO` (nem como negação/exemplo), pois `hasCleanApprovedVerdict` bloqueia textos ambíguos.
+
+### Passo 3 — Commit em 1 Passo com `--verify-goldfish` (ou Verificação Avulsa)
 ```bash
-# Antigravity (ou auto-descoberta em claude/codex/opencode se ausente no brainDir):
-node .agents/scripts/review.mjs --verify-goldfish <session-id>
-# Claude Code / Codex CLI / OpenCode explícito:
-node .agents/scripts/review.mjs --verify-goldfish <session-id> --host claude
-node .agents/scripts/review.mjs --verify-goldfish <session-id> --host codex
-node .agents/scripts/review.mjs --verify-goldfish <session-id> --host opencode
-# Fallback externo blindado (veredito fora de scratch/ + SHA-256 >= 16 hex de scratch/review_prompt.md):
+# Commit em 1 passo (Passo 0 síncrono --verify-goldfish + staging + FinOps + release + sensor 80K):
+node .agents/scripts/aegis-commit.mjs --verify-goldfish <session-id> -m "<type>(<scope>): <desc> (Closes #<ID>)" --issue <ID> -- <arqs>
+# Ou carimbo prévio avulso Multi-IDE / fallback externo fora de scratch/ com SHA-256 >= 16 hex:
+node .agents/scripts/review.mjs --verify-goldfish <session-id> [--host claude|codex|opencode]
 node .agents/scripts/review.mjs --verify-goldfish --verdict-file /tmp/goldfish_verdict.md
 ```
-> **Anti-Autoaprovação (`BDD-08b`):** caminhos dentro de `scratch/` (como `scratch/goldfish_verdict.md`) ou sem o SHA-256 exato de `scratch/review_prompt.md` são **bloqueados**.
-Se reprovado:
-- **`✅ ACCEPT & FIX via TDD`:** teste falhando (RED) → correção (GREEN) → re-rodar `review.mjs` e re-submeter.
-- **`🛡️ CONTEST WITH EVIDENCE`:** se o Goldfish contradizer decisão explícita do usuário/roadmap, apresente a evidência formal sem desfazer o requisito aprovado.
-
-Inclua na entrega final:
-```markdown
-## 🐠 Relatório Goldfish de Implementação (`review.mjs`)
-- **Veredito Final:** `APROVADO`
-- **Resumo dos Apontamentos e Resoluções:**
-  - `[Categoria]`: Descrição -> `✅ Corrigido via TDD` (ou `🛡️ Contestado — Preservado Pedido do Usuário`).
-```
+> **Anti-Autoaprovação (`BDD-08b`):** caminhos dentro de `scratch/` ou sem o `SHA-256` de `scratch/review_prompt.md` são **bloqueados**. Se reprovado: **`✅ ACCEPT & FIX via TDD`** (RED → GREEN → novo `audit-verify --prepare-review` → novo `invoke_subagent("aegis-goldfish")`; se foi no `builderFlash`, escale para `builderInherit`) ou **`🛡️ CONTEST WITH EVIDENCE`**.
