@@ -971,14 +971,53 @@ describe('aegis-hook-guard.mjs — Guardrail Determinístico Nativo (GF-01, GF-0
 
       fs.writeFileSync(path.join(tmpRepo, 'docs', 'PRD.md'), '# PRD v2\n', 'utf8');
       fs.writeFileSync(path.join(tmpRepo, 'README.md'), '# Readme\n', 'utf8');
-      execFileSync('git', ['add', 'docs/PRD.md', 'README.md'], { cwd: tmpRepo, stdio: 'ignore' });
+      fs.writeFileSync(path.join(tmpRepo, '.env.example'), 'PUBLIC_URL=https://aegis.test\n', 'utf8');
+      fs.writeFileSync(path.join(tmpRepo, '.env.sample'), 'PORT=8080\n', 'utf8');
+      fs.writeFileSync(path.join(tmpRepo, '.env.template'), 'LOG=info\n', 'utf8');
+      fs.writeFileSync(path.join(tmpRepo, '.prettierrc.json'), '{"semi":true}\n', 'utf8');
+      fs.writeFileSync(path.join(tmpRepo, 'docs', 'flow.mmd'), 'flowchart LR\n  A-->B\n', 'utf8');
+      fs.writeFileSync(path.join(tmpRepo, 'docs', 'arch.excalidraw'), '{}', 'utf8');
+
+      // ACH-01: PreToolUse libera write_file pré-plano em .env.example e .prettierrc.json (DOC_OR_CHORE), mas bloqueia .env real e .prettierrc.cjs
+      for (const choreRel of ['.env.example', '.env.sample', '.env.template', '.prettierrc.json', 'flow.excalidraw']) {
+        const prePlanChore = evaluatePreToolUseHook({
+          cwd: tmpRepo,
+          toolCall: { name: 'write_file', args: { Path: path.join(tmpRepo, choreRel), Content: 'ok\n' } },
+        });
+        assert.equal(prePlanChore.decision, 'allow', `ACH-01: ${choreRel} deve ser liberado no PreToolUse pré-plano como DOC_OR_CHORE`);
+      }
+      for (const blockedRel of ['.env', '.env.local', '.env.example.local', '.prettierrc.cjs', 'package.json']) {
+        const prePlanBlocked = evaluatePreToolUseHook({
+          cwd: tmpRepo,
+          toolCall: { name: 'write_file', args: { Path: path.join(tmpRepo, blockedRel), Content: 'secret\n' } },
+        });
+        assert.equal(prePlanBlocked.decision, 'deny', `ACH-01: ${blockedRel} deve ser bloqueado no PreToolUse sem plano`);
+      }
+
+      execFileSync('git', ['add', 'docs/PRD.md', 'README.md', '.env.example', '.env.sample', '.env.template', '.prettierrc.json', 'docs/flow.mmd', 'docs/arch.excalidraw'], { cwd: tmpRepo, stdio: 'ignore' });
       recordGateStamp(tmpRepo, 'auditVerifyPassedAt');
 
       const allowDocCommit = evaluatePreToolUseHook({
         cwd: tmpRepo,
-        toolCall: { name: 'run_command', args: { CommandLine: 'git commit -m "docs: update prd and readme"' } },
+        toolCall: { name: 'run_command', args: { CommandLine: 'git commit -m "docs: update prd, env templates and diagrams"' } },
       });
-      assert.equal(allowDocCommit.decision, 'allow', 'BDD-05: commit 100% DOC_OR_CHORE com auditVerifyPassedAt deve passar sem Goldfish');
+      assert.equal(allowDocCommit.decision, 'allow', 'BDD-01/ACH-01: commit 100% DOC_OR_CHORE (.env.example + diagramas + configs estáticos) deve passar sem Goldfish');
+
+      const preCommitCli = spawnSync(process.execPath, [path.join(REPO_ROOT, 'templates', 'scripts', 'aegis-hook-guard.mjs'), '--pre-commit'], {
+        cwd: tmpRepo, encoding: 'utf8',
+      });
+      assert.equal(preCommitCli.status, 0, `BDD-01/ACH-01: --pre-commit deve aceitar .env.example e diagramas sem Goldfish: ${preCommitCli.stderr}`);
+
+      // Misturar .env real ou .prettierrc.cjs bloqueia o atalho DOC_OR_CHORE no --pre-commit
+      fs.writeFileSync(path.join(tmpRepo, '.env'), 'SECRET=1\n', 'utf8');
+      execFileSync('git', ['add', '-f', '.env'], { cwd: tmpRepo, stdio: 'ignore' });
+      recordGateStamp(tmpRepo, 'auditVerifyPassedAt');
+      const denyRealEnvPreCommit = spawnSync(process.execPath, [path.join(REPO_ROOT, 'templates', 'scripts', 'aegis-hook-guard.mjs'), '--pre-commit'], {
+        cwd: tmpRepo, encoding: 'utf8',
+      });
+      assert.notEqual(denyRealEnvPreCommit.status, 0, 'ACH-01: .env real jamais pode passar como DOC_OR_CHORE no --pre-commit');
+      execFileSync('git', ['reset', 'HEAD', '.env'], { cwd: tmpRepo, stdio: 'ignore' });
+      fs.unlinkSync(path.join(tmpRepo, '.env'));
 
       // Misturar arquivo de produção exige 2º Goldfish
       fs.mkdirSync(path.join(tmpRepo, 'src'), { recursive: true });
@@ -1556,6 +1595,8 @@ describe('aegis-hook-guard.mjs — Guardrail Determinístico Nativo (GF-01, GF-0
       'scripts/aegis-shell-guard.mjs',
       '.agents/scripts/blast-radius-heuristics.mjs',
       'scripts/blast-radius-heuristics.mjs',
+      '.agents/scripts/aegis-hub-index.mjs',
+      'scripts/aegis-hub-index.mjs',
     ]) {
       const denyWrite = evaluatePreToolUseHook({
         cwd: REPO_ROOT,

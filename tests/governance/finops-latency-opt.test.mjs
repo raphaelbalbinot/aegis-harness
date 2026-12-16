@@ -12,6 +12,7 @@ import { readGateStamp, recordGateStamp } from '../../templates/scripts/aegis-ru
 import { buildGraph, calculateMultiTargetBlastRadius } from '../../templates/scripts/blast-radius.mjs';
 import { loadActivePlans, registerPlanScope } from '../../templates/scripts/plan-collision.mjs';
 import { generateReviewDossier } from '../../templates/scripts/review.mjs';
+import { generatePlanReviewDossier } from '../../templates/scripts/plan-review-dossier.mjs';
 import { createGitSeedFactory, removeTempDirSafe } from './helpers/git-seed.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -288,24 +289,33 @@ describe('FinOps & Latency Optimization — Grouped Commands, Semantic Goldfish 
     assert.ok(singleJson.planReviewDossier?.bytes > 100);
     assert.deepEqual(singleJson.planReviewDossier?.targetFilesIncluded, ['src/math.mjs']);
 
-    // Multi-target com --new, alvo inexistente ({ error }), arquivo grande truncado, sensível e binário (GF-03/GF-06)
+    // Multi-target com --new, alvo inexistente ({ error }), arquivo grande truncado, sensível, template .env.example e binário (GF-02/GF-03/GF-06)
     const bigLines = Array.from({ length: 500 }, (_, i) => `export const line${i} = ${i};`).join('\n');
     fs.writeFileSync(path.join(repo, 'src', 'big.mjs'), `${bigLines}\n`, 'utf8');
     fs.writeFileSync(path.join(repo, '.env'), 'SECRET_KEY=topsecret\n', 'utf8');
+    fs.writeFileSync(path.join(repo, '.env.example'), 'PUBLIC_API_URL=https://example.test\n', 'utf8');
+    fs.mkdirSync(path.join(repo, '.agents', 'rules'), { recursive: true });
+    fs.mkdirSync(path.join(repo, '.agents', 'skills', 'billing-domain'), { recursive: true });
+    fs.writeFileSync(path.join(repo, '.agents', 'rules', 'project-tax.md'), '---\ndescription: Regras fiscais do cliente.\n---\n# Tax\n', 'utf8');
+    fs.writeFileSync(path.join(repo, '.agents', 'skills', 'billing-domain', 'SKILL.md'), '---\nname: billing-domain\ndescription: Cálculo de faturas B2B.\n---\n# Billing\n', 'utf8');
     fs.writeFileSync(path.join(repo, 'src', 'bin.dat'), Buffer.from([0x00, 0x01, 0x02, 0x61]));
 
     const multiRun = spawnSync(
       process.execPath,
       [
-        BLAST_SCRIPT, 'src/math.mjs', 'src/big.mjs', '.env', 'src/bin.dat', 'src/nao-existe.mjs',
+        BLAST_SCRIPT, 'src/math.mjs', 'src/big.mjs', '.env', '.env.example', 'src/bin.dat', 'src/nao-existe.mjs',
         '--new', 'src/new-helper.mjs',
-        '--prepare-plan-review', '--plan', 'implementation_plan.md', '--json',
+        '--prepare-plan-review', '--plan', 'implementation_plan.md', '--json', '--compact',
       ],
       { cwd: repo, encoding: 'utf8' },
     );
     assert.equal(multiRun.status, 0, `Multi-target falhou: ${multiRun.stderr}`);
     const multiJson = JSON.parse(multiRun.stdout);
     assert.ok(multiJson.planReviewDossier?.truncatedFiles?.includes('src/big.mjs'));
+    assert.equal(multiJson.projectCustomSkills?.length, 1);
+    assert.equal(multiJson.projectCustomSkills[0].name, 'billing-domain');
+    assert.equal(multiJson.requiredProjectRules?.length, 1);
+    assert.equal(multiJson.requiredProjectRules[0].name, 'project-tax');
     const dossierText = fs.readFileSync(path.join(repo, 'scratch', 'plan_review_dossier.md'), 'utf8');
     assert.match(dossierText, /Confidence Gate/);
     assert.match(dossierText, /export function add/);
@@ -314,9 +324,44 @@ describe('FinOps & Latency Optimization — Grouped Commands, Semantic Goldfish 
     assert.match(dossierText, /src\/new-helper\.mjs/);
     assert.match(dossierText, /CONTEÚDO OMITIDO POR SEGURANÇA/);
     assert.doesNotMatch(dossierText, /SECRET_KEY=topsecret/);
+    assert.match(dossierText, /PUBLIC_API_URL=https:\/\/example\.test/, 'GF-02: .env.example real deve ser incluído com segurança no dossiê');
+    assert.match(dossierText, /project-tax/, 'Dossiê do 1º Goldfish deve destacar requiredProjectRules');
+    assert.match(dossierText, /billing-domain/, 'Dossiê do 1º Goldfish deve destacar projectCustomSkills');
     assert.match(dossierText, /CONTEÚDO BINÁRIO OMITIDO/);
     assert.match(dossierText, /<!-- aegis:static-prefix-end -->/);
     assert.ok(dossierText.indexOf('<!-- aegis:static-prefix-end -->') < dossierText.indexOf('## 1. Resumo Determinístico'));
+
+    // ACH-02 (BDD-02 / GF-02 / TM-14): Symlink .env.sample -> .env (ou mock lstatSync em Windows sem Developer Mode) jamais vaza segredo no dossiê
+    const sampleLinkPath = path.join(repo, '.env.sample');
+    let realSymlinkCreated = false;
+    try {
+      fs.symlinkSync(path.join(repo, '.env'), sampleLinkPath);
+      realSymlinkCreated = true;
+    } catch {
+      fs.writeFileSync(sampleLinkPath, 'SECRET_KEY=topsecret\n', 'utf8');
+    }
+    const origLstat = fs.lstatSync;
+    if (!realSymlinkCreated) {
+      fs.lstatSync = /** @type {any} */ ((targetPath, ...rest) => {
+        const st = origLstat.call(fs, targetPath, ...rest);
+        if (String(targetPath).replace(/\\/g, '/').endsWith('/.env.sample')) {
+          return Object.assign(Object.create(Object.getPrototypeOf(st)), st, { isSymbolicLink: () => true });
+        }
+        return st;
+      });
+    }
+    try {
+      generatePlanReviewDossier({
+        repoRoot: repo,
+        planPath: 'implementation_plan.md',
+        blastReport: { ceremonyTier: 'FULL_EGM_DAG', targets: [{ target: '.env.sample', layer: 'UTILS', riskLevel: 'LOW' }] },
+      });
+    } finally {
+      fs.lstatSync = origLstat;
+    }
+    const symlinkDossier = fs.readFileSync(path.join(repo, 'scratch', 'plan_review_dossier.md'), 'utf8');
+    assert.match(symlinkDossier, /CONTEÚDO OMITIDO POR SEGURANÇA/, 'ACH-02: .env.sample symlinkado para .env deve ser omitido por segurança');
+    assert.doesNotMatch(symlinkDossier, /SECRET_KEY=topsecret/, 'ACH-02: segredo jamais pode vazar via symlink em template .env.*');
   });
 
   it('S7: blast-radius XS_EXPRESS cirúrgico, --compact (GF-02) e orçamento ai-finops.md (BDD-01..03, BDD-05)', () => {

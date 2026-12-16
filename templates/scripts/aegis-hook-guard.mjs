@@ -85,6 +85,7 @@ const PROTECTED_GUARDRAIL_SUFFIXES = [
   'scripts/blast-radius.',
   'scripts/blast-radius-heuristics.',
   'scripts/blast-radius-polyglot.',
+  'scripts/aegis-hub-index.',
   'scripts/plan-review-dossier.',
   'scripts/clean-code-polyglot.',
   'scripts/finops-ide-adapters.',
@@ -107,8 +108,10 @@ const STRUCTURAL_REJECTION_RE = /\bREPROVADO\s+ESTRUTURAL\b/i;
 const HUMAN_DECISION_BLOCKER_RE = /(?:❓\s*)?Requer decis[aã]o humana|Requires human decision/i;
 const FINOPS_HISTORY_REL_PATH = 'docs/FINOPS_HISTORY.md';
 const FINOPS_ADDED_ROW_RE = /^\+\|\s*\d{4}-\d{2}-\d{2}\s*\|/;
-const DOC_OR_CHORE_STAGED_RE = /^(?:docs\/.+|\.agents?\/rules\/.+|README[^/]*\.md|CHANGELOG\.md|LICENSE(?:\.[^/]+)?|\.gitignore|\.editorconfig|.*\.md)$/i;
-const GOVERNANCE_STAGED_RE = /^(?:AGENTS\.md|CLAUDE\.md|harness\.config\.json|\.github\/workflows\/.*|\.agents?\/(?:hooks\.json|scripts\/.*)|\.claude\/settings\.json|\.opencode\/plugins\/.*|\.husky\/.*|\.githooks\/.*|scripts\/.*)$/i;
+const SAFE_ENV_TEMPLATE_STAGED_RE = /^(?:.*\/)?\.env\.(?:example|sample|template)$/i;
+const DOC_OR_CHORE_STAGED_RE = /^(?:docs\/.+|\.agents?\/rules\/.+|README[^/]*\.md|CHANGELOG(?:\.[^/]+)?|LICENSE(?:\.[^/]+)?|NOTICE(?:\.[^/]+)?|\.gitignore|\.gitattributes|\.editorconfig|\.prettierignore|\.(?:prettierrc|markdownlint|yamllint|cspell)(?:\.(?:json|jsonc|ya?ml|toml))?|.*\.(?:md|mdx|markdown|txt|rst|adoc|mmd|mermaid|excalidraw|svg|png))$/i;
+const EXECUTABLE_STAGED_EXT_RE = /\.(?:[cm]?[jt]sx?|pyw?|go|rs|java|kts?|cs|dart|swift|php|rb|sh|bash|zsh|psm?1|bat|cmd|sql|wasm|vue|svelte|astro)$/i;
+const GOVERNANCE_STAGED_RE = /^(?:AGENTS\.md|CLAUDE\.md|harness\.config\.json|package\.json|package-lock\.json|pnpm-lock\.yaml|yarn\.lock|Dockerfile(?:\.[^/]+)?|(?:docker-)?compose[^/]*\.ya?ml|\.(?:gitlab-ci[^/]*\.ya?ml|env(?:\.[^/]+)?)|.*\/\.env(?:\.[^/]+)?|(?:firestore|storage)\.rules|\.github\/workflows\/.*|\.agents?\/(?:hooks\.json|scripts\/.*)|\.claude\/settings\.json|\.opencode\/plugins\/.*|\.husky\/.*|\.githooks\/.*|scripts\/.*)$/i;
 const WRITE_TOOL_NAMES = new Set(['write_file', 'edit_file', 'multi_edit_file', 'Write', 'Edit', 'MultiEdit']);
 const PRE_PLAN_ALLOWED_DIR_RE = /^(?:docs|scratch|workspace|\.agents?|\.claude|\.opencode|\.github)\//i;
 const PRE_PLAN_ALLOWED_FILE_RE = /^(?:implementation_plan\.md|README[^/]*\.md|CHANGELOG\.md|\.gitignore)$/i;
@@ -625,7 +628,7 @@ function isPrePlanAllowedPath(filePath, repoRoot) {
   const cmpTarget = process.platform === 'win32' ? normTarget.toLowerCase() : normTarget;
   if (cmpTarget !== cmpRoot && !cmpTarget.startsWith(`${cmpRoot}/`)) return true;
   const relPosix = path.relative(absRoot, absTarget).replace(/\\/g, '/');
-  return PRE_PLAN_ALLOWED_DIR_RE.test(relPosix) || PRE_PLAN_ALLOWED_FILE_RE.test(relPosix);
+  return PRE_PLAN_ALLOWED_DIR_RE.test(relPosix) || PRE_PLAN_ALLOWED_FILE_RE.test(relPosix) || isDocOrChoreStagedFile(relPosix);
 }
 
 function hasValidPlanAuthorization(repoRoot) {
@@ -774,11 +777,14 @@ const HARNESS_META_COMMIT_RE = /^(?:(?:\.agents?|\.claude|\.opencode|\.github|\.
 const BOOTSTRAP_STAGED_RE = /^(?:(?:\.agents?|\.claude|\.opencode|\.github|\.husky|\.githooks|configs|docs|rules|scripts|workspace)\/|\.cursor\/(?:hooks|mcp)\.json$|\.kiro\/steering\/aegis\.md$|AGENTS\.md$|CLAUDE\.md$|harness\.config\.json$|\.mcp\.json$|\.gitignore$|knip\.jsonc?$|\.dependency-cruiser\.c?js$|sgconfig\.yml$|repomix\.config\.json$)/;
 
 function isDocOrChoreStagedFile(relFile) {
-  if (!relFile || GOVERNANCE_STAGED_RE.test(relFile)) return false;
+  if (!relFile || EXECUTABLE_STAGED_EXT_RE.test(relFile)) return false;
+  const isSafeEnvTemplate = SAFE_ENV_TEMPLATE_STAGED_RE.test(relFile);
+  if (!isSafeEnvTemplate && GOVERNANCE_STAGED_RE.test(relFile)) return false;
   const isGuardrail = PROTECTED_GUARDRAIL_SUFFIXES.some(
     (suffix) => relFile === suffix || relFile.startsWith(suffix) || relFile.includes(`/${suffix}`),
   );
-  return !isGuardrail && DOC_OR_CHORE_STAGED_RE.test(relFile);
+  if (isGuardrail) return false;
+  return isSafeEnvTemplate || DOC_OR_CHORE_STAGED_RE.test(relFile);
 }
 
 /**

@@ -2,6 +2,8 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { inspectProjectSkillsAndRules } from './aegis-hub-index.mjs';
+import { SAFE_ENV_TEMPLATE_REGEX } from './blast-radius-heuristics.mjs';
 
 const DEFAULT_DOSSIER_REL_PATH = 'scratch/plan_review_dossier.md';
 const MAX_PLAN_BYTES = 64 * 1024;
@@ -10,8 +12,15 @@ const MAX_TARGET_FILE_LINES = 450;
 const MAX_TOTAL_TARGETS_BYTES = 120 * 1024;
 const BINARY_PROBE_BYTES = 8000;
 const MARKDOWN_EXT_RE = /\.(?:md|markdown)$/i;
-const SENSITIVE_FILE_RE =
-  /(?:^|\/)(?:\.env(?:\.[^/]+)?|id_rsa(?:\.[^/]+)?|id_ed25519(?:\.[^/]+)?|\.npmrc|\.pypirc|\.netrc|.*\.(?:pem|key|p12|pfx|jks|keystore)|.*credentials[^/]*\.json|.*service-account[^/]*\.json|.*secrets?\.[^/]+)$/i;
+const SENSITIVE_NON_ENV_RE =
+  /(?:^|\/)(?:id_rsa(?:\.[^/]+)?|id_ed25519(?:\.[^/]+)?|\.npmrc|\.pypirc|\.netrc|.*\.(?:pem|key|p12|pfx|jks|keystore)|.*credentials[^/]*\.json|.*service-account[^/]*\.json|.*secrets?\.[^/]+)$/i;
+const ENV_DOTFILE_RE = /(?:^|\/)\.env(?:\.[^/]+)?$/i;
+
+function isSensitiveDossierPath(posixPath) {
+  if (SENSITIVE_NON_ENV_RE.test(posixPath)) return true;
+  if (ENV_DOTFILE_RE.test(posixPath)) return !SAFE_ENV_TEMPLATE_REGEX.test(posixPath);
+  return false;
+}
 
 function normalizePlatformCmp(absPath) {
   return process.platform === 'win32' ? absPath.toLowerCase() : absPath;
@@ -66,7 +75,7 @@ function lstatSafe(absPath) {
 }
 
 function resolveSafeOutPath(repoRoot, rawOutPath) {
-  const relCandidate = (rawOutPath || DEFAULT_DOSSIER_REL_PATH).replace(/\\/g, '/').replace(/^\.\//, '');
+  const relCandidate = (rawOutPath ? rawOutPath : DEFAULT_DOSSIER_REL_PATH).replace(/\\/g, '/').replace(/^\.\//, '');
   if (!MARKDOWN_EXT_RE.test(relCandidate) || hasGitSegment(relCandidate)) {
     return { ok: false, error: `Destino --out inválido ("${relCandidate}"): exige arquivo .md dentro de scratch/.` };
   }
@@ -102,7 +111,7 @@ function resolveSafePlanPath(repoRoot, rawPlanPath) {
   const stat = fs.statSync(realPlan);
   if (!stat.isFile()) return { ok: false, error: `Caminho --plan não é arquivo regular: "${rawPlanPath}".` };
   const posixPlan = realPlan.replace(/\\/g, '/');
-  if (!MARKDOWN_EXT_RE.test(posixPlan) || hasGitSegment(posixPlan) || SENSITIVE_FILE_RE.test(posixPlan)) {
+  if (!MARKDOWN_EXT_RE.test(posixPlan) || hasGitSegment(posixPlan) || isSensitiveDossierPath(posixPlan)) {
     return { ok: false, error: `Plano bloqueado por segurança (CWE-22/CWE-200): "${rawPlanPath}".` };
   }
   const trusted = collectTrustedPlanRoots(repoRoot);
@@ -149,7 +158,8 @@ function formatConsumersSummary(targets) {
     const consumers = Object.entries(targetReport.consumerSymbolMap ?? {});
     for (const [consumerFile, info] of consumers) {
       const syms = Array.isArray(info?.symbols) ? info.symbols.join(', ') : '';
-      rows.push(`- \`${targetReport.target}\` → \`${consumerFile}\` (L${info?.line ?? '?'}: ${syms || 'import'})`);
+      const symLabel = syms ? syms : 'import';
+      rows.push(`- \`${targetReport.target}\` → \`${consumerFile}\` (L${info?.line ?? '?'}: ${symLabel})`);
     }
   }
   return rows.length > 0 ? rows.join('\n') : '- Nenhum consumidor direto detectado no grafo.';
@@ -157,13 +167,15 @@ function formatConsumersSummary(targets) {
 
 function readSafeTargetSnippet(realRoot, targetReport, budgetState) {
   const relTarget = String(targetReport.target).replace(/\\/g, '/');
-  if (SENSITIVE_FILE_RE.test(relTarget) || hasGitSegment(relTarget)) return { body: '[CONTEÚDO OMITIDO POR SEGURANÇA]', truncated: false };
+  if (isSensitiveDossierPath(relTarget) || hasGitSegment(relTarget)) return { body: '[CONTEÚDO OMITIDO POR SEGURANÇA]', truncated: false };
   const absTarget = path.resolve(realRoot, relTarget);
-  if (!fs.existsSync(absTarget)) return { body: '[Arquivo ausente no disco]', truncated: false };
+  const preStat = lstatSafe(absTarget);
+  if (!preStat) return { body: '[Arquivo ausente no disco]', truncated: false };
+  if (preStat.isSymbolicLink()) return { body: '[CONTEÚDO OMITIDO POR SEGURANÇA]', truncated: false };
   const realTarget = resolveRealPathOrSelf(absTarget);
   if (!isPathInsideDir(realTarget, realRoot)) return { body: '[CONTEÚDO OMITIDO — FORA DA RAIZ]', truncated: false };
   const posixReal = realTarget.replace(/\\/g, '/');
-  if (SENSITIVE_FILE_RE.test(posixReal) || hasGitSegment(posixReal)) return { body: '[CONTEÚDO OMITIDO POR SEGURANÇA]', truncated: false };
+  if (isSensitiveDossierPath(posixReal) || hasGitSegment(posixReal)) return { body: '[CONTEÚDO OMITIDO POR SEGURANÇA]', truncated: false };
   if (!fs.statSync(realTarget).isFile()) return { body: '[Arquivo ausente no disco]', truncated: false };
   const rawBuf = fs.readFileSync(realTarget);
   if (rawBuf.subarray(0, BINARY_PROBE_BYTES).includes(0)) return { body: '[CONTEÚDO BINÁRIO OMITIDO]', truncated: false };
@@ -217,6 +229,63 @@ function writeTextAtomic(outAbsPath, content) {
   }
 }
 
+function resolveDossierProjectContext(realRoot, blastReport, included) {
+  const hasPrecomputed = Array.isArray(blastReport?.requiredProjectRules) && Array.isArray(blastReport?.projectCustomSkills);
+  if (hasPrecomputed) {
+    return {
+      requiredProjectRules: blastReport.requiredProjectRules,
+      projectCustomSkills: blastReport.projectCustomSkills,
+    };
+  }
+  const fallback = inspectProjectSkillsAndRules(realRoot, included);
+  return { requiredProjectRules: fallback.requiredProjectRules, projectCustomSkills: fallback.projectCustomSkills };
+}
+
+function formatCustomItemBadge(item) {
+  const suffix = item.description ? ` — ${item.description}` : '';
+  return `\`${item.name}\` (\`${item.path}\`${suffix})`;
+}
+
+function formatProjectCustomSummaryLines(realRoot, blastReport, included) {
+  const { requiredProjectRules, projectCustomSkills } = resolveDossierProjectContext(realRoot, blastReport, included);
+  const rulesText = requiredProjectRules.length > 0
+    ? requiredProjectRules.map(formatCustomItemBadge).join('; ')
+    : 'nenhuma rule customizada obrigatória';
+  const skillsText = projectCustomSkills.length > 0
+    ? projectCustomSkills.map(formatCustomItemBadge).join('; ')
+    : 'nenhuma skill customizada do projeto';
+  return [
+    `- **Rules Específicas do Projeto (\`requiredProjectRules\`):** ${rulesText}`,
+    `- **Skills Específicas do Projeto (\`projectCustomSkills\`):** ${skillsText}`,
+  ];
+}
+
+function buildDossierHeaderAndSummary({ realRoot, blastReport, included, targets }) {
+  const rawDocsList = blastReport?.docsUpdateScope?.recommendedDocs ?? [];
+  const docsScope = rawDocsList.length > 0 ? rawDocsList.join(', ') : 'nenhum estrutural';
+  const targetsSummary = included.length > 0 ? included.map((f) => `\`${f}\``).join(', ') : 'nenhum';
+  const microGateLine = blastReport?.recommendedTestCommand
+    ? [`- **Micro-Gate Recomendado (BUILD):** \`${blastReport.recommendedTestCommand}\``]
+    : [];
+  return [
+    '# 🐠 Dossiê Pré-Montado — 1º Portão Goldfish (Cold Spec Review)',
+    '',
+    '> **Instrução ao Auditor Frio:** Todos os insumos essenciais (plano, impacto `blast-radius`, consumidores e código-alvo) estão empacotados abaixo. Evite `read_file` redundantes; leia outros arquivos apenas se houver truncamento explícito.',
+    '> Audite os 4 eixos oficiais (**P1** Pre-Mortem/Multi-OS/CWE, **P2** Navalha de Occam/Clean Code, **P3** Efeitos Colaterais, **P4** DAG/BDD 1:1/Acervo Documental), retorne a Tabela Anti-Inferência (`GF-01..N`) e o veredito: `APROVADO`, `APROVADO COM RESSALVAS` (ajustes locais, 1 passada) ou `REPROVADO ESTRUTURAL` (apenas se exigir novos arquivos fora do `blast-radius`, mudança de schema/contrato público, nova fronteira de segurança ou mudança de escopo pós-decisão humana).',
+    '<!-- aegis:static-prefix-end -->',
+    '',
+    '## 1. Resumo Determinístico (`blast-radius`)',
+    `- **Ceremony Tier:** \`${blastReport?.ceremonyTier ?? 'N/A'}\` | **Superfície de Segurança:** \`${Boolean(blastReport?.securitySurfaceTouched)}\``,
+    `- **Docs Recomendados (\`docsUpdateScope\`):** ${docsScope}`,
+    `- **Alvos Avaliados (${included.length}):** ${targetsSummary}`,
+    ...formatProjectCustomSummaryLines(realRoot, blastReport, included),
+    ...microGateLine,
+    '',
+    '### Consumidores Diretos no Grafo',
+    formatConsumersSummary(targets),
+  ];
+}
+
 /**
  * Gera atomicamente o dossiê pré-montado do 1º Portão Goldfish em scratch/plan_review_dossier.md.
  * Exemplo: generatePlanReviewDossier({ repoRoot: process.cwd(), planPath: 'implementation_plan.md', blastReport })
@@ -230,22 +299,8 @@ export function generatePlanReviewDossier({ repoRoot, planPath, blastReport, out
   const budgetState = { usedBytes: 0, truncatedFiles: /** @type {string[]} */ ([]) };
   const targetSections = targets.map((t) => renderSingleTargetSection(realRoot, t, budgetState));
   const included = targets.filter((t) => !t.error && t.target).map((t) => String(t.target).replace(/\\/g, '/'));
-  const docsScope = blastReport?.docsUpdateScope?.recommendedDocs?.join(', ') || 'nenhum estrutural';
   const markdown = [
-    '# 🐠 Dossiê Pré-Montado — 1º Portão Goldfish (Cold Spec Review)',
-    '',
-    '> **Instrução ao Auditor Frio:** Todos os insumos essenciais (plano, impacto `blast-radius`, consumidores e código-alvo) estão empacotados abaixo. Evite `read_file` redundantes; leia outros arquivos apenas se houver truncamento explícito.',
-    '> Audite os 4 eixos oficiais (**P1** Pre-Mortem/Multi-OS/CWE, **P2** Navalha de Occam/Clean Code, **P3** Efeitos Colaterais, **P4** DAG/BDD 1:1/Acervo Documental), retorne a Tabela Anti-Inferência (`GF-01..N`) e o veredito: `APROVADO`, `APROVADO COM RESSALVAS` (ajustes locais, 1 passada) ou `REPROVADO ESTRUTURAL` (apenas se exigir novos arquivos fora do `blast-radius`, mudança de schema/contrato público, nova fronteira de segurança ou mudança de escopo pós-decisão humana).',
-    '<!-- aegis:static-prefix-end -->',
-    '',
-    '## 1. Resumo Determinístico (`blast-radius`)',
-    `- **Ceremony Tier:** \`${blastReport?.ceremonyTier ?? 'N/A'}\` | **Superfície de Segurança:** \`${Boolean(blastReport?.securitySurfaceTouched)}\``,
-    `- **Docs Recomendados (\`docsUpdateScope\`):** ${docsScope}`,
-    `- **Alvos Avaliados (${included.length}):** ${included.map((f) => `\`${f}\``).join(', ') || 'nenhum'}`,
-    ...(blastReport?.recommendedTestCommand ? [`- **Micro-Gate Recomendado (BUILD):** \`${blastReport.recommendedTestCommand}\``] : []),
-    '',
-    '### Consumidores Diretos no Grafo',
-    formatConsumersSummary(targets),
+    ...buildDossierHeaderAndSummary({ realRoot, blastReport, included, targets }),
     '',
     '## 2. Plano de Implementação (`implementation_plan.md`)',
     readPlanTextCapped(checked.planAbsPath),

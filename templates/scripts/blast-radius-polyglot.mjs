@@ -12,7 +12,7 @@ import { readJsonSafe } from './aegis-runtime-core.mjs';
 import { classifyRepoFile } from './aegis-project-topology.mjs';
 
 export const POLYGLOT_SCAN_EXTENSIONS = [
-  '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs',
+  '.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs',
   '.py', '.php', '.go', '.rs', '.java', '.kt', '.cs', '.dart', '.swift', '.md',
 ];
 

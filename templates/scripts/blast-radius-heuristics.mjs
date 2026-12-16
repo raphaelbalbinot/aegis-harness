@@ -66,7 +66,40 @@ const AEGIS_SOURCE_REPO_SURFACE_REGEX = /^(?:bin\/(?:init-harness|mcp-setup)\.mj
 const DEFAULT_SECURITY_SURFACE_REGEX =
   /(?:^|\/)(?:api|routes|routers|endpoints|handlers|webhooks?|auth|oidc|security|storage|ai|prompts|workers?|cmd\/api|internal\/auth|app\/Http\/Controllers)(?:\/|$)|(?:^|\/|[._-])(?:auth|oidc|security|webhook|prompt-shield|sanitize|jwt|oauth|rbac)(?:[._-]|\/|$)|(?:^|\/)(?:main\.py|schemas\.py|firestore\.rules|storage\.rules)$/i;
 
-const DOC_OR_CHORE_FILE_REGEX = /^(?:docs\/.+|\.agents?\/rules\/.+|README[^/]*\.md|CHANGELOG\.md|LICENSE(?:\.[^/]+)?|\.gitignore|\.editorconfig|\.prettierrc(?:\.[^/]+)?|\.prettierignore|.*\.md)$/i;
+export const SAFE_ENV_TEMPLATE_REGEX = /^(?:.*\/)?\.env\.(?:example|sample|template)$/i;
+
+const EXECUTABLE_CODE_EXT_SET = new Set([
+  '.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs',
+  '.py', '.pyw', '.go', '.rs', '.java', '.kt', '.kts', '.cs', '.dart', '.swift', '.php', '.rb',
+  '.sh', '.bash', '.zsh', '.ps1', '.psm1', '.bat', '.cmd', '.sql', '.wasm',
+  '.c', '.cpp', '.cc', '.h', '.hpp', '.vue', '.svelte', '.astro',
+]);
+
+const BLOCKED_CHORE_SURFACE_REGEX = new RegExp([
+  '(?:^|/)(?:package\\.json|package-lock\\.json|pnpm-lock\\.yaml|yarn\\.lock|bun\\.lockb?|npm-shrinkwrap\\.json',
+  '|pyproject\\.toml|requirements[^/]*\\.txt|Pipfile(?:\\.lock)?|poetry\\.lock|uv\\.lock',
+  '|go\\.mod|go\\.sum|Cargo\\.toml|Cargo\\.lock|composer\\.json|composer\\.lock',
+  '|pom\\.xml|build\\.gradle(?:\\.kts)?|settings\\.gradle(?:\\.kts)?|pubspec\\.(?:ya?ml|lock)|Package\\.swift|Podfile(?:\\.lock)?',
+  '|[^/]+\\.(?:csproj|sln|props|targets)|Makefile|CMakeLists\\.txt|tsconfig[^/]*\\.json|jsconfig[^/]*\\.json',
+  '|Dockerfile(?:\\.[^/]+)?|Containerfile(?:\\.[^/]+)?|(?:docker-)?compose[^/]*\\.ya?ml',
+  '|schema[^/]*\\.prisma|(?:firestore|storage)\\.rules|firebase\\.json|apphosting[^/]*\\.ya?ml|cloudbuild[^/]*\\.ya?ml|[^/]+\\.tf',
+  '|eslint\\.config\\.[^/]+|\\.eslintrc[^/]*|vitest\\.config\\.[^/]+|jest\\.config\\.[^/]+|playwright\\.config\\.[^/]+',
+  '|knip\\.jsonc?|\\.dependency-cruiser\\.[^/]+|sgconfig\\.ya?ml',
+  '|\\.gitlab-ci[^/]*\\.ya?ml|[^/]+\\.(?:pem|key|p12|pfx|jks|keystore)|.*credentials[^/]*\\.json|.*service-account[^/]*\\.json)$',
+  '|^(?:\\.github/(?:workflows|actions)/.+|k8s/.+|helm/.+|infra/.+|terraform/.+)$',
+].join(''), 'i');
+
+const ENV_ANY_DOTFILE_REGEX = /(?:^|\/)\.env(?:\.[^/]+)?$/i;
+
+const INERT_DOC_EXT_SET = new Set([
+  '.md', '.mdx', '.markdown', '.txt', '.rst', '.adoc',
+  '.mmd', '.mermaid', '.excalidraw', '.svg', '.png', '.jpg', '.jpeg', '.gif', '.webp', '.ico', '.pdf',
+]);
+
+const INERT_CONFIG_BASENAME_REGEX =
+  /^(?:LICENSE(?:\.[^/]+)?|NOTICE(?:\.[^/]+)?|AUTHORS(?:\.[^/]+)?|CODEOWNERS|OWNERS|CHANGELOG(?:\.[^/]+)?|\.editorconfig|\.gitignore|\.gitattributes|\.npmignore|\.dockerignore|\.gcloudignore|\.prettierignore|\.eslintignore|\.mailmap|\.nvmrc|\.node-version|\.python-version|\.tool-versions|\.(?:prettierrc|markdownlint|yamllint|cspell)(?:\.(?:json|jsonc|ya?ml|toml))?|(?:prettier|markdownlint|cspell)\.config\.json)$/i;
+
+const INERT_SCOPED_DIR_REGEX = /^(?:docs\/.+|\.agents?\/rules\/.+)$/i;
 
 const WEB_FILE_REGEX = /\.(?:tsx|jsx|css|scss|html|vue|svelte)$/i;
 const STRUCTURAL_MANIFEST_REGEX = /(?:^|\/)(?:package\.json|pyproject\.toml|requirements\.txt|go\.mod|Cargo\.toml|Dockerfile(?:\.[^/]+)?|docker-compose[^/]*\.ya?ml|schema[^/]*\.prisma)$/i;
@@ -175,28 +208,61 @@ export function isSecuritySurfaceFile(filePath, repoRoot = resolveActiveRoot()) 
   return securityRegexes.some((/** @type {RegExp} */ re) => re.test(norm));
 }
 
+function isExecutableCodePath(norm) {
+  return EXECUTABLE_CODE_EXT_SET.has(path.extname(norm).toLowerCase());
+}
+
+function isBlockedChoreOrSecretPath(norm, repoRoot) {
+  if (isSecuritySurfaceFile(norm, repoRoot) || BLOCKED_CHORE_SURFACE_REGEX.test(norm)) return true;
+  if (ENV_ANY_DOTFILE_REGEX.test(norm)) return !SAFE_ENV_TEMPLATE_REGEX.test(norm);
+  return false;
+}
+
+function isAllowedInertDocOrChorePath(norm) {
+  if (SAFE_ENV_TEMPLATE_REGEX.test(norm)) return true;
+  const ext = path.extname(norm).toLowerCase();
+  if (INERT_DOC_EXT_SET.has(ext)) return true;
+  const baseName = path.posix.basename(norm);
+  if (INERT_CONFIG_BASENAME_REGEX.test(baseName)) return true;
+  return INERT_SCOPED_DIR_REGEX.test(norm);
+}
+
+function countReportGraphConsumers(report) {
+  const direct = report.metrics?.directConsumersCount ?? report.directConsumers?.length ?? 0;
+  const transitive = report.metrics?.transitiveConsumersCount ?? report.transitiveConsumers?.length ?? 0;
+  return direct + transitive;
+}
+
 /**
- * Verifica se um caminho pertence exclusivamente à superfície documental/chore não-segurança (BDD-05).
- * Exemplo: const isDoc = isDocOrChoreFile('docs/PRD.md');
+ * Verifica deterministicamente (< 2ms, $0) se um caminho satisfaz as condições sintáticas de `DOC_OR_CHORE` (BDD-05, Issue #20).
+ * Exemplo: const isDoc = isDocOrChoreFile('.env.example');
  * @param {string} filePath
  * @param {string} [repoRoot]
  * @returns {boolean}
  */
 export function isDocOrChoreFile(filePath, repoRoot = resolveActiveRoot()) {
   const norm = normalizeRepoRelativePath(filePath);
-  if (!norm || isSecuritySurfaceFile(norm, repoRoot)) return false;
-  return DOC_OR_CHORE_FILE_REGEX.test(norm);
+  if (!norm || isExecutableCodePath(norm) || isBlockedChoreOrSecretPath(norm, repoRoot)) return false;
+  return isAllowedInertDocOrChorePath(norm);
+}
+
+function isDocOrChoreReport(r) {
+  if (r.securitySurfaceTouched || countReportGraphConsumers(r) > 0) return false;
+  const norm = normalizeRepoRelativePath(r.target);
+  if (!norm || isExecutableCodePath(norm) || BLOCKED_CHORE_SURFACE_REGEX.test(norm)) return false;
+  if (ENV_ANY_DOTFILE_REGEX.test(norm) && !SAFE_ENV_TEMPLATE_REGEX.test(norm)) return false;
+  return isAllowedInertDocOrChorePath(norm);
 }
 
 /**
- * Calcula o piso mínimo garantido de skills recomendadas com base nos arquivos avaliados (BDD-06, BDD-06b).
+ * Calcula o piso mínimo garantido de skills recomendadas com base nos arquivos avaliados (BDD-06, BDD-06b, GF-04).
  * Exemplo: const skills = computeRecommendedSkills(reports);
  * @param {Array<Record<string, any>>} validReports
  * @returns {string[]}
  */
 export function computeRecommendedSkills(validReports) {
   const skills = new Set();
-  const hasCode = validReports.some((r) => Boolean(r.securitySurfaceTouched) || !DOC_OR_CHORE_FILE_REGEX.test(normalizeRepoRelativePath(r.target)));
+  const hasCode = validReports.some((r) => Boolean(r.securitySurfaceTouched) || !isDocOrChoreReport(r));
   if (hasCode) {
     skills.add('test-driven-development');
     skills.add('code-review-and-quality');
@@ -272,10 +338,6 @@ function isReportEligibleForSurgicalExpress(r, targetSet) {
   const transitive = Array.isArray(r.transitiveConsumers) ? r.transitiveConsumers : [];
   if (direct.length > MAX_SURGICAL_EXPRESS_CONSUMERS || transitive.length > MAX_SURGICAL_EXPRESS_CONSUMERS) return false;
   return direct.every((c) => targetSet.has(c)) && transitive.every((c) => targetSet.has(c));
-}
-
-function isDocOrChoreReport(r) {
-  return !r.securitySurfaceTouched && DOC_OR_CHORE_FILE_REGEX.test(normalizeRepoRelativePath(r.target));
 }
 
 /**
@@ -505,6 +567,8 @@ export function formatCompactBlastPayload(payload) {
     recommendedTestCommand: payload.recommendedTestCommand,
     recommendedE2ECommand: payload.recommendedE2ECommand,
     recommendedSkills: payload.recommendedSkills,
+    projectCustomSkills: payload.projectCustomSkills ?? [],
+    requiredProjectRules: payload.requiredProjectRules ?? [],
     ...(payload.planRegistration ? { planRegistration: payload.planRegistration } : {}),
     ...(payload.planReviewDossier ? { planReviewDossier: payload.planReviewDossier } : {}),
   };

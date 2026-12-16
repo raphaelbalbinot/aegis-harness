@@ -48,14 +48,22 @@ import {
   formatDiscoverHumanReadable,
   syncCodeMapIndex,
 } from './aegis-code-map.mjs';
+import {
+  NATIVE_AEGIS_HUB_NAMES,
+  buildProjectHubIndex,
+  inspectProjectSkillsAndRules,
+} from './aegis-hub-index.mjs';
 
 export {
+  NATIVE_AEGIS_HUB_NAMES,
   WEB_FRONTEND_SKILLS,
+  buildProjectHubIndex,
   computeCeremonyTier,
   computeRecommendedSkills,
   discoverCodeMap,
   formatCompactBlastPayload,
   formatGoldfishDossierMarkdown,
+  inspectProjectSkillsAndRules,
   isDocOrChoreFile,
   isSecuritySurfaceFile,
   resolveDefaultRootDir,
@@ -296,6 +304,20 @@ function indexNodeNamedSymbolsAndReExports(node, fileMap, resolveCtx) {
   }
 }
 
+function ensureAssetNodeInMap({ resolvedNorm, resolvedAbs, fileMap, repoRoot }) {
+  if (fileMap.has(resolvedNorm)) return fileMap.get(resolvedNorm);
+  if (!resolvedNorm || resolvedNorm.startsWith('..') || path.isAbsolute(resolvedNorm)) return null;
+  if (fs.existsSync(resolvedAbs) && isEligibleSourceFile(resolvedAbs)) {
+    const diskNode = createGraphNode(resolvedAbs, repoRoot);
+    fileMap.set(resolvedNorm, diskNode);
+    return diskNode;
+  }
+  const assetNode = createExplicitGraphNode(resolvedNorm, repoRoot);
+  assetNode.absolute = resolvedAbs;
+  fileMap.set(resolvedNorm, assetNode);
+  return assetNode;
+}
+
 function indexJsTsNodeImports(node, fileMap, resolveCtx) {
   if (!JS_TS_EXTENSIONS.has(path.extname(node.path).toLowerCase())) return;
   IMPORT_EXPORT_REGEX.lastIndex = 0;
@@ -304,9 +326,10 @@ function indexJsTsNodeImports(node, fileMap, resolveCtx) {
     const resolved = resolveImportPath(match[1], node.absolute, resolveCtx);
     if (!resolved) continue;
     const resolvedNorm = path.relative(resolveCtx.repoRoot, resolved).replace(/\\/g, '/');
-    if (fileMap.has(resolvedNorm) && resolvedNorm !== node.path) {
+    const targetNode = ensureAssetNodeInMap({ resolvedNorm, resolvedAbs: resolved, fileMap, repoRoot: resolveCtx.repoRoot });
+    if (targetNode && resolvedNorm !== node.path) {
       node.imports.add(resolvedNorm);
-      fileMap.get(resolvedNorm).importedBy.add(node.path);
+      targetNode.importedBy.add(node.path);
     }
   }
   indexNodeNamedSymbolsAndReExports(node, fileMap, resolveCtx);
@@ -459,7 +482,8 @@ export function buildGraph(explicitRootDir = undefined) {
     tsAliases: loadTsConfigAliases(activeRootDir),
     workspaceMap: buildBlastWorkspaceMap(activeRootDir),
   };
-  for (const node of fileMap.values()) {
+  const initialNodes = Array.from(fileMap.values());
+  for (const node of initialNodes) {
     indexJsTsNodeImports(node, fileMap, resolveCtx);
   }
   indexPolyglotDependencies(fileMap, activeRootDir);
@@ -607,6 +631,10 @@ function buildTargetBlastReport(foundNorm, fileMap, options = {}) {
   report.ceremonyTier = computeCeremonyTier([report], { stopAndWarnTriggered: false });
   Object.assign(report, resolveTierGateFlags(report.ceremonyTier));
   report.recommendedSkills = computeRecommendedSkills([report]);
+  const graphRoot = GRAPH_ROOT_MAP.get(fileMap) ?? resolveActiveRoot();
+  const hubInfo = inspectProjectSkillsAndRules(graphRoot, [foundNorm]);
+  report.projectCustomSkills = hubInfo.projectCustomSkills;
+  report.requiredProjectRules = hubInfo.requiredProjectRules;
   return report;
 }
 
@@ -818,12 +846,16 @@ function createConsolidatedBlastPayload(bundle) {
   const { targets, validReports, ceremonyTier, scopeHeterogeneity, graphRoot } = bundle;
   const allVitestSuites = Array.from(new Set(validReports.flatMap((r) => r.impactedTestSuites ?? [])));
   const allE2ESuites = Array.from(new Set(validReports.flatMap((r) => r.impactedE2ESuites ?? [])));
+  const evaluatedTargets = validReports.map((r) => r.target).filter(Boolean);
+  const hubInfo = inspectProjectSkillsAndRules(graphRoot, evaluatedTargets);
   return {
     targets,
     plannedNewFiles: validReports.filter((r) => Boolean(r.plannedNewFile)).map((r) => r.target),
     ceremonyTier,
     ...resolveTierGateFlags(ceremonyTier),
     recommendedSkills: computeRecommendedSkills(validReports.map((r) => ({ ...r, ceremonyTier }))),
+    projectCustomSkills: hubInfo.projectCustomSkills,
+    requiredProjectRules: hubInfo.requiredProjectRules,
     securitySurfaceTouched: validReports.some((r) => Boolean(r.securitySurfaceTouched)),
     relatedDocs: Array.from(new Set(validReports.flatMap((r) => r.relatedDocs ?? []))),
     docsUpdateScope: computeDocsUpdateScope(validReports),
@@ -901,6 +933,7 @@ function consumeBlastCliToken(state, args, i) {
   if (arg === '--compact') { state.isCompact = true; return i; }
   if (arg === '--goldfish') { state.isGoldfish = true; return i; }
   if (arg === '--skeleton') { state.isSkeleton = true; return i; }
+  if (arg === '--hub-index') { state.isHubIndex = true; return i; }
   if (arg === '--register') { state.registerPlan = true; return i; }
   if (arg === '--prepare-plan-review') { state.preparePlanReview = true; return i; }
   if (VALUE_CLI_FLAGS.has(arg)) {
@@ -933,9 +966,10 @@ function validateDiscoverCliOptions(state) {
     }
     discoverLimit = parsedLimit;
   }
-  if (state.discoverQuery && (state.registerPlan || state.preparePlanReview)) {
+  if ((state.discoverQuery || state.isHubIndex) && (state.registerPlan || state.preparePlanReview)) {
+    const roFlag = state.isHubIndex ? '--hub-index' : '--discover';
     return {
-      parseError: 'Flag --discover é somente leitura e não pode ser combinada com --register ou --prepare-plan-review.',
+      parseError: `Flag ${roFlag} é somente leitura e não pode ser combinada com --register ou --prepare-plan-review.`,
       discoverLimit,
     };
   }
@@ -944,7 +978,7 @@ function validateDiscoverCliOptions(state) {
 
 function parseCliArgs(args) {
   const state = {
-    isJson: false, isCompact: false, isGoldfish: false, isSkeleton: false,
+    isJson: false, isCompact: false, isGoldfish: false, isSkeleton: false, isHubIndex: false,
     registerPlan: false, preparePlanReview: false,
     issueId: '', planPath: '', outPath: '', discoverQuery: '', limitRaw: '',
     discoverLimit: CODE_MAP_DEFAULT_LIMIT,
@@ -1073,6 +1107,24 @@ async function dispatchBlastCli(parsed, activeRoot, totalTargets) {
   });
 }
 
+function handleReadOnlyCliModes(parsed, activeRoot) {
+  if (parsed.isHubIndex) {
+    const filterTargets = [...parsed.targetArgs, ...parsed.newTargetArgs];
+    const hubPayload = parsed.isJson
+      ? JSON.stringify(inspectProjectSkillsAndRules(activeRoot, filterTargets), null, 2)
+      : buildProjectHubIndex(activeRoot, filterTargets).trimEnd();
+    printLine(hubPayload);
+    return true;
+  }
+  if (!parsed.discoverQuery) return false;
+  const payload = discoverCodeMap(activeRoot, parsed.discoverQuery, {
+    skeleton: parsed.isSkeleton,
+    limit: parsed.discoverLimit,
+  });
+  printLine(parsed.isJson ? JSON.stringify(payload, null, 2) : formatDiscoverHumanReadable(payload));
+  return true;
+}
+
 async function runCli(args) {
   const parsed = parseCliArgs(args);
   if (parsed.parseError) {
@@ -1080,17 +1132,10 @@ async function runCli(args) {
     process.exit(1);
   }
   const activeRoot = resolveActiveRoot();
-  if (parsed.discoverQuery) {
-    const payload = discoverCodeMap(activeRoot, parsed.discoverQuery, {
-      skeleton: parsed.isSkeleton,
-      limit: parsed.discoverLimit,
-    });
-    printLine(parsed.isJson ? JSON.stringify(payload, null, 2) : formatDiscoverHumanReadable(payload));
-    return;
-  }
+  if (handleReadOnlyCliModes(parsed, activeRoot)) return;
   const totalTargets = parsed.targetArgs.length + parsed.newTargetArgs.length;
   if (totalTargets === 0) {
-    process.stderr.write('Uso: node .agents/scripts/blast-radius.mjs <arquivo1> [arquivo2...] [--new <arquivoNovo>...] [--discover "<query>" [--skeleton] [--limit <N>]] [--register --issue <ID>] [--prepare-plan-review --plan <plano.md> [--out scratch/arq.md]] [--json] [--goldfish]\n');
+    process.stderr.write('Uso: node .agents/scripts/blast-radius.mjs <arquivo1> [arquivo2...] [--new <arquivoNovo>...] [--hub-index] [--discover "<query>" [--skeleton] [--limit <N>]] [--register --issue <ID>] [--prepare-plan-review --plan <plano.md> [--out scratch/arq.md]] [--json] [--goldfish]\n');
     process.exit(1);
   }
   const planInputCheck = await maybeValidatePlanReviewInputs({

@@ -17,7 +17,12 @@ import {
   recordBlastRadiusStamp,
   resolveDefaultRootDir,
 } from '../../templates/scripts/blast-radius.mjs';
-import { classifyTargetContext } from '../../templates/scripts/blast-radius-heuristics.mjs';
+import { classifyTargetContext, isDocOrChoreFile } from '../../templates/scripts/blast-radius-heuristics.mjs';
+import {
+  NATIVE_AEGIS_HUB_NAMES,
+  buildProjectHubIndex,
+  inspectProjectSkillsAndRules,
+} from '../../templates/scripts/aegis-hub-index.mjs';
 import { execFileSync, spawnSync } from 'node:child_process';
 
 /**
@@ -228,6 +233,9 @@ describe('blast-radius.mjs — Motor Políglota Universal & Fast-Track XS_EXPRES
       assert.equal(isSecuritySurfaceFile('scripts/aegis-hook-guard.mjs', tmpDir), true, 'Legado scripts/aegis-* continua protegido');
       assert.equal(isSecuritySurfaceFile('.agents/scripts/review.mjs', tmpDir), true, '.agents/scripts/* continua protegido');
       assert.equal(isSecuritySurfaceFile('.agent/scripts/audit-verify.mjs', tmpDir), true, '.agent/scripts/* continua protegido');
+
+      // Issue #20 BDD-01 & BDD-02 (GF-01, GF-02, GF-04): DOC_OR_CHORE estrutural vs. superfícies bloqueadas e ativos com consumidores
+      assertStructuralDocOrChoreScenarios();
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
@@ -719,8 +727,168 @@ describe('blast-radius.mjs — Arquivos Novos Planejados (--new / plannedNewFile
       const parsed = JSON.parse(compactRun.stdout);
       assert.equal(parsed.ceremonyTier, 'XS_EXPRESS');
       assert.equal(parsed.target, 'src/utils/leaf.ts');
+
+      // Issue #20 BDD-03 & BDD-04 (GF-03, GF-05, GF-06): Índice Vivo de Hubs, projectCustomSkills e requiredProjectRules
+      assertProjectHubIndexAndRulesScenarios();
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
 });
+
+function assertStructuralDocOrChoreScenarios() {
+  const choreRepo = createGitTempRepo({
+    'README.md': '# App\n',
+    '.env.example': 'API_URL=https://api.example.com\n',
+    '.env.sample': 'PORT=3000\n',
+    '.env.template': 'LOG_LEVEL=info\n',
+    'docs/arch.mmd': 'flowchart LR\n  A --> B\n',
+    'docs/flow.excalidraw': '{"type":"excalidraw"}\n',
+    'assets/logo-unused.svg': '<svg></svg>\n',
+    'assets/logo-used.svg': '<svg id="used"></svg>\n',
+    'docs/embedded-prompt.md': 'System prompt\n',
+    '.prettierrc.json': '{"semi":true}\n',
+    '.markdownlint.json': '{"default":true}\n',
+    '.prettierrc.cjs': 'module.exports = { semi: true };\n',
+    'eslint.config.mjs': 'export default [];\n',
+    '.env': 'SECRET_KEY=real\n',
+    '.env.local': 'SECRET_KEY=local\n',
+    '.env.production': 'SECRET_KEY=prod\n',
+    '.env.example.local': 'SECRET_KEY=tricky\n',
+    'package.json': '{"name":"demo","version":"1.0.0"}\n',
+    'package-lock.json': '{"name":"demo","lockfileVersion":3}\n',
+    'Dockerfile': 'FROM node:22\n',
+    'docker-compose.yml': 'services: {}\n',
+    '.github/workflows/ci.yml': 'name: CI\n',
+    '.gitlab-ci.yml': 'stages: [test]\n',
+    'harness.config.json': '{"language":"javascript"}\n',
+    'firestore.rules': 'rules_version = "2";\n',
+    '.husky/pre-commit': 'echo ok\n',
+    'scripts/deploy.sh': '#!/usr/bin/env bash\necho ok\n',
+    'db/init.sql': 'SELECT 1;\n',
+    'src/esm-helper.mts': 'export const esmHelper = 1;\n',
+    'src/ui.ts': "import logo from '../assets/logo-used.svg';\nimport promptDoc from '../docs/embedded-prompt.md';\nimport { esmHelper } from './esm-helper.mts';\nexport const ui = [logo, promptDoc, esmHelper];\n",
+  });
+  try {
+    const p6Run = spawnSync(
+      process.execPath,
+      [BLAST_RADIUS_SCRIPT, 'README.md', '.env.example', '.env.sample', '.env.template', 'docs/arch.mmd', 'docs/flow.excalidraw', 'assets/logo-unused.svg', '.prettierrc.json', '.markdownlint.json', '--json', '--compact'],
+      { cwd: choreRepo, encoding: 'utf8' },
+    );
+    assert.equal(p6Run.status, 0, p6Run.stderr);
+    const p6Json = JSON.parse(p6Run.stdout);
+    assert.equal(p6Json.ceremonyTier, 'DOC_OR_CHORE');
+    assert.equal(p6Json.goldfishRequired, false);
+    assert.equal(p6Json.planGoldfishRequired, false);
+    assert.equal(p6Json.codeGoldfishRequired, false);
+    assert.deepEqual(p6Json.recommendedSkills, []);
+
+    const fileMap = buildGraph(choreRepo);
+    for (const blockedTarget of [
+      '.env', '.env.local', '.env.production', '.env.example.local',
+      'package.json', 'package-lock.json', 'Dockerfile', 'docker-compose.yml',
+      '.github/workflows/ci.yml', '.gitlab-ci.yml', 'harness.config.json', 'firestore.rules',
+      '.husky/pre-commit', '.prettierrc.cjs', 'eslint.config.mjs', 'scripts/deploy.sh', 'db/init.sql',
+      'assets/logo-used.svg', 'docs/embedded-prompt.md',
+    ]) {
+      const multi = calculateMultiTargetBlastRadius(['README.md', blockedTarget], fileMap);
+      assert.notEqual(multi.ceremonyTier, 'DOC_OR_CHORE', `Alvo bloqueado/com consumidor jamais pode ser DOC_OR_CHORE: ${blockedTarget}`);
+    }
+    const mtsReport = calculateBlastRadius('src/esm-helper.mts', fileMap);
+    assert.ok(mtsReport.exportedSymbols.some((s) => s.name === 'esmHelper'), 'ACH-04: .mts importado deve preservar símbolos lidos do disco');
+    const usedSvgReport = calculateBlastRadius('assets/logo-used.svg', fileMap);
+    assert.equal(usedSvgReport.metrics.directConsumersCount, 1, 'GF-01: .svg importado em src/ui.ts deve ter consumidor reverso');
+    assert.equal(isDocOrChoreFile('.env.example', choreRepo), true);
+    assert.equal(isDocOrChoreFile('.env.example.local', choreRepo), false);
+    assert.equal(isDocOrChoreFile('.env', choreRepo), false);
+    assert.equal(isDocOrChoreFile('package.json', choreRepo), false);
+    assert.equal(isDocOrChoreFile('.prettierrc.cjs', choreRepo), false);
+  } finally {
+    fs.rmSync(choreRepo, { recursive: true, force: true });
+  }
+}
+
+function assertProjectHubIndexAndRulesScenarios() {
+  assert.equal(NATIVE_AEGIS_HUB_NAMES.size, 15, 'Deve conter exatamente os 15 Hubs nativos do Aegis');
+  const coldEmptyDir = createTempRepo({ 'src/index.ts': 'export const x = 1;\n' });
+  const customRepo = createGitTempRepo({
+    'src/ui/Card.tsx': 'export function Card() { return null; }\n',
+    'src/domain/order.ts': 'export const order = 1;\n',
+    '.agents/skills/using-agent-skills/SKILL.md': '---\nname: using-agent-skills\ndescription: Meta-skill hub.\n---\n# Hub\n',
+    '.agents/skills/clean-code-audit/SKILL.md': '---\nname: clean-code-audit\ndescription: Clean code 22 rules.\n---\n# Hub\n',
+    '.agents/skills/mantis-advise/SKILL.md': '---\nname: mantis-advise\ndescription: Native isolated Mantis skill.\n---\n# Mantis\n',
+    '.agents/skills/editorial-rules/SKILL.md': '---\nname: editorial-rules\ndescription: |\n  Regras editoriais do domínio jornalístico.\n  Valida manchetes e lide.\n---\n# Editorial\n',
+    '.agents/rules/web-frontend.md': '---\ntrigger: glob\nglobs: "**/*.tsx"\n---\n<!-- aegis:managed -->\n# Managed Web\n',
+    '.agents/rules/project-domain.md': '---\ndescription: "Invariantes fiscais obrigatórios do projeto."\n---\n# Fiscal\n',
+    '.agents/rules/project-ui.md': '---\ntrigger: glob\nglobs: "**/*.tsx, src/ui/**"\ndescription: Design tokens específicos do cliente.\n---\n# Client UI\n',
+    '.agents/rules/project-sql.md': '---\ntrigger: glob\nglobs: "**/*.sql"\ndescription: Convenções DBA.\n---\n# SQL\n',
+  });
+  try {
+    const coldRes = inspectProjectSkillsAndRules(coldEmptyDir, ['src/index.ts']);
+    assert.deepEqual(coldRes.projectCustomSkills, []);
+    assert.deepEqual(coldRes.requiredProjectRules, []);
+
+    const outsideSecret = path.join(coldEmptyDir, 'secret-rule.md');
+    fs.writeFileSync(outsideSecret, '---\ndescription: leaked\n---\n', 'utf8');
+    try {
+      fs.symlinkSync(outsideSecret, path.join(customRepo, '.agents', 'rules', 'project-symlink.md'));
+    } catch {
+      // Ignora em Windows sem Developer Mode
+    }
+
+    const uiInspection = inspectProjectSkillsAndRules(customRepo, ['src/ui/Card.tsx']);
+    assert.equal(uiInspection.projectCustomSkills.length, 1);
+    assert.equal(uiInspection.projectCustomSkills[0].name, 'editorial-rules');
+    assert.equal(uiInspection.projectCustomSkills[0].path, '.agents/skills/editorial-rules/SKILL.md');
+    assert.match(uiInspection.projectCustomSkills[0].description, /Regras editoriais/);
+
+    const ruleNamesForUi = uiInspection.requiredProjectRules.map((r) => r.name);
+    assert.deepEqual(ruleNamesForUi, ['project-domain', 'project-ui']);
+
+    const domainInspection = inspectProjectSkillsAndRules(customRepo, ['src/domain/order.ts']);
+    assert.deepEqual(domainInspection.requiredProjectRules.map((r) => r.name), ['project-domain']);
+
+    const noTargetInspection = inspectProjectSkillsAndRules(customRepo, []);
+    assert.deepEqual(
+      noTargetInspection.requiredProjectRules.map((r) => r.name),
+      ['project-domain'],
+      'ACH-03: sem targetFiles, apenas rules always_on/sem globs são obrigatórias',
+    );
+    assert.equal(noTargetInspection.projectRules.length, 3, 'ACH-03: projectRules preserva todas as 3 rules não-gerenciadas');
+
+    const mdIndexNoTarget = buildProjectHubIndex(customRepo, []);
+    assert.match(mdIndexNoTarget, /project-domain/);
+    assert.match(mdIndexNoTarget, /project-ui/, 'ACH-03: --hub-index sem alvos deve listar também project rules glob sob demanda');
+    assert.match(mdIndexNoTarget, /project-sql/);
+
+    const mdIndex = buildProjectHubIndex(customRepo, ['src/ui/Card.tsx']);
+    assert.match(mdIndex, /using-agent-skills/);
+    assert.match(mdIndex, /clean-code-audit/);
+    assert.match(mdIndex, /editorial-rules/);
+    assert.match(mdIndex, /project-domain/);
+    assert.match(mdIndex, /project-ui/);
+
+    const cliHubNoArgs = spawnSync(process.execPath, [BLAST_RADIUS_SCRIPT, '--hub-index', '--json'], {
+      cwd: customRepo, encoding: 'utf8',
+    });
+    assert.equal(cliHubNoArgs.status, 0, cliHubNoArgs.stderr);
+    const parsedNoArgs = JSON.parse(cliHubNoArgs.stdout);
+    assert.deepEqual(parsedNoArgs.requiredProjectRules.map((r) => r.name), ['project-domain']);
+
+    const cliHubRun = spawnSync(process.execPath, [BLAST_RADIUS_SCRIPT, '--hub-index', 'src/domain/order.ts'], {
+      cwd: customRepo, encoding: 'utf8',
+    });
+    assert.equal(cliHubRun.status, 0, cliHubRun.stderr);
+    assert.match(cliHubRun.stdout, /editorial-rules/);
+    assert.match(cliHubRun.stdout, /project-domain/);
+    assert.equal(fs.existsSync(path.join(customRepo, '.git', 'aegis-gate-stamp.json')), false, 'GF-05: --hub-index é read-only e não grava carimbo');
+
+    const badCombo = spawnSync(process.execPath, [BLAST_RADIUS_SCRIPT, '--hub-index', '--register', '--issue', '20'], {
+      cwd: customRepo, encoding: 'utf8',
+    });
+    assert.notEqual(badCombo.status, 0, '--hub-index + --register deve falhar fail-closed');
+  } finally {
+    fs.rmSync(coldEmptyDir, { recursive: true, force: true });
+    fs.rmSync(customRepo, { recursive: true, force: true });
+  }
+}
