@@ -593,6 +593,22 @@ function detectCiPlatform(targetDir, { withGitlabCi = false } = {}) {
   return { installGitlab: hasGitlabMarker, installGithub: !isPureGitlab };
 }
 
+const AEGIS_AUDIT_WORKFLOW_SIGNATURE = 'Aegis Harness — Mini-Auditoria Determinística & Governança';
+
+function installOrUpgradeGithubAuditWorkflow(targetDir, { force = false, upgrade = false } = {}) {
+  const srcGithubDir = path.join(HARNESS_ROOT, 'templates', 'github');
+  const destGithubDir = path.join(targetDir, '.github');
+  copyDirRecursive(srcGithubDir, destGithubDir, { force });
+  if (!upgrade || force) return;
+  const srcAudit = path.join(srcGithubDir, 'workflows', 'audit.yml');
+  const destAudit = path.join(destGithubDir, 'workflows', 'audit.yml');
+  if (!fs.existsSync(srcAudit) || !fs.existsSync(destAudit)) return;
+  const currentContent = fs.readFileSync(destAudit, 'utf8');
+  if (currentContent.includes(AEGIS_AUDIT_WORKFLOW_SIGNATURE) && !/^\s*-\s+master\s*$/m.test(currentContent)) {
+    copyFileResilient(srcAudit, destAudit);
+  }
+}
+
 function installDocsAndConfigs(targetDir, stack, { force = false, upgrade = false, forceHooks = force, withFinops = false, withGitlabCi = false, agentDirName = undefined } = {}) {
   const cfgDir = path.join(HARNESS_ROOT, 'templates', 'configs');
   const resolvedAgentDir = agentDirName ?? resolveAgentDirName(targetDir);
@@ -603,7 +619,7 @@ function installDocsAndConfigs(targetDir, stack, { force = false, upgrade = fals
   writeHookConfigFile(path.join(HARNESS_ROOT, 'templates', 'hooks.template.json'), path.join(agentDir, 'hooks.json'), { force: forceHooks, agentDirName: resolvedAgentDir });
   const ciPlatform = detectCiPlatform(targetDir, { withGitlabCi });
   if (ciPlatform.installGithub) {
-    copyDirRecursive(path.join(HARNESS_ROOT, 'templates', 'github'), path.join(targetDir, '.github'), { force });
+    installOrUpgradeGithubAuditWorkflow(targetDir, { force, upgrade });
   }
   if (ciPlatform.installGitlab) {
     copyFileIfAllowed(path.join(HARNESS_ROOT, 'templates', 'gitlab', '.gitlab-ci.yml'), path.join(targetDir, '.gitlab-ci.yml'), force);

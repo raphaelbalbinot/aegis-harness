@@ -226,3 +226,83 @@ describe('Issue #4 — CI Multi-OS, GitLab CI & Publicação Versionada no npm (
     assert.match(readmePt, /npx\s+(?:-y\s+)?aegis-engineering-harness@(?:latest|2\.4\.0)/);
   });
 });
+
+describe('Issue #23 — Suporte a branch master em templates/github/workflows/audit.yml e --upgrade', () => {
+  it('BDD-23.1: audit.yml instalado monitora main e master em push e pull_request preservando SHA-40', () => {
+    const repo = createTempRepo('aegis-issue23-fresh-');
+    try {
+      runInitHarness(repo);
+      const wfPath = path.join(repo, '.github', 'workflows', 'audit.yml');
+      assert.ok(fs.existsSync(wfPath), '.github/workflows/audit.yml deve ser instalado');
+      const content = fs.readFileSync(wfPath, 'utf8');
+      const usesList = extractWorkflowUses(content);
+      assert.ok(usesList.length >= 3, 'audit.yml deve declarar actions checkout, setup-node e setup-python');
+      for (const ref of usesList) {
+        assert.match(ref, PINNED_USES_RE, `Action não fixada por SHA-40 em audit.yml: ${ref}`);
+      }
+      assert.match(content, /push:\s*\r?\n\s*branches:\s*\r?\n\s*-\s+main\s*\r?\n\s*-\s+master\s*\r?\n\s*-\s+feat\/\*/);
+      assert.match(content, /pull_request:\s*\r?\n\s*branches:\s*\r?\n\s*-\s+main\s*\r?\n\s*-\s+master\b/);
+    } finally {
+      fs.rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  it('BDD-23.2: --upgrade sem --force migra audit.yml legado do Aegis (só main) para incluir master', () => {
+    const repo = createTempRepo('aegis-issue23-upgrade-legacy-');
+    try {
+      runInitHarness(repo);
+      const wfPath = path.join(repo, '.github', 'workflows', 'audit.yml');
+      const legacyWorkflow = [
+        'name: "Aegis Harness — Mini-Auditoria Determinística & Governança"',
+        '',
+        'on:',
+        '  push:',
+        '    branches:',
+        '      - main',
+        '      - feat/*',
+        '  pull_request:',
+        '    branches:',
+        '      - main',
+        '',
+      ].join('\n');
+      fs.writeFileSync(wfPath, legacyWorkflow, 'utf8');
+
+      runInitHarness(repo, ['--upgrade']);
+      const upgraded = fs.readFileSync(wfPath, 'utf8');
+      assert.match(upgraded, /^\s*-\s+master\s*$/m, '--upgrade deve migrar audit.yml legado do Aegis para incluir - master');
+      assert.match(upgraded, /pull_request:\s*\r?\n\s*branches:\s*\r?\n\s*-\s+main\s*\r?\n\s*-\s+master\b/);
+    } finally {
+      fs.rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  it('BDD-23.3: --upgrade sem --force preserva byte a byte um audit.yml customizado de terceiros', () => {
+    const repo = createTempRepo('aegis-issue23-upgrade-custom-');
+    try {
+      runInitHarness(repo);
+      const wfPath = path.join(repo, '.github', 'workflows', 'audit.yml');
+      const customWorkflow = [
+        'name: "Custom Corporate Audit Pipeline"',
+        '',
+        'on:',
+        '  push:',
+        '    branches:',
+        '      - main',
+        '',
+        'jobs:',
+        '  custom:',
+        '    runs-on: ubuntu-latest',
+        '    steps:',
+        '      - run: echo "custom"',
+        '',
+      ].join('\n');
+      fs.writeFileSync(wfPath, customWorkflow, 'utf8');
+
+      runInitHarness(repo, ['--upgrade']);
+      const afterUpgrade = fs.readFileSync(wfPath, 'utf8');
+      assert.equal(afterUpgrade, customWorkflow, 'Workflow customizado de terceiros deve permanecer byte a byte intocado');
+    } finally {
+      fs.rmSync(repo, { recursive: true, force: true });
+    }
+  });
+});
