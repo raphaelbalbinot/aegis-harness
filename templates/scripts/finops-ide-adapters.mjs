@@ -15,11 +15,13 @@ export const SUPPORTED_TELEMETRY_HOSTS = Object.freeze(['antigravity', 'claude',
 
 const CLOCK_SKEW_MS = 2000;
 const DEFAULT_REVIEW_CLOCK_SKEW_MS = 5000;
+const MAX_ACTIVE_SESSION_PROBES = 20;
 const CONVERSATION_ID_REGEX = /^[0-9a-zA-Z_-]+$/;
 const SAFE_SESSION_LOOKUP_REGEX = /^[A-Za-z0-9._-]+$/;
 const SAFE_ID_CHARS_REGEX = /[^0-9a-zA-Z_-]+/g;
 const UUID_SUBAGENT_REGEX = /\\*"conversationId\\*"\s*:\s*\\*"([0-9a-f-]{8,64})\\*"/gi;
 const FAST_REVIEW_MODEL_REGEX = /(?:^|[^a-z0-9])(?:flash|haiku|mini|nano|lite)(?=$|[^a-z0-9])/i;
+const ANTIGRAVITY_MODEL_31_BUG_REGEX = /(?:^|\/)gemini-3\.1(?=$|[-._\s])/i;
 const APPROVED_VERDICT_REGEX = /\b(?:APROVADO|APPROVED)\b/i;
 const REJECTED_VERDICT_REGEX = /\b(?:REPROVADO|REJECTED)\b/i;
 const REVIEW_PROMPT_REGEX = /review_prompt/i;
@@ -274,19 +276,24 @@ function getFileMtimeMs(filePath) {
   try { return fs.statSync(filePath).mtimeMs; } catch { return -1; }
 }
 
-function discoverAntigravitySessions({ brainDir, patterns, effectiveCutoff, knownSet, repoRoot = '' }) {
+function resolveExistingAntigravityLog(brainDir, entry, preferFull) {
+  const preferred = resolveAntigravityTranscriptPath(brainDir, entry, { preferFull });
+  if (fs.existsSync(preferred) || preferFull) return preferred;
+  return resolveAntigravityTranscriptPath(brainDir, entry, { preferFull: true });
+}
+
+function collectAntigravityCandidates({ brainDir, effectiveCutoff, preferFull = false }) {
   if (!fs.existsSync(brainDir)) return [];
-  const conversations = [];
+  const candidates = [];
   for (const entry of fs.readdirSync(brainDir)) {
     if (!CONVERSATION_ID_REGEX.test(entry)) continue;
-    const filePath = resolveAntigravityTranscriptPath(brainDir, entry);
+    const filePath = resolveExistingAntigravityLog(brainDir, entry, preferFull);
     const mtimeMs = getFileMtimeMs(filePath);
-    if (mtimeMs < effectiveCutoff) continue;
-    if (knownSet.has(entry) || fileMatchesRepoPatterns(filePath, patterns, repoRoot)) {
-      conversations.push({ id: entry, filePath, mtimeMs, host: 'antigravity' });
+    if (mtimeMs >= effectiveCutoff) {
+      candidates.push({ id: entry, filePath, mtimeMs, host: 'antigravity', preMatched: false });
     }
   }
-  return conversations;
+  return candidates;
 }
 
 function buildClaudeSlugCandidates(repoRoot) {
@@ -303,50 +310,58 @@ function claudeSlugMatchesRepo(slug, repoSlugs) {
   return repoSlugs.some((candidate) => normalizedSlug === candidate || normalizedSlug.endsWith(`-${candidate}`));
 }
 
-function collectClaudeSlugSessions({ slugEntry, projectsDir, repoSlugs, patterns, effectiveCutoff, knownSet, repoRoot = '' }) {
+function collectClaudeSlugCandidates({ slugEntry, projectsDir, repoSlugs, effectiveCutoff }) {
   const slugDir = path.join(projectsDir, slugEntry.name);
   const slugMatched = claudeSlugMatchesRepo(slugEntry.name, repoSlugs);
-  const sessions = [];
+  const candidates = [];
   for (const filePath of collectFilesRecursively(slugDir, ['.jsonl'])) {
     const mtimeMs = getFileMtimeMs(filePath);
     if (mtimeMs < effectiveCutoff) continue;
     const sessionId = toSafeSessionId('claude', `${slugEntry.name}_${path.basename(filePath, '.jsonl')}`);
-    if (knownSet.has(sessionId) || slugMatched || fileMatchesRepoPatterns(filePath, patterns, repoRoot)) {
-      sessions.push({ id: sessionId, filePath, mtimeMs, host: 'claude' });
-    }
+    candidates.push({ id: sessionId, filePath, mtimeMs, host: 'claude', preMatched: slugMatched });
   }
-  return sessions;
+  return candidates;
 }
 
-function discoverClaudeSessions({ claudeDir, repoRoot, patterns, effectiveCutoff, knownSet }) {
+function collectClaudeCandidates({ claudeDir, repoRoot, effectiveCutoff }) {
   const projectsDir = path.join(claudeDir, 'projects');
   if (!fs.existsSync(projectsDir)) return [];
   const repoSlugs = buildClaudeSlugCandidates(repoRoot);
-  const conversations = [];
+  const candidates = [];
   for (const slugEntry of fs.readdirSync(projectsDir, { withFileTypes: true })) {
     if (!slugEntry.isDirectory()) continue;
-    conversations.push(...collectClaudeSlugSessions({ slugEntry, projectsDir, repoSlugs, patterns, effectiveCutoff, knownSet, repoRoot }));
+    candidates.push(...collectClaudeSlugCandidates({ slugEntry, projectsDir, repoSlugs, effectiveCutoff }));
   }
-  return conversations;
+  return candidates;
 }
 
-function discoverGenericFiles({ baseDir, host, extensions, patterns, effectiveCutoff, knownSet, repoRoot = '' }) {
-  const conversations = [];
+function collectGenericCandidates({ baseDir, host, extensions, effectiveCutoff }) {
+  const candidates = [];
   for (const filePath of collectFilesRecursively(baseDir, extensions)) {
     const mtimeMs = getFileMtimeMs(filePath);
     if (mtimeMs < effectiveCutoff) continue;
     const relNoExt = path.relative(baseDir, filePath).replace(/\.(jsonl|json)$/i, '');
-    const sessionId = toSafeSessionId(host, relNoExt);
-    if (knownSet.has(sessionId) || fileMatchesRepoPatterns(filePath, patterns, repoRoot)) {
-      conversations.push({ id: sessionId, filePath, mtimeMs, host });
+    candidates.push({ id: toSafeSessionId(host, relNoExt), filePath, mtimeMs, host, preMatched: false });
+  }
+  return candidates;
+}
+
+function filterSortedSessionCandidates(candidates, { patterns, knownSet, repoRoot, maxMatches = 0, maxCandidates = 0 }) {
+  const sorted = [...candidates].sort((a, b) => b.mtimeMs - a.mtimeMs);
+  const pool = maxCandidates > 0 ? sorted.slice(0, maxCandidates) : sorted;
+  const matched = [];
+  for (const item of pool) {
+    if (knownSet.has(item.id) || item.preMatched || fileMatchesRepoPatterns(item.filePath, patterns, repoRoot)) {
+      matched.push({ id: item.id, filePath: item.filePath, mtimeMs: item.mtimeMs, host: item.host });
+      if (maxMatches > 0 && matched.length >= maxMatches) break;
     }
   }
-  return conversations;
+  return matched;
 }
 
 /**
  * Descobre sessões do IDE ativo filtrando por mtime e vínculo com `repoRoot`.
- * @param {{ host?: string; brainDir?: string; claudeDir?: string; codexDir?: string; opencodeDir?: string; repoRoot?: string; cutoffMs?: number; knownIds?: string[] }} [options]
+ * @param {{ host?: string; brainDir?: string; claudeDir?: string; codexDir?: string; opencodeDir?: string; repoRoot?: string; cutoffMs?: number; knownIds?: string[]; preferFull?: boolean; maxMatches?: number; maxCandidates?: number }} [options]
  */
 export function discoverIdeSessions(options = {}) {
   const host = detectTelemetryHost(options);
@@ -358,14 +373,18 @@ export function discoverIdeSessions(options = {}) {
   const cutoffMs = Number(options.cutoffMs ?? 0);
   const effectiveCutoff = cutoffMs > 0 ? Math.max(0, cutoffMs - CLOCK_SKEW_MS) : 0;
   const knownSet = new Set(options.knownIds ?? []);
-  const context = { ...dirs, repoRoot: options.repoRoot ?? '', patterns, effectiveCutoff, knownSet };
+  const context = { ...dirs, repoRoot: options.repoRoot ?? '', effectiveCutoff, preferFull: Boolean(options.preferFull) };
   const byHost = {
-    antigravity: () => discoverAntigravitySessions(context),
-    claude: () => discoverClaudeSessions(context),
-    codex: () => discoverGenericFiles({ baseDir: path.join(dirs.codexDir, 'sessions'), host: 'codex', extensions: ['.jsonl'], ...context }),
-    opencode: () => discoverGenericFiles({ baseDir: path.join(dirs.opencodeDir, 'storage'), host: 'opencode', extensions: ['.json', '.jsonl'], ...context }),
+    antigravity: () => collectAntigravityCandidates(context),
+    claude: () => collectClaudeCandidates(context),
+    codex: () => collectGenericCandidates({ baseDir: path.join(dirs.codexDir, 'sessions'), host: 'codex', extensions: ['.jsonl'], effectiveCutoff }),
+    opencode: () => collectGenericCandidates({ baseDir: path.join(dirs.opencodeDir, 'storage'), host: 'opencode', extensions: ['.json', '.jsonl'], effectiveCutoff }),
   };
-  const conversations = byHost[host]().sort((a, b) => b.mtimeMs - a.mtimeMs);
+  const conversations = filterSortedSessionCandidates(byHost[host](), {
+    patterns, knownSet, repoRoot: options.repoRoot ?? '',
+    maxMatches: Number(options.maxMatches ?? 0),
+    maxCandidates: Number(options.maxCandidates ?? 0),
+  });
   return { supported: true, host, conversations };
 }
 
@@ -697,6 +716,65 @@ function evaluateUnknownSchemaFallback({ host, sessionId, records }) {
   };
 }
 
+function extractModelCandidateStrings(modelOrRecords) {
+  if (typeof modelOrRecords === 'string') return [modelOrRecords.trim()].filter(Boolean);
+  if (!Array.isArray(modelOrRecords)) return [];
+  const models = [];
+  for (const item of modelOrRecords) {
+    if (typeof item === 'string' && item.trim()) models.push(item.trim());
+    else if (item && typeof item === 'object') {
+      const candidate = extractRecordModel(item);
+      if (candidate) models.push(candidate);
+    }
+  }
+  return models;
+}
+
+/**
+ * Detecta deterministicamente quando uma sessão do Antigravity resolve para `gemini-3.1*` (bug do alias `Model: "pro"`).
+ * Exemplo: detectAntigravityModel31Bug('gemini-3.1-pro-preview').detected === true
+ * @param {string | Array<Record<string, any> | string>} modelOrRecords
+ * @returns {{ detected: boolean; offendingModels: string[]; recommendation: string }}
+ */
+export function detectAntigravityModel31Bug(modelOrRecords) {
+  const offending = Array.from(new Set(extractModelCandidateStrings(modelOrRecords).filter((m) => ANTIGRAVITY_MODEL_31_BUG_REGEX.test(m))));
+  if (offending.length === 0) return { detected: false, offendingModels: [], recommendation: '' };
+  return {
+    detected: true,
+    offendingModels: offending,
+    recommendation: 'Alias Model: "pro" no Antigravity resolveu para gemini-3.1*; bloqueie elevação para "pro" e use Model: "inherit".',
+  };
+}
+
+function findLatestNonZeroStepContext(steps) {
+  for (let idx = steps.length - 1; idx >= 0; idx -= 1) {
+    const step = steps[idx];
+    const total = Number(step?.input_tokens ?? 0) + Number(step?.cache_read_tokens ?? 0) + Number(step?.output_tokens ?? 0);
+    if (Number.isFinite(total) && total > 0) {
+      return { contextTokens: total, model: String(step?.model ?? '') };
+    }
+  }
+  return { contextTokens: 0, model: '' };
+}
+
+/**
+ * Lê os tokens atuais da janela de contexto do último turno válido da sessão ativa do repositório (GF-02, GF-07).
+ * Exemplo: readActiveSessionContextWindow({ repoRoot: process.cwd() })
+ * @param {{ host?: string; brainDir?: string; claudeDir?: string; codexDir?: string; opencodeDir?: string; repoRoot?: string }} [options]
+ */
+export function readActiveSessionContextWindow(options = {}) {
+  const emptyBug = { detected: false, offendingModels: /** @type {string[]} */ ([]), recommendation: '' };
+  const discovered = discoverIdeSessions({ ...options, preferFull: true, maxMatches: 1, maxCandidates: MAX_ACTIVE_SESSION_PROBES });
+  if (!discovered.supported || discovered.conversations.length === 0) {
+    return { sessionId: null, host: discovered.host, model: '', contextTokens: 0, antigravityModel31Bug: emptyBug };
+  }
+  const latest = discovered.conversations[0];
+  const steps = parseIdeSessionSteps({ host: discovered.host, filePath: latest.filePath });
+  const turn = findLatestNonZeroStepContext(steps);
+  const bug31 = discovered.host === 'antigravity' ? detectAntigravityModel31Bug(steps) : emptyBug;
+  return { sessionId: latest.id, host: discovered.host, model: turn.model, contextTokens: turn.contextTokens, antigravityModel31Bug: bug31 };
+}
+
 function evaluateReviewInspection({ host, sessionId, inspection, records = [] }) {
   if (!inspection.readDossier && !inspection.lastModel && !inspection.verdictText) {
     const schemaOutcome = evaluateUnknownSchemaFallback({ host, sessionId, records });
@@ -710,22 +788,28 @@ function evaluateReviewInspection({ host, sessionId, inspection, records = [] })
   if (!hasCleanApprovedVerdict(inspection.verdictText)) {
     return { ok: false, reason: `Veredito final de ${host}:${sessionId} não contém APROVADO/APPROVED limpo (ou contém REPROVADO/REJECTED).` };
   }
-  return { ok: true, verifier: `${host}:${sessionId}`, model: inspection.lastModel };
+  const antigravityModel31Bug = host === 'antigravity' ? detectAntigravityModel31Bug(records) : undefined;
+  return {
+    ok: true,
+    verifier: `${host}:${sessionId}`,
+    model: inspection.lastModel,
+    ...(antigravityModel31Bug?.detected ? { antigravityModel31Bug } : {}),
+  };
 }
 
 /**
  * Verifica de forma 100% síncrona e 0-token uma sessão de revisão Goldfish em qualquer host suportado (BDD-04, BDD-04b, GF-02).
  * @param {{ host?: string; sessionId?: string; rootDir?: string; dossierTs?: number | string; brainDir?: string; claudeDir?: string; codexDir?: string; opencodeDir?: string; clockSkewMs?: number }} [options]
- * @returns {{ ok: boolean; verifier?: string; model?: string; reason?: string }}
+ * @returns {{ ok: boolean; verifier?: string; model?: string; reason?: string; antigravityModel31Bug?: { detected: boolean; offendingModels: string[]; recommendation: string } }}
  */
 export function verifyHostReviewSession(options = {}) {
-  const host = normalizeHostName(options.host) || detectTelemetryHost(options);
+  const host = normalizeHostName(options.host) ? normalizeHostName(options.host) : detectTelemetryHost(options);
   if (!SUPPORTED_TELEMETRY_HOSTS.includes(host)) {
-    return { ok: false, reason: `Host não suportado para verificação Goldfish: ${host || 'desconhecido'}.` };
+    return { ok: false, reason: `Host não suportado para verificação Goldfish: ${host ? host : 'desconhecido'}.` };
   }
   const sessionId = String(options.sessionId ?? '').trim();
   if (!sessionId || !SAFE_SESSION_LOOKUP_REGEX.test(sessionId) || sessionId.includes('..')) {
-    return { ok: false, reason: `Identificador de sessão inválido (path traversal bloqueado): ${sessionId || '<vazio>'}.` };
+    return { ok: false, reason: `Identificador de sessão inválido (path traversal bloqueado): ${sessionId ? sessionId : '<vazio>'}.` };
   }
   const sessionFiles = resolveSessionFilesByHost({ host, sessionId, dirs: resolveDefaultHostDirs(options), preferFull: true });
   if (sessionFiles.length === 0) return { ok: false, reason: `Sessão de revisão não encontrada para ${host}:${sessionId}.` };

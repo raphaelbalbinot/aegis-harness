@@ -6,10 +6,17 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { runAegisCommit } from '../../templates/scripts/aegis-commit.mjs';
+import crypto from 'node:crypto';
+import { copyTemplateScripts, installGitPreCommitHook } from '../../bin/init-harness.mjs';
+import { parseAegisCommitArgs, runAegisCommit } from '../../templates/scripts/aegis-commit.mjs';
 import { checkBlastRadiusScopeAlignment } from '../../templates/scripts/audit-verify.mjs';
 import { readGateStamp, recordGateStamp } from '../../templates/scripts/aegis-runtime-core.mjs';
 import { buildGraph, calculateMultiTargetBlastRadius } from '../../templates/scripts/blast-radius.mjs';
+import {
+  detectAntigravityModel31Bug,
+  readActiveSessionContextWindow,
+  verifyHostReviewSession,
+} from '../../templates/scripts/finops-ide-adapters.mjs';
 import { loadActivePlans, registerPlanScope } from '../../templates/scripts/plan-collision.mjs';
 import { generateReviewDossier } from '../../templates/scripts/review.mjs';
 import { generatePlanReviewDossier } from '../../templates/scripts/plan-review-dossier.mjs';
@@ -400,5 +407,165 @@ describe('FinOps & Latency Optimization — Grouped Commands, Semantic Goldfish 
     const MAX_RULE_FILE_BYTES = 6144;
     const aiFinopsSize = fs.statSync(path.join(REPO_ROOT, 'templates', 'rules', 'ai-finops.md')).size;
     assert.ok(aiFinopsSize < MAX_RULE_FILE_BYTES, `ai-finops.md deve ficar < 6 KB (atual: ${aiFinopsSize} B)`);
+  });
+
+  it('BDD-03 / BDD-04 (Issue #21): aegis-commit Passo 0 --verify-goldfish (+ --verdict-file), sensor 80K rotateSessionRecommended, cold start e detector gemini-3.1', async () => {
+    const repo = seedFactory.clone('aegis-commit-gf-sensor-');
+    const brainDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-commit-brain-'));
+    const extVerdictDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-commit-ext-v-'));
+    extraTempDirs.push(brainDir, extVerdictDir);
+
+    // 1. Detector determinístico Antigravity gemini-3.1* (bug do alias Model: "pro") sem falso positivo em gemini-3.10
+    const bug31 = detectAntigravityModel31Bug([
+      { model: 'gemini-4-neon-high' },
+      { model: 'models/gemini-3.1-pro-preview' },
+      { model: 'gemini-3.10-future' },
+    ]);
+    assert.equal(bug31.detected, true);
+    assert.deepEqual(bug31.offendingModels, ['models/gemini-3.1-pro-preview']);
+    assert.match(bug31.recommendation, /inherit/i);
+    assert.equal(detectAntigravityModel31Bug('gemini-3.10-flash').detected, false);
+
+    // 2. Cold start (repositório sem sessão ativa de IDE): contextTokens = 0 e rotateSessionRecommended = false (GF-02)
+    const emptyWindow = readActiveSessionContextWindow({ host: 'antigravity', brainDir, repoRoot: repo });
+    assert.equal(emptyWindow.contextTokens, 0);
+    assert.equal(emptyWindow.sessionId, null);
+
+    // 3. Parse CLI de --verify-goldfish com <id> e sem <id> (--verdict-file) (GF-03)
+    const parsedWithId = parseAegisCommitArgs(['--verify-goldfish', 'gf-123', '--host', 'antigravity', '-m', 'feat: ok', '--', 'src/math.mjs']);
+    assert.equal(parsedWithId.verifyGoldfish, true);
+    assert.equal(parsedWithId.subagentId, 'gf-123');
+    const parsedVerdictOnly = parseAegisCommitArgs(['--verify-goldfish', '--verdict-file', extVerdictDir, '-m', 'feat: ok', '--', 'src/math.mjs']);
+    assert.equal(parsedVerdictOnly.verifyGoldfish, true);
+    assert.equal(parsedVerdictOnly.subagentId, undefined);
+    assert.equal(parsedVerdictOnly.verdictFile, path.resolve(extVerdictDir));
+
+    // 4. Passo 0 síncrono: reprova ANTES de staging, FinOps ou releasePlanScope quando veredito é REPROVADO ou scratch/ (CWE-22)
+    copyTemplateScripts(repo, { force: true });
+    execFileSync('git', ['add', '.agents/scripts'], { cwd: repo, stdio: 'ignore', shell: false });
+    execFileSync('git', ['commit', '-m', 'chore: install hook scripts'], { cwd: repo, stdio: 'ignore', shell: false });
+    installGitPreCommitHook(repo, { force: true });
+    registerPlanScope({ issue: '21', files: ['src/math.mjs'], rootDir: repo });
+    fs.writeFileSync(path.join(repo, 'src', 'math.mjs'), 'export function add(a, b) { return a + b + 1; }\n', 'utf8');
+    generateReviewDossier({ rootDir: repo, planPath: 'implementation_plan.md', files: 'src/math.mjs' });
+    recordGateStamp(repo, 'blastRadiusEvaluatedAt', {
+      blastRadiusEvaluation: { ceremonyTier: 'FULL_EGM_DAG', evaluatedFiles: ['src/math.mjs'] },
+    });
+    recordGateStamp(repo, 'planValidatedAt');
+    recordGateStamp(repo, 'auditVerifyPassedAt');
+    recordGateStamp(repo, 'reviewDossierGeneratedAt');
+
+    const badGfId = 'gf-rejected-21';
+    const badLogs = path.join(brainDir, badGfId, '.system_generated', 'logs');
+    fs.mkdirSync(badLogs, { recursive: true });
+    fs.writeFileSync(
+      path.join(badLogs, 'transcript.jsonl'),
+      [
+        JSON.stringify({ source: 'MODEL', type: 'PLANNER_RESPONSE', model: 'gemini-3.1-pro', tool_calls: [{ name: 'read_file', args: { Path: 'scratch/review_prompt.md' } }] }),
+        JSON.stringify({ source: 'MODEL', type: 'PLANNER_RESPONSE', model: 'gemini-3.1-pro', content: 'REPROVADO: falta teste.' }),
+      ].join('\n'),
+      'utf8',
+    );
+
+    const commitCli = path.join(REPO_ROOT, 'templates', 'scripts', 'aegis-commit.mjs');
+    const failedCli = spawnSync(
+      process.execPath,
+      [commitCli, '--verify-goldfish', badGfId, '--brain-dir', brainDir, '--no-finops', '--issue', '21', '-m', 'feat: blocked', '--', 'src/math.mjs'],
+      { cwd: repo, encoding: 'utf8', shell: false },
+    );
+    assert.equal(failedCli.status, 1, 'CLI deve abortar com exit 1 quando Goldfish está REPROVADO');
+    assert.equal(execFileSync('git', ['diff', '--cached', '--name-only'], { cwd: repo, encoding: 'utf8', shell: false }).trim(), '', 'Passo 0 não deve fazer git add em caso de falha');
+    assert.ok(loadActivePlans(path.join(repo, '.git', 'active-plans.json')).plans['21'], 'Plano não deve ser liberado em falha do Passo 0');
+
+    // 5. Sessão ativa com >= 80K tokens + Goldfish APROVADO -> carimba goldfishApprovedAt, passa no pre-commit e emite headSha + rotateSessionRecommended: true
+    const canonicalRepo = fs.realpathSync.native(repo);
+    const activeConvId = 'active-session-80k';
+    const activeLogs = path.join(brainDir, activeConvId, '.system_generated', 'logs');
+    fs.mkdirSync(activeLogs, { recursive: true });
+    const nowIso = new Date(Date.now() + 3000).toISOString();
+    fs.writeFileSync(
+      path.join(activeLogs, 'transcript.jsonl'),
+      [
+        JSON.stringify({ step_index: 0, type: 'USER_INPUT', created_at: nowIso, content: `Workspace: ${canonicalRepo}` }),
+        JSON.stringify({ step_index: 1, source: 'MODEL', type: 'PLANNER_RESPONSE', created_at: nowIso, model: 'gemini-4-neon-high', input_tokens: 1000, cache_read_tokens: 0, output_tokens: 100 }),
+      ].join('\n'),
+      'utf8',
+    );
+    fs.writeFileSync(
+      path.join(activeLogs, 'transcript_full.jsonl'),
+      [
+        JSON.stringify({ step_index: 0, type: 'USER_INPUT', created_at: nowIso, content: `Workspace: ${canonicalRepo}` }),
+        JSON.stringify({ step_index: 1, source: 'MODEL', type: 'PLANNER_RESPONSE', created_at: nowIso, model: 'gemini-3.1-pro-preview', input_tokens: 12000, cache_read_tokens: 70000, output_tokens: 3000 }),
+      ].join('\n'),
+      'utf8',
+    );
+
+    const goodGfId = 'gf-approved-21';
+    const goodLogs = path.join(brainDir, goodGfId, '.system_generated', 'logs');
+    fs.mkdirSync(goodLogs, { recursive: true });
+    fs.writeFileSync(
+      path.join(goodLogs, 'transcript.jsonl'),
+      [
+        JSON.stringify({ source: 'MODEL', type: 'PLANNER_RESPONSE', model: 'gemini-3.1-pro', tool_calls: [{ name: 'read_file', args: { Path: 'scratch/review_prompt.md' } }] }),
+        JSON.stringify({ source: 'MODEL', type: 'PLANNER_RESPONSE', model: 'gemini-3.1-pro', content: 'Auditoria concluída. APROVADO' }),
+      ].join('\n'),
+      'utf8',
+    );
+    const reviewInspect = verifyHostReviewSession({ host: 'antigravity', sessionId: goodGfId, brainDir });
+    assert.equal(reviewInspect.ok, true);
+    assert.equal(reviewInspect.antigravityModel31Bug?.detected, true, 'verifyHostReviewSession deve sinalizar bug gemini-3.1 no Antigravity');
+
+    const okOutcome = await runAegisCommit({
+      repoRoot: repo,
+      message: 'feat(math): verified commit (#21)',
+      files: ['src/math.mjs'],
+      issue: '21',
+      verifyGoldfish: true,
+      subagentId: goodGfId,
+      brainDir,
+      noFinops: true,
+    });
+    assert.equal(okOutcome.committed, true);
+    assert.equal(okOutcome.headSha, okOutcome.commitHash);
+    assert.ok(okOutcome.headSha.length >= 40);
+    assert.equal(okOutcome.contextTokens, 85000);
+    assert.equal(okOutcome.contextLimitTokens, 80000);
+    assert.equal(okOutcome.rotateSessionRecommended, true);
+    assert.equal(okOutcome.antigravityModel31Bug?.detected, true);
+    assert.equal(okOutcome.planReleased, true);
+
+    // 6. Custom orchestration.contextLimitTokens em harness.config.json + --verdict-file externo com SHA-256
+    const cfg = JSON.parse(fs.readFileSync(path.join(repo, 'harness.config.json'), 'utf8'));
+    fs.writeFileSync(
+      path.join(repo, 'harness.config.json'),
+      JSON.stringify({ ...cfg, orchestration: { contextLimitTokens: 100000 } }, null, 2),
+      'utf8',
+    );
+    execFileSync('git', ['add', 'harness.config.json'], { cwd: repo, stdio: 'ignore', shell: false });
+    execFileSync('git', ['-c', 'core.hooksPath=/dev/null', 'commit', '-m', 'chore: set contextLimitTokens 100k'], { cwd: repo, stdio: 'ignore', shell: false });
+
+    fs.writeFileSync(path.join(repo, 'src', 'math.mjs'), 'export function add(a, b) { return a + b + 2; }\n', 'utf8');
+    generateReviewDossier({ rootDir: repo, planPath: 'implementation_plan.md', files: 'src/math.mjs' });
+    recordGateStamp(repo, 'blastRadiusEvaluatedAt', {
+      blastRadiusEvaluation: { ceremonyTier: 'FULL_EGM_DAG', evaluatedFiles: ['src/math.mjs'] },
+    });
+    recordGateStamp(repo, 'planValidatedAt');
+    recordGateStamp(repo, 'auditVerifyPassedAt');
+    recordGateStamp(repo, 'reviewDossierGeneratedAt');
+
+    const dossierSha = crypto.createHash('sha256').update(fs.readFileSync(path.join(repo, 'scratch', 'review_prompt.md'))).digest('hex');
+    const extVerdictFile = path.join(extVerdictDir, 'gf_verdict.md');
+    fs.writeFileSync(extVerdictFile, `SHA-256: ${dossierSha}\nAPROVADO\n`, 'utf8');
+
+    const customLimitCli = spawnSync(
+      process.execPath,
+      [commitCli, '--verify-goldfish', '--verdict-file', extVerdictFile, '--brain-dir', brainDir, '--no-finops', '--json', '-m', 'feat(math): custom limit (#21)', '--', 'src/math.mjs'],
+      { cwd: repo, encoding: 'utf8', shell: false },
+    );
+    assert.equal(customLimitCli.status, 0, `CLI --verdict-file falhou: ${customLimitCli.stderr}`);
+    const parsedCliOut = JSON.parse(customLimitCli.stdout);
+    assert.equal(parsedCliOut.contextTokens, 85000);
+    assert.equal(parsedCliOut.contextLimitTokens, 100000);
+    assert.equal(parsedCliOut.rotateSessionRecommended, false);
   });
 });

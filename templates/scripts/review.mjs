@@ -79,6 +79,7 @@ function fetchIssueBodySafe(issueId, root) {
 
 function resolvePlanAndBdd({ issueId, issueContent, planPath, context, root }) {
   let planContent = '';
+  let hasLocalPlan = false;
   let bddChecklistContent = issueContent
     ? extractBddClauses(issueContent, 'Nenhuma cláusula BDD formal detectada automaticamente; valide os Critérios de Aceite da Issue.')
     : '';
@@ -86,6 +87,7 @@ function resolvePlanAndBdd({ issueId, issueContent, planPath, context, root }) {
     const fullPlanPath = path.resolve(root, planPath);
     if (fs.existsSync(fullPlanPath)) {
       planContent = fs.readFileSync(fullPlanPath, 'utf8');
+      hasLocalPlan = planContent.trim().length > 0;
       bddChecklistContent = extractBddClauses(planContent, 'Nenhuma cláusula BDD detectada no plano.');
     } else {
       process.stderr.write(`[WARN] Plano não encontrado: ${planPath}\n`);
@@ -95,7 +97,7 @@ function resolvePlanAndBdd({ issueId, issueContent, planPath, context, root }) {
     planContent = context?.trim() ? context.trim() : 'Alteração pontual executada sem GitHub Issue e sem implementation_plan.md.';
     bddChecklistContent = 'Alteração pontual (sem Issue/Plano formal): validar comportamento esperado, testes automatizados e ausência de regressões diretamente sobre o diff.';
   }
-  return { issueContent, planContent, bddChecklistContent };
+  return { issueContent, planContent, hasLocalPlan, bddChecklistContent };
 }
 
 /**
@@ -304,8 +306,7 @@ function readGateStampSafe(root) {
   }
 }
 
-function buildDeterministicPrecheckSection(root) {
-  const stamp = readGateStampSafe(root);
+function buildDeterministicPrecheckSection(stamp) {
   if (stamp?.auditVerifyPassedAt) {
     return [
       `## ✅ PRÉ-VALIDAÇÃO DETERMINÍSTICA CONFIRMADA (\`auditVerifyPassedAt: ${stamp.auditVerifyPassedAt}\`)`,
@@ -316,19 +317,56 @@ function buildDeterministicPrecheckSection(root) {
   return '## ⚠️ PRÉ-VALIDAÇÃO DETERMINÍSTICA\n- `audit-verify não carimbado neste HEAD` — execute revisão completa incluindo higiene estática.';
 }
 
+function isZeroFindingsReportItem(item) {
+  if (!item || typeof item !== 'object') return false;
+  if (item.status === 'verified_by_audit_verify') return true;
+  if (!Array.isArray(item.findings) || item.findings.length > 0) return false;
+  return !Array.isArray(item.warnings) || item.warnings.length === 0;
+}
+
+function formatTelemetryBlock(telemetryContent, hasValidAuditStamp) {
+  if (hasValidAuditStamp) {
+    try {
+      const parsed = JSON.parse(String(telemetryContent ?? ''));
+      const reports = Array.isArray(parsed) ? parsed : [parsed];
+      if (reports.length > 0 && reports.every(isZeroFindingsReportItem)) {
+        return '- Resumo Determinístico ($0): 0 violações nas 22 regras Clean Code / AST (CRAP < 10 confirmado via `auditVerifyPassedAt` neste HEAD).';
+      }
+    } catch {
+      // Mantém saída bruta quando não for JSON estruturado válido
+    }
+  }
+  return `\`\`\`json\n${telemetryContent}\n\`\`\``;
+}
+
+function resolveRequirementsSection({ issueId, planPath, issueContent, planContent, hasLocalPlan }) {
+  const hasIssueBody = Boolean(String(issueContent ?? '').trim());
+  if (issueId && hasLocalPlan) {
+    const combined = hasIssueBody
+      ? `${issueContent}\n\n- Plano de Implementação Aprovado (\`implementation_plan.md\`):\n${planContent}`
+      : planContent;
+    return { header: `- Requisitos Exclusivos da Issue #${issueId}:`, body: combined };
+  }
+  if (issueId) return { header: `- Requisitos Exclusivos da Issue #${issueId}:`, body: issueContent };
+  if (planPath) return { header: '- Requisitos Extraídos do Plano de Implementação:', body: planContent };
+  return { header: '- Contexto da Alteração Pontual (Sem Issue/Plano):', body: planContent };
+}
+
 /**
  * Monta o texto Markdown completo do dossiê para o 2º Portão EGM Goldfish.
- * @param {Record<string, string>} sections
+ * @param {Record<string, any>} sections
  * @returns {string}
  */
 function buildReviewPromptText(sections) {
+  const bddLines = sections.suppressDuplicateBdd
+    ? []
+    : ['- Checklist Extraído de Cláusulas BDD Gherkin (Rastreabilidade 1:1 Obrigatória):', sections.bddChecklistContent];
   return [
     'Papel: Revisor Técnico Sênior (Aegis Engineering Harness (2º Portão EGM Goldfish)).',
     'Contexto:',
     sections.issueOrPlanHeader,
     sections.issueOrPlanContent,
-    '- Checklist Extraído de Cláusulas BDD Gherkin (Rastreabilidade 1:1 Obrigatória):',
-    sections.bddChecklistContent,
+    ...bddLines,
     '- Modelo de Ameaças Vivo (workspace/kb/THREAT_MODEL.md - Regra 1.8):',
     sections.threatModelContent,
     '- Roadmap / Outras Issues da Sequência (Fora do Escopo Desta Revisão):',
@@ -340,8 +378,8 @@ function buildReviewPromptText(sections) {
     sections.deterministicPrecheckContent ?? '',
     '## 🔌 AUDITORIA DETERMINÍSTICA DE COSTURA (EXPORTS TEST-ONLY & UI SMOKE)',
     sections.wiringAuditContent ?? '- Não avaliado.',
-    '## 🔬 TELEMETRIA DETERMINÍSTICA PRÉ-INJETADA (AST / CRAP / 22 Regras)\n```json',
-    `${sections.telemetryContent}\n\`\`\``,
+    '## 🔬 TELEMETRIA DETERMINÍSTICA PRÉ-INJETADA (AST / CRAP / 22 Regras)',
+    sections.telemetryBlock,
     'Objetivo e Matriz de Avaliação Semântica (4 Eixos):',
     '1. [Eixo 1 - Rastreabilidade BDD 1:1, Costura Real & Anti-Stub]: Cada cláusula "Então" possui asserção comportamental real (sem stubs/no-op) com testes offline-safe e cleanup determinístico?',
     '2. [Eixo 2 - Zero Spec Drift, Wiring (`0 ORPHAN_PRODUCTION_EXPORT`), Compatibilidade Zumbi, Docs & Glossário]: Zero compatibilidade zumbi (`novo ?? legado`)? Tríade Viva atualizada em nova ou alterada feature/regra respeitando o Glossário? Estado legado degrada com segurança? Se tocou UI, há evidência real no navegador?',
@@ -436,26 +474,24 @@ function assembleAuditSections({ root, statusContent, diffContent, planContent, 
   return [wiringBase, uiUxChecklist, contextSignals, livingDocsSection, diagramStaleness, driftSignal].filter(Boolean).join('\n\n');
 }
 
-function finalizeReviewDossier({ root, issueId, planPath, issueContent, planContent, bddChecklistContent, openIssuesContent, statusContent, diffContent, telemetryContent }) {
+function finalizeReviewDossier({ root, issueId, planPath, issueContent, planContent, hasLocalPlan = false, bddChecklistContent, openIssuesContent, statusContent, diffContent, telemetryContent }) {
   const harnessConfig = readJsonSafe(path.join(root, 'harness.config.json'), {});
-  const issueOrPlanHeader = issueId
-    ? `- Requisitos Exclusivos da Issue #${issueId}:`
-    : planPath
-      ? '- Requisitos Extraídos do Plano de Implementação:'
-      : '- Contexto da Alteração Pontual (Sem Issue/Plano):';
-
-  const wiringAuditContent = assembleAuditSections({ root, statusContent, diffContent, planContent: planContent || issueContent, harnessConfig });
+  const stamp = readGateStampSafe(root);
+  const reqSection = resolveRequirementsSection({ issueId, planPath, issueContent, planContent, hasLocalPlan });
+  const effectivePlanText = planContent ? planContent : issueContent;
+  const wiringAuditContent = assembleAuditSections({ root, statusContent, diffContent, planContent: effectivePlanText, harnessConfig });
   const basePrompt = buildReviewPromptText({
-    issueOrPlanHeader,
-    issueOrPlanContent: issueId ? issueContent : planContent,
+    issueOrPlanHeader: reqSection.header,
+    issueOrPlanContent: reqSection.body,
+    suppressDuplicateBdd: hasLocalPlan,
     bddChecklistContent,
     threatModelContent: readThreatModelSummary(root),
     openIssuesContent,
     statusContent,
     diffContent,
-    deterministicPrecheckContent: buildDeterministicPrecheckSection(root),
+    deterministicPrecheckContent: buildDeterministicPrecheckSection(stamp),
     wiringAuditContent,
-    telemetryContent,
+    telemetryBlock: formatTelemetryBlock(telemetryContent, Boolean(stamp?.auditVerifyPassedAt)),
   });
   const finopsEnabled = isOptionalModuleEnabled(harnessConfig, 'finops');
   const finopsSection = finopsEnabled && typeof finopsTelemetryMod?.computeIssueFinOpsMarkdown === 'function'
@@ -478,13 +514,13 @@ function finalizeReviewDossier({ root, issueId, planPath, issueContent, planCont
 export function generateReviewDossier({ issueId, planPath, context, files, rootDir, skipCleanCodeScan = false }) {
   const root = rootDir ?? process.cwd();
   const fileArray = files ? files.split(',').map((f) => f.trim()).filter(Boolean) : [];
-  const { issueContent, planContent, bddChecklistContent } = readIssueOrPlanRequirements({ issueId, planPath, context, root });
+  const { issueContent, planContent, hasLocalPlan, bddChecklistContent } = readIssueOrPlanRequirements({ issueId, planPath, context, root });
   const openIssuesContent = fetchOpenIssuesList(root);
   const { statusContent, diffContent } = collectGitStatusAndDiff(root, fileArray);
   const telemetryContent = skipCleanCodeScan
     ? '{"status":"verified_by_audit_verify","note":"Clean Code 22 regras já validado no mesmo processo via audit-verify --prepare-review"}'
     : runPreInjectedCleanCodeScan(root, fileArray);
-  return finalizeReviewDossier({ root, issueId, planPath, issueContent, planContent, bddChecklistContent, openIssuesContent, statusContent, diffContent, telemetryContent });
+  return finalizeReviewDossier({ root, issueId, planPath, issueContent, planContent, hasLocalPlan, bddChecklistContent, openIssuesContent, statusContent, diffContent, telemetryContent });
 }
 
 /**
@@ -594,8 +630,8 @@ export async function generateReviewDossierAsync({ issueId, planPath, context, f
     ? '{"status":"verified_by_audit_verify","note":"Clean Code 22 regras já validado no mesmo processo via audit-verify --prepare-review"}'
     : runPreInjectedCleanCodeScan(root, fileArray);
   const [issueContent, openIssuesContent] = await Promise.all([issuePromise, openIssuesPromise]);
-  const { planContent, bddChecklistContent } = resolvePlanAndBdd({ issueId, issueContent, planPath, context, root });
-  return finalizeReviewDossier({ root, issueId, planPath, issueContent, planContent, bddChecklistContent, openIssuesContent, statusContent, diffContent, telemetryContent });
+  const { planContent, hasLocalPlan, bddChecklistContent } = resolvePlanAndBdd({ issueId, issueContent, planPath, context, root });
+  return finalizeReviewDossier({ root, issueId, planPath, issueContent, planContent, hasLocalPlan, bddChecklistContent, openIssuesContent, statusContent, diffContent, telemetryContent });
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {

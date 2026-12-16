@@ -9,7 +9,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFile, spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { resolveWinExecutable, validateSafeCommand } from './aegis-runtime-core.mjs';
 
 export const DEFAULT_IDLE_TIMEOUT_MS = 120000;
@@ -20,6 +20,7 @@ const WATCHDOG_MAX_TICK_MS = 1000;
 const WATCHDOG_MIN_TICK_MS = 40;
 const WATCHDOG_DIVISOR = 4;
 const POSIX_KILL_GRACE_MS = 1500;
+const WIN_TASKKILL_TIMEOUT_MS = 3000;
 const PERF_REGRESSION_FACTOR = 3;
 const PERF_MIN_SAMPLES = 3;
 const PERF_MIN_DURATION_MS = 10000;
@@ -115,17 +116,25 @@ function appendBoundedChunk(current, chunk, maxBytes) {
   return BUFFER_TRUNCATION_MARKER + next.slice(-keepTail);
 }
 
+function killWindowsProcessTreeSync(child, pid) {
+  try {
+    execFileSync('taskkill', ['/T', '/F', '/PID', String(pid)], {
+      shell: false, stdio: 'ignore', windowsHide: true, timeout: WIN_TASKKILL_TIMEOUT_MS,
+    });
+  } catch {
+    try {
+      child.kill('SIGKILL');
+    } catch {
+      // Processo já encerrado pelo sistema operacional
+    }
+  }
+}
+
 function terminateProcessTree(child) {
   const pid = child.pid;
-  if (!pid) return;
+  if (!Number.isInteger(pid) || pid <= 0) return;
   if (process.platform === 'win32') {
-    execFile('taskkill', ['/PID', String(pid), '/T', '/F'], { shell: false, windowsHide: true }, () => {
-      try {
-        child.kill('SIGKILL');
-      } catch {
-        // Processo já encerrado pelo taskkill
-      }
-    });
+    killWindowsProcessTreeSync(child, pid);
     return;
   }
   try {
@@ -145,6 +154,12 @@ function terminateProcessTree(child) {
     }
   }, POSIX_KILL_GRACE_MS);
   forceTimer.unref();
+}
+
+function releaseAbortedChildHandles(child) {
+  child.stdout?.destroy();
+  child.stderr?.destroy();
+  child.unref?.();
 }
 
 function buildGateError({ reason, code, signalName, command, elapsedMs, idleMs, stdout, stderr }) {
@@ -191,12 +206,13 @@ function createStreamCollector(child, maxBuffer, onActivity) {
   };
 }
 
-function startWatchdogTimers({ child, startedAt, getLastActivityAt, idleTimeoutMs, hardTimeoutMs, abortSignal }) {
+function startWatchdogTimers({ child, startedAt, getLastActivityAt, idleTimeoutMs, hardTimeoutMs, abortSignal, onAbortedStop }) {
   let terminationReason = /** @type {string | null} */ (null);
   const triggerStop = (reason) => {
     if (terminationReason) return;
     terminationReason = reason;
     terminateProcessTree(child);
+    if (reason === 'ABORTED' && onAbortedStop) onAbortedStop();
   };
   const onAbort = () => triggerStop('ABORTED');
   if (abortSignal) abortSignal.addEventListener('abort', onAbort, { once: true });
@@ -218,20 +234,15 @@ function startWatchdogTimers({ child, startedAt, getLastActivityAt, idleTimeoutM
   };
 }
 
-function wireChildLifecycle({ child, command, startedAt, streams, watchdog, resolve, reject }) {
+function createChildSettler({ child, command, startedAt, streams, getWatchdog, resolve, reject }) {
   let settled = false;
   const finishOnce = (fn) => {
     if (settled) return;
     settled = true;
-    watchdog.cleanup();
+    getWatchdog()?.cleanup();
     fn();
   };
-  child.on('error', (err) => finishOnce(() => {
-    reject(Object.assign(/** @type {any} */ (err), { stdout: streams.getStdout(), stderr: streams.getStderr() }));
-  }));
-  child.on('close', (code, signalName) => finishOnce(() => {
-    const reason = watchdog.getReason();
-    if (!reason && code === 0) return resolve(streams.getStdout());
+  const rejectWithReason = (reason, code = null, signalName = null) => finishOnce(() => {
     const now = Date.now();
     reject(buildGateError({
       reason, code, signalName, command,
@@ -240,7 +251,21 @@ function wireChildLifecycle({ child, command, startedAt, streams, watchdog, reso
       stdout: streams.getStdout(),
       stderr: streams.getStderr(),
     }));
+  });
+  child.on('error', (err) => finishOnce(() => {
+    reject(Object.assign(/** @type {any} */ (err), { stdout: streams.getStdout(), stderr: streams.getStderr() }));
   }));
+  child.on('close', (code, signalName) => {
+    const reason = getWatchdog()?.getReason() ?? null;
+    if (!reason && code === 0) return finishOnce(() => resolve(streams.getStdout()));
+    rejectWithReason(reason, code, signalName);
+  });
+  return {
+    abortImmediately: () => {
+      releaseAbortedChildHandles(child);
+      rejectWithReason('ABORTED');
+    },
+  };
 }
 
 function spawnManagedGateChild({ spec, cwd, command, options, resolve, reject }) {
@@ -254,14 +279,16 @@ function spawnManagedGateChild({ spec, cwd, command, options, resolve, reject })
     cwd, shell: false, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, detached: process.platform !== 'win32', env: childEnv,
   });
   const streams = createStreamCollector(child, resolvePositiveMs(options.maxBuffer, MAX_GATE_BUFFER), options.onActivity);
-  const watchdog = startWatchdogTimers({
+  let watchdogRef = null;
+  const settler = createChildSettler({ child, command, startedAt, streams, getWatchdog: () => watchdogRef, resolve, reject });
+  watchdogRef = startWatchdogTimers({
     child, startedAt,
     getLastActivityAt: streams.getLastActivityAt,
     idleTimeoutMs: resolvePositiveMs(options.idleTimeoutMs, DEFAULT_IDLE_TIMEOUT_MS),
     hardTimeoutMs: resolvePositiveMs(options.hardTimeoutMs, DEFAULT_HARD_TIMEOUT_MS),
     abortSignal: options.signal,
+    onAbortedStop: settler.abortImmediately,
   });
-  wireChildLifecycle({ child, command, startedAt, streams, watchdog, resolve, reject });
 }
 
 /**

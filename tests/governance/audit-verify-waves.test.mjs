@@ -13,6 +13,7 @@ import {
   partitionGateWaves,
   recordGateDurationAndCheckRegression,
   runGateCommandStreaming,
+  runWaveParallel,
 } from '../../templates/scripts/aegis-gate-runner.mjs';
 import { computeAdaptiveTestConcurrency } from '../../scripts/run-tests.mjs';
 
@@ -20,6 +21,9 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const AUDIT_VERIFY_BIN = path.join(REPO_ROOT, 'templates', 'scripts', 'audit-verify.mjs');
+const MAX_CLI_FAILFAST_MS = 5500;
+const MAX_PID_SPAWN_WAIT_MS = 2500;
+const MAX_SYNC_ABORT_LATENCY_MS = 1800;
 
 /**
  * Cria repositório temporário mínimo com git e scripts auxiliares para testar audit-verify.mjs.
@@ -241,5 +245,117 @@ describe('audit-verify.mjs + aegis-gate-runner.mjs — Ondas Fail-Fast, Heartbea
     assert.equal(computeAdaptiveTestConcurrency({ platform: 'linux', cpuCount: 16, envOverride: '' }), 8);
     assert.equal(computeAdaptiveTestConcurrency({ platform: 'darwin', cpuCount: 6, envOverride: '' }), 5);
     assert.equal(computeAdaptiveTestConcurrency({ platform: 'win32', cpuCount: 16, envOverride: '2' }), 2);
+  });
+
+  it('BDD-01 (Issue #21): Onda 1 paralela aborta árvore irmã lenta no 1º erro muito antes de 8s e não gera scratch/review_prompt.md em --prepare-review', async () => {
+    const dir = createVerifyFixture(
+      'aegis-parallel-sibling-abort-',
+      {
+        language: 'javascript',
+        autoSyncStacks: false,
+        gates: [
+          { name: 'Fast Fail Gate', command: 'node scripts/fast-fail.mjs' },
+          { name: 'Slow Tree Gate', command: 'node scripts/slow-tree.mjs' },
+        ],
+      },
+      {
+        'implementation_plan.md': '# Plano\n## 🎯 Confidence Gate (≥ 95%)\n- Global: 99%\nDado A Quando B Então C\n',
+        'scripts/fast-fail.mjs': "setTimeout(() => { process.stderr.write('fast-fail-boom\\n'); process.exit(1); }, 80);\n",
+        'scripts/slow-child.mjs': "import fs from 'node:fs'; process.on('SIGTERM', () => {}); fs.writeFileSync('grandchild-pid.txt', String(process.pid)); setTimeout(() => { fs.writeFileSync('slow-grandchild-finished.txt', '1'); }, 8000);\n",
+        'scripts/slow-tree.mjs': [
+          "import { spawn } from 'node:child_process';",
+          "import fs from 'node:fs';",
+          "const child = spawn(process.execPath, ['scripts/slow-child.mjs'], { stdio: 'inherit', shell: false });",
+          "process.on('SIGTERM', () => child.kill('SIGKILL'));",
+          "setTimeout(() => { fs.writeFileSync('slow-parent-finished.txt', String(child.pid)); process.exit(0); }, 8000);",
+          '',
+        ].join('\n'),
+      },
+    );
+    tempDirs.push(dir);
+
+    const startedAt = Date.now();
+    const res = spawnSync(
+      process.execPath,
+      [AUDIT_VERIFY_BIN, '--root', dir, '--no-cache', '--prepare-review', '--plan', 'implementation_plan.md'],
+      { cwd: dir, encoding: 'utf8', shell: false, env: cleanChildEnv() },
+    );
+    const elapsedMs = Date.now() - startedAt;
+
+    assert.notEqual(res.status, 0, 'Deve encerrar com código != 0');
+    assert.match(res.stderr, /fast-fail-boom/, 'Deve preservar stderr do gate falho primário');
+    assert.ok(elapsedMs < MAX_CLI_FAILFAST_MS, `Esperado fail-fast imediato (< ${MAX_CLI_FAILFAST_MS}ms vs 8000ms), levou ${elapsedMs}ms`);
+    assert.equal(fs.existsSync(path.join(dir, 'scratch', 'review_prompt.md')), false, 'Não deve gerar review_prompt.md quando gate falha');
+    assert.equal(fs.existsSync(path.join(dir, 'slow-parent-finished.txt')), false, 'Gate B lento deve ser abortado antes de concluir');
+
+    const pidFile = path.join(dir, 'grandchild-pid.txt');
+    if (fs.existsSync(pidFile)) fs.unlinkSync(pidFile);
+    const abortController = new AbortController();
+    const siblingStartedAt = Date.now();
+    const siblingPromise = runGateCommandStreaming('node scripts/slow-tree.mjs', dir, {
+      idleTimeoutMs: 10000,
+      hardTimeoutMs: 15000,
+      signal: abortController.signal,
+    });
+    while (!fs.existsSync(pidFile) && Date.now() - siblingStartedAt < MAX_PID_SPAWN_WAIT_MS) {
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    const grandchildPid = Number(fs.readFileSync(pidFile, 'utf8').trim());
+    assert.ok(Number.isInteger(grandchildPid) && grandchildPid > 0);
+    const abortTriggeredAt = Date.now();
+    abortController.abort();
+    await assert.rejects(
+      () => siblingPromise,
+      (err) => {
+        assert.equal(/** @type {any} */ (err).code, 'ABORTED');
+        return true;
+      },
+    );
+    const abortLatencyMs = Date.now() - abortTriggeredAt;
+    assert.ok(abortLatencyMs < MAX_SYNC_ABORT_LATENCY_MS, `Aborto síncrono da árvore irmã deve concluir em < ${MAX_SYNC_ABORT_LATENCY_MS}ms (levou ${abortLatencyMs}ms)`);
+    let grandchildAliveImmediatelyAfterAbort = false;
+    try {
+      process.kill(grandchildPid, 0);
+      grandchildAliveImmediatelyAfterAbort = true;
+    } catch {
+      grandchildAliveImmediatelyAfterAbort = false;
+    }
+    assert.equal(grandchildAliveImmediatelyAfterAbort, false, 'Subprocesso neto deve estar encerrado sincronamente antes da rejeição ABORTED');
+
+    // Simula gate irmão lento mantendo árvore ativa + pipe herdado: sem taskkill /T /F + destroy demoraria 5s; com GF-01 encerra rápido
+    fs.writeFileSync(
+      path.join(dir, 'scripts', 'orphan-pipe-holder.mjs'),
+      "import { spawn } from 'node:child_process'; spawn(process.execPath, ['scripts/slow-child.mjs'], { stdio: 'inherit', shell: false }); setTimeout(() => {}, 5000);\n",
+      'utf8',
+    );
+    const raceGates = [
+      { label: 'Fast Fail', cacheKey: 'fast', hash: null, gate: { command: 'node scripts/fast-fail.mjs' } },
+      { label: 'Orphan Pipe Holder', cacheKey: 'orphan', hash: null, gate: { command: 'node scripts/orphan-pipe-holder.mjs' } },
+    ];
+    /** @type {any[]} */
+    const waveErrors = [];
+    const waveStartedAt = Date.now();
+    await runWaveParallel({
+      waveGates: raceGates,
+      waveLabel: 'Onda 1 (estáticos)',
+      cacheState: { cachePath: null, entries: {} },
+      cwd: dir,
+      config: {},
+      canAcceptByBaseline: () => ({ accepted: false, count: 0, limit: 0 }),
+      saveCache: () => {},
+      onFailure: (err) => waveErrors.push(err),
+      warnMode: false,
+    });
+    const waveElapsedMs = Date.now() - waveStartedAt;
+    assert.equal(waveErrors.length, 1);
+    assert.match(String(waveErrors[0]?.stderr ?? ''), /fast-fail-boom/);
+    assert.ok(waveElapsedMs < MAX_SYNC_ABORT_LATENCY_MS, `runWaveParallel deve encerrar em fail-fast < ${MAX_SYNC_ABORT_LATENCY_MS}ms mesmo com pipe herdado (levou ${waveElapsedMs}ms)`);
+
+    const serialRes = spawnSync(
+      process.execPath,
+      [AUDIT_VERIFY_BIN, '--root', dir, '--no-cache', '--serial'],
+      { cwd: dir, encoding: 'utf8', shell: false, env: cleanChildEnv() },
+    );
+    assert.notEqual(serialRes.status, 0, 'Modo --serial deve permanecer compatível e falhar no 1º gate');
   });
 });

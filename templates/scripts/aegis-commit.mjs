@@ -22,6 +22,9 @@ import {
   validateHotfixToken,
 } from './aegis-overrides.mjs';
 import { findBlockedHotfixFile } from './aegis-hook-guard.mjs';
+import { readJsonSafe } from './aegis-runtime-core.mjs';
+import { detectAntigravityModel31Bug, readActiveSessionContextWindow } from './finops-ide-adapters.mjs';
+import { verifyGoldfishVerdict } from './goldfish-verifier.mjs';
 import { releasePlanScope } from './plan-collision.mjs';
 
 let cachedFinopsWatermarkModule;
@@ -57,6 +60,8 @@ const RESERVED_ISSUE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const CLI_ARGS_OFFSET = 2;
 const JSON_INDENT = 2;
 const COST_DECIMALS = 2;
+const DEFAULT_CONTEXT_LIMIT_TOKENS = 80000;
+const PATH_RESOLVED_FLAGS = new Set(['--brain-dir', '--claude-dir', '--codex-dir', '--opencode-dir', '--verdict-file']);
 const BOOL_FLAG_MAP = Object.freeze({
   '--no-finops': 'noFinops',
   '--no-auto-sync': 'noAutoSync',
@@ -73,6 +78,10 @@ const VALUE_FLAG_MAP = Object.freeze({
   '--issue': 'issue',
   '--host': 'host',
   '--brain-dir': 'brainDir',
+  '--claude-dir': 'claudeDir',
+  '--codex-dir': 'codexDir',
+  '--opencode-dir': 'opencodeDir',
+  '--verdict-file': 'verdictFile',
 });
 
 function assertFlagAllowed(token) {
@@ -89,17 +98,26 @@ function readNextFlagValue(argv, index, flagName) {
   return nextValue;
 }
 
+function parseVerifyGoldfishFlag(argv, index) {
+  const nextValue = argv[index + 1];
+  if (nextValue !== undefined && !nextValue.startsWith('-')) {
+    return { nextIndex: index + 1, patch: { verifyGoldfish: true, subagentId: nextValue } };
+  }
+  return { nextIndex: index, patch: { verifyGoldfish: true } };
+}
+
 function applySingleOption(parsed, argv, index) {
   const token = argv[index];
   assertFlagAllowed(token);
+  if (token === '--verify-goldfish') return parseVerifyGoldfishFlag(argv, index);
   if (Object.hasOwn(BOOL_FLAG_MAP, token)) return { nextIndex: index, patch: { [BOOL_FLAG_MAP[token]]: true } };
   if (Object.hasOwn(VALUE_FLAG_MAP, token)) {
     const rawFlagValue = readNextFlagValue(argv, index, token);
-    const resolvedFlagValue = token === '--brain-dir' ? path.resolve(rawFlagValue) : rawFlagValue;
+    const resolvedFlagValue = PATH_RESOLVED_FLAGS.has(token) ? path.resolve(rawFlagValue) : rawFlagValue;
     return { nextIndex: index + 1, patch: { [VALUE_FLAG_MAP[token]]: resolvedFlagValue } };
   }
   if (token.startsWith('-')) {
-    throw new RangeError(`Flag desconhecida em aegis-commit: recebido "${token}", esperado -m/--issue/--scenario/--no-finops/--host/-- <arquivos>.`);
+    throw new RangeError(`Flag desconhecida em aegis-commit: recebido "${token}", esperado -m/--issue/--verify-goldfish/--verdict-file/--no-finops/--host/-- <arquivos>.`);
   }
   return { nextIndex: index, patch: { files: [...parsed.files, token] } };
 }
@@ -111,7 +129,9 @@ function applySingleOption(parsed, argv, index) {
 export function parseAegisCommitArgs(argv) {
   let state = {
     message: '', reason: '', issue: '', scenario: 'issue', hotfix: false, noPostAuditIssue: false,
-    noFinops: false, noAutoSync: false, strictPricing: false, json: false, host: undefined, brainDir: undefined, files: [],
+    noFinops: false, noAutoSync: false, strictPricing: false, json: false, verifyGoldfish: false,
+    subagentId: undefined, verdictFile: undefined, host: undefined, brainDir: undefined,
+    claudeDir: undefined, codexDir: undefined, opencodeDir: undefined, files: [],
   };
   let afterSeparator = false;
   for (let idx = 0; idx < argv.length; idx += 1) {
@@ -243,7 +263,8 @@ function resolveHotfixContext(repoRoot, options) {
   if (!tokenCheck.valid) {
     throw new Error(`Hotfix bloqueado (fail-closed): ${tokenCheck.reason}`);
   }
-  const hotfixReason = sanitizeAuditReason(options?.reason || tokenCheck.reason);
+  const candidateReason = options?.reason ? options.reason : tokenCheck.reason;
+  const hotfixReason = sanitizeAuditReason(candidateReason);
   if (!hotfixReason) {
     throw new RangeError(`Hotfix exige motivo não-vazio (--reason): recebido ${JSON.stringify(options?.reason ?? '')}.`);
   }
@@ -398,15 +419,61 @@ async function executeIgnoredPostCommit({ options, repoRoot, trimmedMsg, scenari
   return { finopsOutcome, filesToStage, finalMessage };
 }
 
+function runStepZeroGoldfishVerification(repoRoot, options) {
+  const requested = Boolean(options?.verifyGoldfish || options?.subagentId || options?.verdictFile);
+  if (!requested) return null;
+  const res = verifyGoldfishVerdict({
+    rootDir: repoRoot,
+    subagentId: options?.subagentId,
+    verdictFile: options?.verdictFile,
+    host: options?.host,
+    brainDir: options?.brainDir,
+    claudeDir: options?.claudeDir,
+    codexDir: options?.codexDir,
+    opencodeDir: options?.opencodeDir,
+  });
+  if (!res.ok) {
+    throw new Error(`Passo 0 --verify-goldfish bloqueado: ${res.reason ?? 'veredito inválido ou reprovado.'}`);
+  }
+  return res;
+}
+
+function readConfiguredContextLimitTokens(repoRoot) {
+  const cfg = readJsonSafe(path.join(repoRoot, 'harness.config.json'), null);
+  const rawLimit = cfg?.orchestration?.contextLimitTokens;
+  return Number.isInteger(rawLimit) && rawLimit > 0 ? rawLimit : DEFAULT_CONTEXT_LIMIT_TOKENS;
+}
+
+function computeCommitContextTelemetry(repoRoot, options, goldfishCheck) {
+  const contextLimitTokens = readConfiguredContextLimitTokens(repoRoot);
+  const windowInfo = readActiveSessionContextWindow({
+    repoRoot,
+    host: options?.host,
+    brainDir: options?.brainDir,
+    claudeDir: options?.claudeDir,
+    codexDir: options?.codexDir,
+    opencodeDir: options?.opencodeDir,
+  });
+  const gfBug = goldfishCheck?.model ? detectAntigravityModel31Bug(goldfishCheck.model) : { detected: false, offendingModels: [], recommendation: '' };
+  const antigravityModel31Bug = windowInfo.antigravityModel31Bug.detected ? windowInfo.antigravityModel31Bug : gfBug;
+  return {
+    contextTokens: windowInfo.contextTokens,
+    contextLimitTokens,
+    rotateSessionRecommended: windowInfo.contextTokens >= contextLimitTokens,
+    antigravityModel31Bug,
+  };
+}
+
 /**
- * Executa o fluxo completo de commit cirúrgico único com telemetria FinOps opcional e suporte a Hotfix Auditado (v2.4.0).
- * @param {{ repoRoot?: string; message: string; files: string[]; issue?: string; reason?: string; hotfix?: boolean; noPostAuditIssue?: boolean; scenario?: string; noFinops?: boolean; host?: string; brainDir?: string; claudeDir?: string; codexDir?: string; opencodeDir?: string; statePath?: string; historyDocPath?: string; jsonlPath?: string; conversationIds?: string[]; noAutoSync?: boolean; strictPricing?: boolean }} options
+ * Executa o fluxo completo de commit cirúrgico único com Passo 0 `--verify-goldfish`, sensor `80K`, FinOps opcional e Hotfix Auditado (v2.4.0).
+ * @param {{ repoRoot?: string; message: string; files: string[]; issue?: string; reason?: string; hotfix?: boolean; noPostAuditIssue?: boolean; scenario?: string; noFinops?: boolean; verifyGoldfish?: boolean; subagentId?: string; verdictFile?: string; host?: string; brainDir?: string; claudeDir?: string; codexDir?: string; opencodeDir?: string; statePath?: string; historyDocPath?: string; jsonlPath?: string; conversationIds?: string[]; noAutoSync?: boolean; strictPricing?: boolean }} options
  */
 export async function runAegisCommit(options) {
   const repoRoot = path.resolve(options?.repoRoot ?? process.cwd());
   const scenario = options?.scenario ?? 'issue';
   if (!ALLOWED_SCENARIOS.has(scenario)) throw new RangeError(`Cenário inválido: recebido "${scenario}", esperado "issue" ou "epic".`);
   const { trimmedMsg, validatedFiles } = validateCommitInputs({ repoRoot, message: options?.message, files: options?.files });
+  const goldfishCheck = runStepZeroGoldfishVerification(repoRoot, options);
   const { isHotfix, hotfixReason } = resolveHotfixContext(repoRoot, options);
   const preStagedPaths = listPreStagedRelPaths(repoRoot);
   if (isHotfix) assertHotfixFilesAllowed(repoRoot, Array.from(new Set([...validatedFiles, ...preStagedPaths])));
@@ -423,9 +490,11 @@ export async function runAegisCommit(options) {
   const { postAuditIssue, planRelease } = finalizeCommitAndRelease({
     repoRoot, options, watermarkMod, head, isHotfix, hotfixReason, filesToStage, skipStampWatermark: isHistoryDocIgnored,
   });
+  const contextTelemetry = computeCommitContextTelemetry(repoRoot, options, goldfishCheck);
   return {
-    committed: true, commitHash: head.hash, shortHash: head.shortHash, message: finalMessage,
-    scenario, hotfix: isHotfix, postAuditIssue, stagedFiles: filesToStage, finops: finopsOutcome, ...planRelease,
+    committed: true, headSha: head.hash, commitHash: head.hash, shortHash: head.shortHash, message: finalMessage,
+    scenario, hotfix: isHotfix, postAuditIssue, stagedFiles: filesToStage, finops: finopsOutcome,
+    ...(goldfishCheck ? { goldfishVerified: goldfishCheck } : {}), ...contextTelemetry, ...planRelease,
   };
 }
 
@@ -437,7 +506,11 @@ async function runCli() {
     return;
   }
   const finopsTag = outcome.finops?.skipped ? `FinOps: ${outcome.finops.reason}` : `FinOps: US$ ${outcome.finops.metrics.realUsd.toFixed(COST_DECIMALS)}`;
-  process.stdout.write(`Commit ${outcome.shortHash} concluído (${outcome.stagedFiles.length} arquivo(s)) | ${finopsTag}\n`);
+  const ctxTag = `contextTokens=${outcome.contextTokens}/${outcome.contextLimitTokens} | rotateSessionRecommended=${outcome.rotateSessionRecommended}`;
+  process.stdout.write(`Commit ${outcome.shortHash} (headSha=${outcome.headSha}) concluído (${outcome.stagedFiles.length} arquivo(s)) | ${finopsTag} | ${ctxTag}\n`);
+  if (outcome.antigravityModel31Bug?.detected) {
+    process.stderr.write(`[WARN] ${outcome.antigravityModel31Bug.recommendation}\n`);
+  }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {

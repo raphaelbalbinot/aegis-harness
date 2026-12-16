@@ -658,3 +658,88 @@ test('BDD-08 / BDD-08b / GF-02: --verify-goldfish Multi-IDE síncrono (--host cl
         fs.rmSync(externalDir, { recursive: true, force: true });
     }
 });
+
+test('BDD-02 (Issue #21): review.mjs preserva implementation_plan.md integral (1x com GF-01), suprime duplicação de Gherkin quando há plano e compacta telemetria AST em 1 linha quando auditVerifyPassedAt está válido com 0 violações', async () => {
+    const { execFileSync } = await import('node:child_process');
+    const { recordGateStamp } = await import('../../templates/scripts/aegis-runtime-core.mjs');
+    const tmpRepo = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-slim-dossier-'));
+    try {
+        execFileSync('git', ['init'], { cwd: tmpRepo, stdio: 'ignore', shell: false });
+        execFileSync('git', ['config', 'user.email', 'test@aegis.local'], { cwd: tmpRepo, stdio: 'ignore', shell: false });
+        execFileSync('git', ['config', 'user.name', 'Aegis Test'], { cwd: tmpRepo, stdio: 'ignore', shell: false });
+        fs.mkdirSync(path.join(tmpRepo, 'src'), { recursive: true });
+        fs.mkdirSync(path.join(tmpRepo, 'scripts'), { recursive: true });
+        fs.writeFileSync(path.join(tmpRepo, '.gitignore'), 'scratch/\n', 'utf8');
+        fs.writeFileSync(path.join(tmpRepo, 'src', 'clean.mjs'), '/** Soma dois números. */\nexport function sumValues(a, b) { return a + b; }\n', 'utf8');
+        fs.writeFileSync(path.join(tmpRepo, 'src', 'other.mjs'), 'import { sumValues } from "./clean.mjs";\nexport const total = sumValues(1, 2);\n', 'utf8');
+
+        const srcScannerDir = path.resolve(process.cwd(), 'skills/sovereign/clean-code-audit/scripts');
+        for (const scriptName of fs.readdirSync(srcScannerDir)) {
+            if (scriptName.endsWith('.mjs')) {
+                fs.copyFileSync(path.join(srcScannerDir, scriptName), path.join(tmpRepo, 'scripts', scriptName));
+            }
+        }
+        execFileSync('git', ['add', '.'], { cwd: tmpRepo, stdio: 'ignore', shell: false });
+        execFileSync('git', ['commit', '-m', 'init'], { cwd: tmpRepo, stdio: 'ignore', shell: false });
+
+        fs.writeFileSync(path.join(tmpRepo, 'src', 'clean.mjs'), '/** Soma dois números com neutro. */\nexport function sumValues(a, b) { return a + b + 0; }\n', 'utf8');
+        const planBody = [
+            '# Plano Issue 21',
+            '## 🐠 Relatório Cold Spec Review',
+            '- **GF-01:** Decisão arquitetural preservada integralmente.',
+            '## 🧪 Cenários BDD',
+            '### Cenário Único Exclusivo',
+            '- **Dado** que o plano local está presente',
+            '- **Quando** geramos scratch/review_prompt.md',
+            '- **Então** esta linha Gherkin aparece exatamente 1 vez',
+        ].join('\n');
+        fs.writeFileSync(path.join(tmpRepo, 'implementation_plan.md'), `${planBody}\n`, 'utf8');
+
+        // 1. Sem auditVerifyPassedAt -> mantém JSON completo de telemetria AST, mas já sem duplicar Gherkin do plano
+        const unstamped = generateReviewDossier({
+            rootDir: tmpRepo,
+            planPath: 'implementation_plan.md',
+            files: 'src/clean.mjs,src/other.mjs',
+        });
+        assert.match(unstamped, /GF-01:.*Decisão arquitetural/i);
+        assert.equal((unstamped.match(/esta linha Gherkin aparece exatamente 1 vez/g) ?? []).length, 1, 'Gherkin do plano não pode aparecer duplicado');
+        assert.doesNotMatch(unstamped, /Checklist Extraído de Cláusulas BDD Gherkin/, 'Deve suprimir seção duplicada de BDD quando planContent está presente');
+        assert.match(unstamped, /```json\s*\[/, 'Sem carimbo auditVerifyPassedAt deve preservar JSON completo');
+
+        // 2. Com auditVerifyPassedAt válido e 0 violações AST (inclusive array multi-arquivo e skipCleanCodeScan) -> 1 linha compacta
+        recordGateStamp(tmpRepo, 'auditVerifyPassedAt');
+        const stampedMulti = generateReviewDossier({
+            rootDir: tmpRepo,
+            issueId: '999999',
+            planPath: 'implementation_plan.md',
+            files: 'src/clean.mjs,src/other.mjs',
+        });
+        assert.equal((stampedMulti.match(/GF-01:/g) ?? []).length, 1, 'Plano com GF-01 deve ser preservado mesmo quando --issue + --plan são passados juntos');
+        assert.equal((stampedMulti.match(/esta linha Gherkin aparece exatamente 1 vez/g) ?? []).length, 1);
+        assert.doesNotMatch(stampedMulti, /"scannedFilesCount"/, 'Com auditVerifyPassedAt válido e 0 desvios, não deve injetar dump JSON bruto');
+        assert.match(stampedMulti, /0 violações.*CRAP < 10/i, 'Deve exibir resumo determinístico de 1 linha preservando referência CRAP < 10');
+
+        const stampedSkip = generateReviewDossier({
+            rootDir: tmpRepo,
+            planPath: 'implementation_plan.md',
+            files: 'src/clean.mjs',
+            skipCleanCodeScan: true,
+        });
+        assert.doesNotMatch(stampedSkip, /```json/);
+        assert.match(stampedSkip, /0 violações.*CRAP < 10/i);
+
+        // 3. Se houver violação Clean Code real, preserva JSON completo mesmo com carimbo presente
+        fs.rmSync(path.join(tmpRepo, 'scratch', 'clean_code_telemetry.json'), { force: true });
+        const emptyCatch = ['{', '}'].join('');
+        fs.writeFileSync(path.join(tmpRepo, 'src', 'clean.mjs'), `export function sumValues(a, b) { try { return a + b; } catch ${emptyCatch} return 0; }\n`, 'utf8');
+        const withViolation = generateReviewDossier({
+            rootDir: tmpRepo,
+            planPath: 'implementation_plan.md',
+            files: 'src/clean.mjs',
+        });
+        assert.match(withViolation, /```json/, 'Deve preservar JSON completo quando houver violação AST/Clean Code');
+        assert.match(withViolation, /"R13"/);
+    } finally {
+        fs.rmSync(tmpRepo, { recursive: true, force: true });
+    }
+});
