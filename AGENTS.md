@@ -29,14 +29,15 @@ Obedeça a `AGENTS.md`, `.agents/rules/` e `docs/` (`PRD.md`, `ARCHITECTURE.md`,
 - **Tríade & Acervo Documental (`docsUpdateScope`):** atualize `docs/` **in-place** em feature/regra nova ou alterada (`PRD`/`DIRETRIZES`) e topologia (`ARCHITECTURE`); bugfix/refactor isento.
 - **Veto Humano (1º Goldfish):** `❓ Requer decisão humana` exige consulta antes de `RequestFeedback: true`.
 
-### 1.3 Proporcionalidade (3 Tiers) & Duplo Portão 🐠 Goldfish
+### 1.3 Proporcionalidade (3 Tiers + Hotfix P0) & Duplo Portão 🐠 Goldfish
 - **1 Issue = 1 Ciclo.** Descoberta: `blast-radius.mjs --discover "<q>" --skeleton --json`. Escopo: `node templates/scripts/blast-radius.mjs <arqs> [--new <arq>...] [--register --issue <ID>] --compact --json` 1x no `PLAN`:
   - **`DOC_OR_CHORE`:** docs/chores → só `npm run audit:verify` + `aegis-commit.mjs`.
-  - **`XS_EXPRESS`:** **Gherkin + TDD + `audit-verify --prepare-review` + 2º Goldfish** (sem 1º Goldfish).
+  - **`Hotfix P0`:** incidente urgente em produção → fix + teste + `audit-verify.mjs` (sem Goldfish).
+  - **`XS_EXPRESS`:** Gherkin + `aegis-builder` (`Model: "flash"`) + `audit-verify --prepare-review` + 2º Goldfish.
   - **`FULL_EGM_DAG`:** **1º e 2º 🐠 Goldfish + BDD 1:1 + DAG**:
-    - **`PLAN`:** `blast-radius.mjs` + rascunho (`RequestFeedback: false`, BDD 1:1 + Grafo `≥ 2` fatias) + `--prepare-plan-review --plan <plano>` → **1º Goldfish** (`scratch/plan_review_dossier.md`) → `GF-01..N` → `RequestFeedback: true`.
-    - **`BUILD`:** Dual-Slot `aegis-builder` (`--hub-index`, `flash`/`inherit` `80K`) ou fatias (`fast` `LOW`/`≤ 4` arqs; `default` `MEDIUM`; `reasoning` seg./`HIGH`/Goldfish/Retry).
-    - **`REVIEW`:** direto `audit-verify.mjs --prepare-review` (*fail-fast*) + **2º Goldfish** (`APROVADO`) + `aegis-commit.mjs --verify-goldfish <id>`.
+    - **`PLAN` (Elefante):** `blast-radius.mjs` + rascunho (`RequestFeedback: false`, BDD 1:1 + DAG `≥ 2` fatias) + `--prepare-plan-review` → **1º Goldfish** → `GF-01..N` → `RequestFeedback: true`.
+    - **`BUILD→REVIEW→COMMIT` (no `aegis-builder`):** Elefante **NUNCA** edita `src/`/`tests/` inline em `XS_EXPRESS`/`FULL_EGM_DAG`; delega (`--hub-index`, Dual-Slot `80K`): `Model: "flash"` (`fast`) fora de segurança/`HIGH`; `"inherit"` (`default`/`reasoning`) em segurança/`HIGH`/escalada.
+    - **`REVIEW`:** `audit-verify.mjs --prepare-review` (*fail-fast*) + **2º Goldfish** (`APROVADO`) + `aegis-commit.mjs --verify-goldfish <id>`.
 
 ### 1.4 TDD, Zero Releitura & Encerramento Unificado
 - **Zero Releitura:** nunca releia arquivos inalterados já abertos na sessão (salvo `changedSinceLastRun` ou edição externa).

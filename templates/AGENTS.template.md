@@ -29,14 +29,15 @@ Obedeça a `AGENTS.md`, `.agents/rules/` e `docs/` (`PRD.md`, `ARCHITECTURE.md`,
 - **Acervo Documental (`docsUpdateScope`):** `docs/` **in-place** em feature/regra nova ou alterada e topologia; bugfix isento.
 - **Veto:** `❓ Requer decisão humana` bloqueia `RequestFeedback: true`.
 
-### 1.3 Proporcionalidade (3 Tiers) & 🐠 Goldfish
-- **1 Issue = 1 Ciclo.** `blast-radius.mjs --discover "<q>" --skeleton --json` e `blast-radius.mjs <arqs> [--new <arq>...] [--register --issue <ID>] --compact --json` 1x:
+### 1.3 Proporcionalidade (3 Tiers + Hotfix P0) & 🐠 Goldfish
+- **1 Issue = 1 Ciclo.** `blast-radius.mjs --discover "<q>" --skeleton --json` e `blast-radius.mjs <arqs> [--new ...] [--register --issue <ID>] --compact --json` 1x:
   - **`DOC_OR_CHORE`:** só `audit-verify.mjs` + `aegis-commit.mjs`.
-  - **`XS_EXPRESS`:** **Gherkin + TDD + `audit-verify --prepare-review` + 2º Goldfish**.
+  - **`Hotfix P0`:** incidente produção (`500`/queda) → fix + teste + `audit-verify` (sem Goldfish).
+  - **`XS_EXPRESS`:** Gherkin + `aegis-builder` (`flash`) + `audit-verify --prepare-review` + 2º Goldfish.
   - **`FULL_EGM_DAG`:** **1º e 2º Goldfish + BDD 1:1 + DAG**:
-    - **`PLAN`:** `blast-radius` + rascunho (`RequestFeedback: false`, BDD 1:1 + Grafo `≥ 2` fatias) + `--prepare-plan-review --plan <plano>` → **1º Goldfish** (`scratch/plan_review_dossier.md`) → `GF-01..N` → `RequestFeedback: true`.
-    - **`BUILD`:** Dual-Slot `aegis-builder` (`--hub-index`, `flash`/`inherit` `80K`) ou fatias (`fast` `LOW`/`≤ 4`; `default` `MEDIUM`; `reasoning` seg./`HIGH`/Goldfish/Retry).
-    - **`REVIEW`:** direto `audit-verify.mjs --prepare-review` + UI Smoke + **2º Goldfish** (`APROVADO`) + `aegis-commit.mjs --verify-goldfish <id>`.
+    - **`PLAN` (Elefante):** `blast-radius` + rascunho (`RequestFeedback: false`, BDD 1:1 + DAG `≥ 2` fatias) + `--prepare-plan-review` → **1º Goldfish** → `GF-01..N` → `RequestFeedback: true`.
+    - **`BUILD→REVIEW→COMMIT` (no `aegis-builder`):** Elefante **NUNCA** edita `src/`/`tests/` inline; delega (`--hub-index`, Dual-Slot `80K`): `Model: "flash"` (`fast`) fora de segurança/`HIGH`; `"inherit"` (`default`/`reasoning`) em segurança/`HIGH`.
+    - **`REVIEW`:** `audit-verify --prepare-review` + UI Smoke + **2º Goldfish** (`APROVADO`) + `aegis-commit --verify-goldfish <id>`.
 
 ### 1.4 TDD, Zero Releitura & Encerramento Unificado
 - **Zero Releitura:** não releia inalterados já abertos (salvo `changedSinceLastRun`).

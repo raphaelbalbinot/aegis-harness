@@ -734,6 +734,42 @@ describe('blast-radius.mjs — Arquivos Novos Planejados (--new / plannedNewFile
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it('21. Pós-B3 BDD-01/BDD-02: XS_EXPRESS cirúrgico com entrypoint bootstrap (src/index.ts) e preservação FULL_EGM_DAG em consumidor externo real', () => {
+    const repoDir = createTempRepo({
+      'src/services/invoice-service.ts': 'export function listInvoices(status?: string) { return status ?? "all"; }\n',
+      'src/server.ts': "import { listInvoices } from './services/invoice-service';\nexport function createServer() { return listInvoices(); }\n",
+      'src/index.ts': "import { createServer } from './server';\ncreateServer();\n",
+      'src/other-caller.ts': "import { listInvoices } from './services/invoice-service';\nexport const x = listInvoices();\n",
+      'tests/baseline.test.ts': "import { createServer } from '../src/server';\ncreateServer();\n",
+    });
+    const cleanRepoDir = createTempRepo({
+      'src/services/invoice-service.ts': 'export function listInvoices(status?: string) { return status ?? "all"; }\n',
+      'src/server.ts': "import { listInvoices } from './services/invoice-service';\nexport function createServer() { return listInvoices(); }\n",
+      'src/index.ts': "import { createServer } from './server';\ncreateServer();\n",
+      'tests/baseline.test.ts': "import { createServer } from '../src/server';\ncreateServer();\n",
+    });
+    try {
+      const cleanMap = buildGraph(cleanRepoDir);
+      const surgicalReport = calculateMultiTargetBlastRadius(
+        ['src/services/invoice-service.ts', 'src/server.ts'],
+        cleanMap,
+      );
+      assert.equal(surgicalReport.ceremonyTier, 'XS_EXPRESS', 'BDD-01: 2 arquivos sem segurança cujo único consumidor externo é src/index.ts deve ser XS_EXPRESS');
+      assert.equal(surgicalReport.planGoldfishRequired, false);
+      assert.equal(surgicalReport.codeGoldfishRequired, true);
+
+      const dirtyMap = buildGraph(repoDir);
+      const nonEntrypointReport = calculateMultiTargetBlastRadius(
+        ['src/services/invoice-service.ts', 'src/server.ts'],
+        dirtyMap,
+      );
+      assert.equal(nonEntrypointReport.ceremonyTier, 'FULL_EGM_DAG', 'BDD-02: consumidor não-entrypoint fora do targetSet deve manter FULL_EGM_DAG');
+    } finally {
+      fs.rmSync(repoDir, { recursive: true, force: true });
+      fs.rmSync(cleanRepoDir, { recursive: true, force: true });
+    }
+  });
 });
 
 function assertStructuralDocOrChoreScenarios() {

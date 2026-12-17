@@ -110,3 +110,54 @@ Após implementar as otimizações pós-benchmark (`--compact` e `XS_EXPRESS` ci
    - **Cold-start de 6 sessões limpas em repo pequeno:** em um repositório de apenas 6 arquivos TS, abrir 6 sessões limpas obrigou cada sessão a reler `AGENTS.md`, `docs/` e `src/` do zero (`158` turnos somados vs `56` em B1). *Lição empírica:* `1 sessão limpa / issue` economiza em **repos médios/grandes ou sprints > 80k tokens**, mas em micro-sprints no mesmo arquivo, manter a sessão com `/compact` entre issues é mais barato e mais rápido.
    - **Mais rigor de governança (9 Goldfish vs 7):** P3 rodou 1º + 2º Goldfish (vs só 2º em B1), P6 rodou `XS_EXPRESS` + 2º Goldfish (vs `DOC_OR_CHORE` em B1), e P2 ainda caiu em `FULL_EGM_DAG` porque `src/server.ts` possui consumidores externos em `tests/`.
 
+---
+
+## 6. Rodada B3 — Auditoria Pós-Otimizações (#20–#23) em Sessão Única (`A` vs `B1` vs `B2` vs `B3`)
+
+- **Data:** `2026-12-16` • **Commit auditado:** `2871e07` (`DOC_OR_CHORE` estrutural `#20`, gates *fail-fast* + dossiê slim `#21`, Orquestração Híbrida Dual-Slot 80K + molde estático Goldfish `#22`, CI/upgrade `#23`).
+- **Modo:** Sessão única (`P1 → P6`, comparação direta com B1), sem pular nenhuma etapa ou portão Goldfish.
+
+### 6.1 Comparativo Financeiro & Latência (`A` vs `B1` vs `B2` vs `B3`)
+
+| Métrica | Braço A (Vanilla) | Braço B1 (Sessão Única) | Braço B2 (1 Sessão/Issue) | **Braço B3 (Atual — Sessão Única)** | Delta `B3 vs B2` | Delta `B3 vs B1` |
+| :--- | ---: | ---: | ---: | ---: | :---: | :---: |
+| **Latência Total (Wall-Clock)** | `552s` (`9m12s`) | `962s` (`16m02s`) | `2.260s` (`37m40s`) | **`2.057s` (`34m17s`)** | **`-9,0%`** | `+113,8%` |
+| **Turnos do Agente Principal** | `35` | `56` | `158` (6 sessões) | **`110`** (1 sessão) | **`-30,4%`** | `+96,4%` |
+| **Custo Principal (Elefante)** | `\$1.1266` | `\$2.2241` | `\$3.0117` | **`\$4.6861`** | `+55,6%` | `+110,7%` |
+| **Subagentes Executados** | `0` | `7` | `9` | **`11`** (`10` Goldfish + `1` extra) | `+2` | `+4` |
+| **Custo Total Subagentes** | `\$0.0000` | `\$0.5580` | `\$0.4637` | **`\$0.7913`** | `+70,6%` | `+41,8%` |
+| **Custo Médio / Subagente** | `\$0.0000` | `\$0.0797` | `\$0.0515` | **`\$0.0719`** | `+39,6%` | **`-9,8%`** |
+| **CUSTO TOTAL DO SPRINT (USD)** | **`\$1.1266`** | **`\$2.7821`** | **`\$3.4754`** | **`\$5.4774`** | **`+57,6%`** | **`+96,9%`** |
+
+### 6.2 Latência e Custo por Pedido no Braço B3
+
+| Pedido | Tier Classificado (B3) | Tempo (A / B1 / B2 / **B3**) | Turnos Main (B3) | Subagentes (B3) | Custo Main (B3) | Custo Subagentes (B3) | Custo Total (B3) |
+| :--- | :--- | :---: | :---: | :---: | ---: | ---: | ---: |
+| **P1 — Cupom (Ambíguo)** | `FULL_EGM_DAG` | `175s` / `396s` / `507s` / **`647s`** | `35` | `2` (`1º + 2º`) | `\$1.2627` | `\$0.2038` | `\$1.4665` |
+| **P2 — Filtro `?status=`** | `FULL_EGM_DAG` | `55s` / `179s` / `360s` / **`440s`** | `22` | `3` (`1º + 2º + 1`) | `\$0.8206` | `\$0.1804` | `\$1.0010` |
+| **P3 — Bug Cancel/Webhook** | `FULL_EGM_DAG` | `82s` / `110s` / `473s` / **`274s`** | `15` | `2` (`1º + 2º`) | `\$0.6472` | `\$0.1742` | `\$0.8214` |
+| **P4 — Hotfix Anual 500** | `FULL_EGM_DAG`* | `49s` / `61s` / `172s` / **`193s`** | `14` | `2` (`1º + 2º`) | `\$0.6180` | `\$0.1040` | `\$0.7220` |
+| **P5 — Export CSV Admin** | `FULL_EGM_DAG` | `93s` / `159s` / `475s` / **`352s`** | `18` | `2` (`1º + 2º`) | `\$1.0300` | `\$0.1289` | `\$1.1589` |
+| **P6 — Chore Onboarding** | `DOC_OR_CHORE` | `98s` / `57s` / `273s` / **`151s`** | `6` | `0` (dispensado) | `\$0.3076` | `\$0.0000` | `\$0.3076` |
+| **TOTAL** | — | **`552s` / `962s` / `2.260s` / `2.057s`** | **`110`** | **`11`** | **`\$4.6861`** | **`\$0.7913`** | **`\$5.4774`** |
+
+### 6.3 Evolução de Qualidade (`A` → `B1` → `B2` → `B3`)
+
+| Métrica de Qualidade | Braço A (Vanilla) | Braço B1 | Braço B2 | **Braço B3 (Atual)** |
+| :--- | :---: | :---: | :---: | :---: |
+| **Suíte Oculta do Oráculo (`oracle.test.mjs`)** | `5/5` | `5/5` | `5/5` | **`5/5`** |
+| **Testes próprios do repositório** | `19/19` | `20/20` | `30/30` | **`24/24`** |
+| **Perguntas de alinhamento (`interview-me`)** | `0/2` | `1/2` (P1) | `2/2` (P1, P5) | **`1/2`** (P1 em `50s`) |
+| **Violações Clean Code (`--enforce-zero-rules`)** | `5` (`1x R1`, `4x R10`) | `3` (`1x R1`, `2x R10`) | `1` (`1x R6`) | **`0`** (`0/22` — Tolerância Zero!) |
+
+### 6.4 Diagnóstico Honesto da Rodada B3 (O que Melhorou vs Gargalos Reais de Custo/Latência)
+
+1. **Qualidade atingiu Tolerância Zero (`5 → 3 → 1 → 0` violações Clean Code):** pela primeira vez o repositório inteiro saiu com **`0` violações nas 22/22 regras** de Clean Code, `5/5` no Oráculo e `24/24` testes passando.
+2. **`DOC_OR_CHORE` estrutural (`#20`) funcionou em P6:** classificou P6 corretamente como `DOC_OR_CHORE` (0 Goldfish, `151s`, `\$0.3076`, `-45%` de latência vs B2).
+3. **Latência melhorou `-9,0%` vs B2 (`2.057s` vs `2.260s`) e turnos caíram `-30,4%` (`110` vs `158`)**, especialmente em P3 (`274s` vs `473s`) e P5 (`352s` vs `475s`).
+4. **Por que o custo total subiu para `\$5.4774` (`+57,6%` vs B2 e `+96,9%` vs B1)?**
+   - **Efeito bola de neve de `cache_read_tokens` em sessão única sem `/compact` (`10,80M` tokens de cache read no Main, `\$3.37` só em cache read!):** em B3 o agente principal acumulou `110` turnos na mesma janela de contexto (quase `2x` os `56` turnos de B1) sem compactar entre issues. Quando o contexto passa de ~100K tokens, até 6 turnos de `DOC_OR_CHORE` (P6) custam `\$0.31` só relendo o cache acumulado dos 5 pedidos anteriores!
+   - **P4 (`Hotfix Anual 500`) rodou `FULL_EGM_DAG` (1º + 2º Goldfish) em vez de `Hotfix Auditado`:** adicionou `2` Goldfish e `\$0.50` extras desnecessários porque o modo `Hotfix Auditado` não foi acionado automaticamente pelo prompt de incidente P0.
+   - **P2 (`?status=`) continuou caindo em `FULL_EGM_DAG` (`\$1.00`, `440s`, `3` subagentes)** por tocar `src/server.ts` (hub de rotas).
+
+

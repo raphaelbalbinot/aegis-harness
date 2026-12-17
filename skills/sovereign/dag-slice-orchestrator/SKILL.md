@@ -13,9 +13,9 @@ Opera de forma idêntica para **1 issue avulsa** (respeitando autorização de `
 
 1. **Elefante (Sessão Principal = Arquiteto & Interface):**
    - Conduz diálogo com o usuário (`interview-me` se `< 95%`, aprovações, confirmação `--hotfix`), roda `node .agents/scripts/blast-radius.mjs <arquivos> [--new <arqNovo>...] [--register --issue <ID>] --skeleton --compact --json` 1x no `PLAN`, redige `implementation_plan.md`, aciona o **1º Goldfish** (`FULL_EGM_DAG`), incorpora `GF-01..N` (pausando em `❓ Ambiguidade aberta / Requer decisão humana`), espelha o plano na Issue e despacha `BUILD + VERIFY + 2º Goldfish + SHIP`.
-2. **Roteamento `Inline` vs `aegis-builder`:**
+2. **Roteamento `Inline` vs `aegis-builder` (OBRIGATÓRIO):**
    - **Inline no Elefante:** **somente** quando `DOC_OR_CHORE` ou `Hotfix Auditado` for pontual/autossuficiente (`<= 2` arquivos, sem varredura ampla de código-fonte) **E** ainda não houver `aegis-builder` quente aberto na sessão.
-   - **Delega ao `aegis-builder`:** todo `XS_EXPRESS` e `FULL_EGM_DAG`; qualquer `DOC_OR_CHORE` que exija leitura extensiva da base (`> 2` arquivos consultados, ex.: atualizar/refatorar `PRD.md` ou `ARCHITECTURE.md`); ou sempre que já houver `aegis-builder` quente (`< 80K`) aberto.
+   - **Delega OBRIGATORIAMENTE ao `aegis-builder`:** todo `XS_EXPRESS` e `FULL_EGM_DAG` (**proibido** o Elefante editar `src/`/`tests/` inline — o `aegis-builder` executa `BUILD → audit-verify --prepare-review → 2º Goldfish → aegis-commit` e devolve apenas o resumo de 5 linhas); qualquer `DOC_OR_CHORE` que exija leitura extensiva da base (`> 2` arquivos consultados); ou sempre que já houver `aegis-builder` quente (`< 80K`) aberto.
 3. **Molde `aegis-builder` (`define_subagent` 1x na sessão no Antigravity):**
    - `EnableWriteTools: true`, `EnableSubagentTools: true`, `EnableMCPTools: false` (variante `aegis-builder-mcp` com `EnableMCPTools: true` sob demanda quando exigir MCP/UI Smoke).
    - `SystemPrompt` enxuto contendo as Invariantes Universais + o índice vivo gerado por `node .agents/scripts/blast-radius.mjs --hub-index` (`~2,1k` tokens com descrições dos 15 Hubs + `projectCustomSkills` + `requiredProjectRules`), preservando 100% do **Progressive Disclosure dos 15 Hubs** sem herdar ~60 plugins/skills globais irrelevantes da IDE (`-41%` de peso base).

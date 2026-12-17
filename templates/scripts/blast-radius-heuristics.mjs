@@ -331,13 +331,27 @@ function isReportEligibleForExpress(r) {
   return totalConsumers === 0 && r.riskLevel === 'LOW' && r.governanceAxis !== 'B_SECURITY_HARDENING';
 }
 
+const ENTRYPOINT_CONSUMER_REGEX = /(?:^|\/)(?:index|main|app)\.[cm]?[jt]sx?$/i;
+
+function isConsumerContainedOrEntrypoint(consumerPath, targetSet) {
+  return targetSet.has(consumerPath) || ENTRYPOINT_CONSUMER_REGEX.test(normalizeRepoRelativePath(consumerPath));
+}
+
 function isReportEligibleForSurgicalExpress(r, targetSet) {
   if (r.securitySurfaceTouched || r.plannedNewFile) return false;
   if (r.riskLevel === 'HIGH' || r.governanceAxis === 'B_SECURITY_HARDENING') return false;
   const direct = Array.isArray(r.directConsumers) ? r.directConsumers : [];
   const transitive = Array.isArray(r.transitiveConsumers) ? r.transitiveConsumers : [];
   if (direct.length > MAX_SURGICAL_EXPRESS_CONSUMERS || transitive.length > MAX_SURGICAL_EXPRESS_CONSUMERS) return false;
-  return direct.every((c) => targetSet.has(c)) && transitive.every((c) => targetSet.has(c));
+  return (
+    direct.every((c) => isConsumerContainedOrEntrypoint(c, targetSet)) &&
+    transitive.every((c) => isConsumerContainedOrEntrypoint(c, targetSet))
+  );
+}
+
+function hasCoupledSurgicalPair(prodReports, targetSet) {
+  if (prodReports.length !== MAX_SURGICAL_EXPRESS_PROD_FILES) return false;
+  return prodReports.some((r) => Array.isArray(r.directConsumers) && r.directConsumers.some((c) => targetSet.has(c)));
 }
 
 /**
@@ -355,6 +369,17 @@ export function resolveTierGateFlags(ceremonyTier) {
   return { planGoldfishRequired: true, codeGoldfishRequired: true, goldfishRequired: true };
 }
 
+function hasDisallowedMultiAxisScope(prodReports, targetSet, scopeHeterogeneity) {
+  const prodAxes = new Set(prodReports.map((r) => r.governanceAxis).filter(Boolean));
+  const axisCount = prodAxes.size > 0 ? prodAxes.size : (scopeHeterogeneity?.axesTouched?.length ?? 0);
+  return axisCount > 1 && !hasCoupledSurgicalPair(prodReports, targetSet);
+}
+
+function isSurgicalExpressCandidate(validReports, prodReports, targetSet) {
+  if (prodReports.length < 2 || prodReports.length > MAX_SURGICAL_EXPRESS_PROD_FILES) return false;
+  return validReports.every((r) => isReportEligibleForSurgicalExpress(r, targetSet));
+}
+
 /**
  * Calcula deterministicamente o tier de cerimônia (`DOC_OR_CHORE` | `XS_EXPRESS` | `FULL_EGM_DAG`) (BDD-05).
  * Exemplo: const tier = computeCeremonyTier(validReports);
@@ -370,20 +395,11 @@ export function computeCeremonyTier(validReports, scopeHeterogeneity) {
 
   const prodReports = validReports.filter((r) => !r.isTest && !isDocOrChoreReport(r));
   if (prodReports.length > MAX_XS_EXPRESS_PROD_FILES) return 'FULL_EGM_DAG';
-  const prodAxes = new Set(prodReports.map((r) => r.governanceAxis).filter(Boolean));
-  const axisCount = prodAxes.size > 0 ? prodAxes.size : (scopeHeterogeneity?.axesTouched?.length ?? 0);
-  if (axisCount > 1) return 'FULL_EGM_DAG';
 
-  if (validReports.every(isReportEligibleForExpress)) return 'XS_EXPRESS';
   const targetSet = new Set(validReports.map((r) => r.target).filter(Boolean));
-  if (
-    prodReports.length >= 2 &&
-    prodReports.length <= MAX_SURGICAL_EXPRESS_PROD_FILES &&
-    validReports.every((r) => isReportEligibleForSurgicalExpress(r, targetSet))
-  ) {
-    return 'XS_EXPRESS';
-  }
-  return 'FULL_EGM_DAG';
+  if (hasDisallowedMultiAxisScope(prodReports, targetSet, scopeHeterogeneity)) return 'FULL_EGM_DAG';
+  if (validReports.every(isReportEligibleForExpress)) return 'XS_EXPRESS';
+  return isSurgicalExpressCandidate(validReports, prodReports, targetSet) ? 'XS_EXPRESS' : 'FULL_EGM_DAG';
 }
 
 /**
