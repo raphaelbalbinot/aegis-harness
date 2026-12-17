@@ -160,4 +160,34 @@ Após implementar as otimizações pós-benchmark (`--compact` e `XS_EXPRESS` ci
    - **P4 (`Hotfix Anual 500`) rodou `FULL_EGM_DAG` (1º + 2º Goldfish) em vez de `Hotfix Auditado`:** adicionou `2` Goldfish e `\$0.50` extras desnecessários porque o modo `Hotfix Auditado` não foi acionado automaticamente pelo prompt de incidente P0.
    - **P2 (`?status=`) continuou caindo em `FULL_EGM_DAG` (`\$1.00`, `440s`, `3` subagentes)** por tocar `src/server.ts` (hub de rotas).
 
+---
+
+## 7. Rodada B4 — Validação Pós-Otimizações (`5593e7f`: `aegis-builder` Obrigatório + `flash` + `Hotfix P0`)
+
+Rodada executada em sessão única (`P1 → P6`, `C:\Users\s023319089\AppData\Local\Temp\billflow-arm-b4`, commits `0730660`..`eb74f93`) sobre o Aegis Harness v2.4.0 (`5593e7f`) após tornar obrigatória a delegação `BUILD → REVIEW → COMMIT` para `aegis-builder` (`Model: "flash"` fora de segurança/`HIGH`), calibrar `XS_EXPRESS` e expor `Hotfix P0` no `AGENTS.md §1.3`.
+
+### 7.1 Comparativo Direto (`B3` vs `B4`)
+
+| Métrica | Rodada B3 | **Rodada B4** | Variação |
+| :--- | :---: | :---: | :---: |
+| **Custo Total (USD)** | `\$5.4774` | **`\$3.1119`** | **`-43,2%`** (`-\$2.3655`) |
+| **Custo Main (Elefante)** | `\$4.6861` | **`\$1.5416`** | **`-67,1%`** (`-\$3.1445`) |
+| **Custo Subagentes (Builders + Goldfish)** | `\$0.7913` (`11` subagentes) | **`\$1.5703`** (`14` subagentes) | `+98,4%` (absorveu 100% do `BUILD`) |
+| **`cache_read_tokens` no Main** | `10,80M` | **`3,47M`** | **`-67,9%`** |
+| **Turnos no Main (Elefante)** | `110` | **`59`** | **`-46,4%`** |
+| **Latência Total** | `2.057s` (`34m17s`) | **`1.460s`** (`24m20s`) | **`-29,0%`** (`-9m57s`) |
+| **Subagentes em `flash` (`hydrogen`)** | `0/11` | **`2/14`** (`P2 Builder`, `P4 Hotfix Goldfish`) | `P2 Builder`: **`\$0.0521`** (`11` turnos, `90s`) |
+| **Suíte Oculta (`oracle.test.mjs`)** | `5/5` | **`5/5`** | `100%` |
+| **Testes próprios do repositório** | `24/24` | **`32/32`** | `+33%` cobertura |
+| **Violações Clean Code (`22/22` regras)** | `0` | **`0`** | Tolerância Zero mantida |
+
+### 7.2 Diagnóstico da Rodada B4 (Vitória Comprovada + 2 Oportunidades Remanescentes)
+
+1. **Delegar `BUILD` para `aegis-builder` quebrou a bola de neve do Elefante:** o `cache_read_tokens` do Main caiu **`-67,9%`** (`10,80M → 3,47M`), os turnos caíram **`-46,4%`** (`110 → 59`), o custo total despencou **`-43,2%`** (`\$5.48 → \$3.11`) e a latência caiu **`-29,0%`** (`34m17s → 24m20s`), **sem nenhuma compactação manual (`/compact`)** entre os 6 pedidos.
+2. **`flash` (`gemini-4-hydrogen-medium`) provou economia extrema sem perda de qualidade:** o `P2 Builder` executou `11` turnos de TDD completo (6 testes novos + `audit-verify --prepare-review`) por apenas **`\$0.0521`** (`90s`), contra `\$0.22` de um builder em `neon`.
+3. **2 oportunidades residuais identificadas na B4:**
+   - **P2 ainda caiu em `FULL_EGM_DAG`:** ao incluir o arquivo de teste na chamada do `blast-radius`, o escopo ficou com `3` arquivos (acima do teto de `2` arquivos acoplados do `XS_EXPRESS`), disparando 1º + 2º Goldfish extras (`\$0.118`).
+   - **P4 (`Hotfix P0`) exigiu carimbo Goldfish no `pre-commit`:** embora o `AGENTS.md §1.3` dispense Goldfish em `Hotfix P0`, o hook `pre-commit` exigiu um carimbo Goldfish (o agente resolveu rápido com um Goldfish em `flash` por `\$0.0137` em `8s`).
+
+
 

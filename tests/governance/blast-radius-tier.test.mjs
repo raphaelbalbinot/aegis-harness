@@ -759,6 +759,30 @@ describe('blast-radius.mjs — Arquivos Novos Planejados (--new / plannedNewFile
       assert.equal(surgicalReport.planGoldfishRequired, false);
       assert.equal(surgicalReport.codeGoldfishRequired, true);
 
+      const surgicalWithNewTest = calculateMultiTargetBlastRadius(
+        ['src/services/invoice-service.ts', 'src/server.ts'],
+        cleanMap,
+        { plannedNewPaths: ['tests/invoice-filter.test.ts'] },
+      );
+      assert.equal(
+        surgicalWithNewTest.ceremonyTier,
+        'XS_EXPRESS',
+        'Pós-B4 BDD-01: par cirúrgico acoplado (único consumidor externo src/index.ts) + novo teste planejado deve ser XS_EXPRESS',
+      );
+      assert.equal(surgicalWithNewTest.planGoldfishRequired, false);
+      assert.equal(surgicalWithNewTest.codeGoldfishRequired, true);
+
+      const prodPlusNewProd = calculateMultiTargetBlastRadius(
+        ['src/server.ts'],
+        cleanMap,
+        { plannedNewPaths: ['src/new-helper.ts'] },
+      );
+      assert.equal(
+        prodPlusNewProd.ceremonyTier,
+        'FULL_EGM_DAG',
+        'Pós-B4 BDD-02: 1 arquivo de produção existente + 1 novo arquivo de produção planejado deve manter FULL_EGM_DAG',
+      );
+
       const dirtyMap = buildGraph(repoDir);
       const nonEntrypointReport = calculateMultiTargetBlastRadius(
         ['src/services/invoice-service.ts', 'src/server.ts'],

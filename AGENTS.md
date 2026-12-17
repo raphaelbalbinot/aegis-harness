@@ -32,7 +32,7 @@ Obedeça a `AGENTS.md`, `.agents/rules/` e `docs/` (`PRD.md`, `ARCHITECTURE.md`,
 ### 1.3 Proporcionalidade (3 Tiers + Hotfix P0) & Duplo Portão 🐠 Goldfish
 - **1 Issue = 1 Ciclo.** Descoberta: `blast-radius.mjs --discover "<q>" --skeleton --json`. Escopo: `node templates/scripts/blast-radius.mjs <arqs> [--new <arq>...] [--register --issue <ID>] --compact --json` 1x no `PLAN`:
   - **`DOC_OR_CHORE`:** docs/chores → só `npm run audit:verify` + `aegis-commit.mjs`.
-  - **`Hotfix P0`:** incidente urgente em produção → fix + teste + `audit-verify.mjs` (sem Goldfish).
+  - **`Hotfix P0`:** incidente urgente em produção (`operational-modes.md`) → fix + teste + `audit-verify.mjs` + `--hotfix --reason` (sem Goldfish).
   - **`XS_EXPRESS`:** Gherkin + `aegis-builder` (`Model: "flash"`) + `audit-verify --prepare-review` + 2º Goldfish.
   - **`FULL_EGM_DAG`:** **1º e 2º 🐠 Goldfish + BDD 1:1 + DAG**:
     - **`PLAN` (Elefante):** `blast-radius.mjs` + rascunho (`RequestFeedback: false`, BDD 1:1 + DAG `≥ 2` fatias) + `--prepare-plan-review` → **1º Goldfish** → `GF-01..N` → `RequestFeedback: true`.

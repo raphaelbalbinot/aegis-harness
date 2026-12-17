@@ -22,8 +22,8 @@ Obedeça a `AGENTS.md`, `.agents/rules/` e `docs/` (`PRD.md`, `ARCHITECTURE.md`,
 - **Opt-in:** `--with-finops`, `--with-hallmark`, `--with-mutation`, `--with-living-docs`.
 
 ### 1.2 Alinhamento, Confidence Gate (≥ 95%) & Gherkin
-- **NUNCA** inicie `BUILD` sem autorização expressa.
-- **Confidence Gate (≥ 95%):** exige **≥ 95%** antes de `RequestFeedback: true`; `< 95%` → `interview-me`.
+- **NUNCA** inicie `BUILD` sem autorização.
+- **Confidence Gate (≥ 95%):** antes de `RequestFeedback: true`; `< 95%` → `interview-me`.
 - `implementation_plan.md`: **`## 💡 Objetivo`**, `## 🎯 Confidence Gate (≥ 95%)`, **BDD Gherkin (`Dado / Quando / Então`)**. Zero `tasks/todo.md`.
 - **`idea-refine`:** só feature nova (`PRD.md`) ou pós-`interview-me` (off em bugfix/refactor/`XS_EXPRESS`).
 - **Acervo Documental (`docsUpdateScope`):** `docs/` **in-place** em feature/regra nova ou alterada e topologia; bugfix isento.
@@ -32,7 +32,7 @@ Obedeça a `AGENTS.md`, `.agents/rules/` e `docs/` (`PRD.md`, `ARCHITECTURE.md`,
 ### 1.3 Proporcionalidade (3 Tiers + Hotfix P0) & 🐠 Goldfish
 - **1 Issue = 1 Ciclo.** `blast-radius.mjs --discover "<q>" --skeleton --json` e `blast-radius.mjs <arqs> [--new ...] [--register --issue <ID>] --compact --json` 1x:
   - **`DOC_OR_CHORE`:** só `audit-verify.mjs` + `aegis-commit.mjs`.
-  - **`Hotfix P0`:** incidente produção (`500`/queda) → fix + teste + `audit-verify` (sem Goldfish).
+  - **`Hotfix P0`:** `operational-modes.md` (`500`/queda) → fix + teste + `audit-verify` + `--hotfix --reason` (sem Goldfish).
   - **`XS_EXPRESS`:** Gherkin + `aegis-builder` (`flash`) + `audit-verify --prepare-review` + 2º Goldfish.
   - **`FULL_EGM_DAG`:** **1º e 2º Goldfish + BDD 1:1 + DAG**:
     - **`PLAN` (Elefante):** `blast-radius` + rascunho (`RequestFeedback: false`, BDD 1:1 + DAG `≥ 2` fatias) + `--prepare-plan-review` → **1º Goldfish** → `GF-01..N` → `RequestFeedback: true`.

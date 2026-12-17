@@ -338,7 +338,7 @@ function isConsumerContainedOrEntrypoint(consumerPath, targetSet) {
 }
 
 function isReportEligibleForSurgicalExpress(r, targetSet) {
-  if (r.securitySurfaceTouched || r.plannedNewFile) return false;
+  if (r.securitySurfaceTouched || (r.plannedNewFile && !r.isTest)) return false;
   if (r.riskLevel === 'HIGH' || r.governanceAxis === 'B_SECURITY_HARDENING') return false;
   const direct = Array.isArray(r.directConsumers) ? r.directConsumers : [];
   const transitive = Array.isArray(r.transitiveConsumers) ? r.transitiveConsumers : [];
