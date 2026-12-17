@@ -33,14 +33,14 @@ Obedeça a `AGENTS.md`, `.agents/rules/` e `docs/` (`PRD.md`, `ARCHITECTURE.md`,
 - **1 Issue = 1 Ciclo.** `blast-radius.mjs --discover "<q>" --skeleton --json` e `blast-radius.mjs <arqs> [--new ...] [--register --issue <ID>] --compact --json` 1x:
   - **`DOC_OR_CHORE`:** só `audit-verify.mjs` + `aegis-commit.mjs`.
   - **`Hotfix P0`:** `operational-modes.md` (`500`/queda) → fix + teste + `audit-verify` + `--hotfix --reason` (sem Goldfish).
-  - **`XS_EXPRESS`:** Gherkin + `aegis-builder` (`flash`) + `audit-verify --prepare-review` + 2º Goldfish.
+  - **`XS_EXPRESS`:** Gherkin + `aegis-builder` (`flash`, roda `audit-verify --prepare-review`) → 2º Goldfish.
   - **`FULL_EGM_DAG`:** **1º e 2º Goldfish + BDD 1:1 + DAG**:
-    - **`PLAN` (Elefante):** `blast-radius` + rascunho (`RequestFeedback: false`, BDD 1:1 + DAG `≥ 2` fatias) + `--prepare-plan-review` → **1º Goldfish** → `GF-01..N` → `RequestFeedback: true`.
-    - **`BUILD→REVIEW→COMMIT` (no `aegis-builder`):** Elefante **NUNCA** edita `src/`/`tests/` inline; delega (`--hub-index`, Dual-Slot `80K`): `Model: "flash"` (`fast`) fora de segurança/`HIGH`; `"inherit"` (`default`/`reasoning`) em segurança/`HIGH`.
-    - **`REVIEW`:** `audit-verify --prepare-review` + UI Smoke + **2º Goldfish** (`APROVADO`) + `aegis-commit --verify-goldfish <id>`.
+    - **`PLAN` (Elefante):** `blast-radius` + plano (`RequestFeedback: false`, BDD 1:1 + DAG `≥ 2` fatias) + `--prepare-plan-review` → **1º Goldfish** → `GF-01..N` → `RequestFeedback: true`.
+    - **`BUILD` (`aegis-builder`):** Elefante **NUNCA** edita `src/`/`tests/`; delega (`--hub-index`, Dual-Slot `80K`: `"flash"`/`fast`, `"inherit"`/`default`/`reasoning` em seg./`HIGH`), onda **paralela** + `audit-verify --prepare-review`.
+    - **`REVIEW→COMMIT`:** recebe pronto → UI Smoke + **2º Goldfish** (`APROVADO`; ressalva→Builder) → `aegis-commit --verify-goldfish <id>`.
 
 ### 1.4 TDD, Zero Releitura & Encerramento Unificado
-- **Zero Releitura:** não releia inalterados já abertos (salvo `changedSinceLastRun`).
+- **Zero Releitura:** não releia inalterados já abertos (`changedSinceLastRun`).
 - **🔴 RED→🟢 GREEN→🔵 REFACTOR:** `test-driven-development` + refactor (`code-review-and-quality`, `code-simplification`, `clean-code-audit`, 22 regras, `CRAP < 10`).
 - No TDD/fatia só `recommendedTestCommand`; fim do `BUILD` roda direto `audit-verify.mjs --prepare-review` (sem `npm test`/`scan-clean-code` antes; `DOC_OR_CHORE`: só `audit-verify.mjs`).
 

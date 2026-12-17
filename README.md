@@ -125,7 +125,7 @@ Also included:
 - **Governance Test Suite (28 files, 35 suites, 269 tests):** `npm test`
 - **Audited Upstream Skill Sync (with interactive security gate):** `npm run sync:skills`
 - **Live LLM A/B Benchmark (Without Aegis vs. With Aegis v2):** `GEMINI_API_KEY="<YOUR_KEY>" node scripts/benchmark-ab.mjs`
-- **Empirical End-to-End Sprint A/B Benchmark (`benchmarks/billflow-ab/`):** 6 real human-language prompts on a strict TypeScript repo (`Vanilla` vs. `Aegis v2.4.0` B2 — `5/5` hidden oracle, `30/30` tests, `2/2` `interview-me` alignments, `1` Clean Code violation vs. `5`, and `\$0.0515`/Goldfish gate with Static Prefix) — see [`benchmarks/billflow-ab/RESULTS.md`](benchmarks/billflow-ab/RESULTS.md)
+- **Empirical Multi-Sprint A/B Benchmark with Controlled Amnesia (`benchmarks/multi-sprint-ab/`):** 3 isolated sprints (6 clean sessions, `Gemini 4 Neon Low`) comparing `Vanilla` (+ real drift remediation) vs. `Aegis` — `5/5` hidden oracle, `0` Clean Code deviations (vs. `12` in Vanilla / `1` residual `[R6]` even after remediation), `4` living SDD docs (`docs/`), and `\$2.77` (`23m36s`) vs. `\$1.57` (`11m36s`) Vanilla + Remediation (~`\$0.40`/sprint extra API cost) — see [`benchmarks/multi-sprint-ab/RESULTS.md`](benchmarks/multi-sprint-ab/RESULTS.md)
 
 ---
 
