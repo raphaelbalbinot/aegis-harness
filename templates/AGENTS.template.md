@@ -27,7 +27,7 @@ Obedeça a `AGENTS.md`, `.agents/rules/` e `docs/` (`PRD.md`, `ARCHITECTURE.md`,
 - `implementation_plan.md`: **`## 💡 Objetivo`**, `## 🎯 Confidence Gate (≥ 95%)`, **BDD Gherkin (`Dado / Quando / Então`)**. Zero `tasks/todo.md`.
 - **`idea-refine`:** só feature nova (`PRD.md`) ou pós-`interview-me` (off em bugfix/refactor/`XS_EXPRESS`).
 - **Acervo Documental (`docsUpdateScope`):** `docs/` **in-place** em feature/regra nova ou alterada e topologia; bugfix isento.
-- **Veto:** `❓ Requer decisão humana` bloqueia `RequestFeedback: true`.
+- **Veto:** `❓ Requer decisão humana` bloqueia `RequestFeedback`.
 
 ### 1.3 Proporcionalidade (3 Tiers + Hotfix P0) & 🐠 Goldfish
 - **1 Issue = 1 Ciclo.** `blast-radius.mjs --discover "<q>" --skeleton --json` e `blast-radius.mjs <arqs> [--new ...] [--register --issue <ID>] --compact --json` 1x:
@@ -40,9 +40,9 @@ Obedeça a `AGENTS.md`, `.agents/rules/` e `docs/` (`PRD.md`, `ARCHITECTURE.md`,
     - **`REVIEW→COMMIT`:** recebe pronto → UI Smoke + **2º Goldfish** (`APROVADO`; ressalva→Builder) → `aegis-commit --verify-goldfish <id>`.
 
 ### 1.4 TDD, Zero Releitura & Encerramento Unificado
-- **Zero Releitura:** não releia inalterados (`changedSinceLastRun`); `FULL_EGM_DAG` → `--slices`.
+- **Zero Releitura:** sem releitura (`changedSinceLastRun`); `FULL_EGM_DAG`: `--slices`.
 - **🔴 RED→🟢 GREEN→🔵 REFACTOR:** `test-driven-development` + refactor (`code-review-and-quality`, `code-simplification`, `clean-code-audit`, 22 regras, `CRAP < 10`).
-- No TDD/fatia só `recommendedTestCommand`; fim do `BUILD` roda direto `audit-verify.mjs --prepare-review` (sem `npm test`/`scan-clean-code` antes; `DOC_OR_CHORE`: só `audit-verify.mjs`).
+- No TDD/fatia: `recommendedTestCommand`; fim do `BUILD`: `audit-verify --prepare-review` (`DOC_OR_CHORE`: `audit-verify`).
 
 ### 1.5 Segurança
 - JS/TS: `??` (não `||`). Subprocessos com array (`execFileSync`/`shell=False`, zero `CWE-78`). Zero segredos em logs.
