@@ -12,8 +12,9 @@ import path from 'node:path';
 import { execFileSync, spawn } from 'node:child_process';
 import { resolveWinExecutable, validateSafeCommand } from './aegis-runtime-core.mjs';
 
-export const DEFAULT_IDLE_TIMEOUT_MS = 120000;
+export const DEFAULT_IDLE_TIMEOUT_MS = 300000;
 export const DEFAULT_HARD_TIMEOUT_MS = 900000;
+const WIN_MAX_PARALLEL_GATES = 4;
 export const HEARTBEAT_INTERVAL_MS = 30000;
 export const MAX_GATE_BUFFER = 64 * 1024 * 1024;
 const WATCHDOG_MAX_TICK_MS = 1000;
@@ -437,6 +438,18 @@ function flushSettledParallelResults(settled, onFailure) {
   }
 }
 
+async function runWaveBatch(batch, ctx) {
+  const tasks = batch.map((item) => executeStreamingGateItem({ ...ctx, item }));
+  if (ctx.warnMode) {
+    flushSettledParallelResults(await Promise.allSettled(tasks), ctx.onFailure);
+    return;
+  }
+  const outputs = await Promise.all(tasks);
+  for (const out of outputs) {
+    if (out) process.stdout.write(out);
+  }
+}
+
 /**
  * Executa uma onda de gates em paralelo com fail-fast e heartbeat de atividade.
  */
@@ -446,19 +459,14 @@ export async function runWaveParallel({ waveGates, waveLabel, cacheState, cwd, c
   /** @type {string[]} */
   const perfWarnings = [];
   const onPerfWarning = (w) => perfWarnings.push(w);
-  process.stdout.write(`[audit-verify] ▶ ${waveLabel}: ${waveGates.length} gate(s) em paralelo — ${waveGates.map((g) => g.label).join(', ')}\n`);
+  const maxConc = process.platform === 'win32' ? WIN_MAX_PARALLEL_GATES : Math.max(1, waveGates.length);
+  process.stdout.write(`[audit-verify] ▶ ${waveLabel}: ${waveGates.length} gate(s) em paralelo (max=${maxConc}) — ${waveGates.map((g) => g.label).join(', ')}\n`);
   const timer = startActivityHeartbeat(activeGates);
+  const batchCtx = { cwd, config, controller, activeGates, cacheState, canAcceptByBaseline, onPerfWarning, warnMode, env, onFailure };
   try {
-    const tasks = waveGates.map((item) => executeStreamingGateItem({
-      item, cwd, config, controller, activeGates, cacheState, canAcceptByBaseline, onPerfWarning, warnMode, env,
-    }));
-    if (warnMode) {
-      flushSettledParallelResults(await Promise.allSettled(tasks), onFailure);
-    } else {
-      const outputs = await Promise.all(tasks);
-      for (const out of outputs) {
-        if (out) process.stdout.write(out);
-      }
+    for (let i = 0; i < waveGates.length; i += maxConc) {
+      if (controller.signal.aborted) break;
+      await runWaveBatch(waveGates.slice(i, i + maxConc), batchCtx);
     }
   } catch (err) {
     onFailure(err);
