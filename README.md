@@ -8,7 +8,7 @@
 [![Node >= 20](https://img.shields.io/badge/Node.js-%3E%3D20-339933?logo=nodedotjs&logoColor=white)](#quick-start-30-seconds)
 [![Multi-Agent](https://img.shields.io/badge/Agents-4%20Tier%201%20Hosts-orange)](#works-with-your-ai-agent--stack)
 [![Skills](https://img.shields.io/badge/Agent%20Skills-82%20in%2015%20Hubs-blue)](#under-the-hood-7-blocks-in-your-repo)
-[![Tests](https://img.shields.io/badge/Governance%20Tests-35%20suites%20%C2%B7%20269%20passing-brightgreen)](#verify-it-yourself-zero-api-cost)
+[![Tests](https://img.shields.io/badge/Governance%20Tests-35%20suites%20%C2%B7%20272%20passing-brightgreen)](#verify-it-yourself-zero-api-cost)
 [![Dogfooding](https://img.shields.io/badge/Dogfooding-Self--governed%20by%20Aegis-success)](#verify-it-yourself-zero-api-cost)
 
 [Quick Start](#-quick-start-30-seconds) · [How It Works](#-how-it-works-the-6-stage-cycle) · [Under the Hood](#-under-the-hood-7-blocks-in-your-repo) · [Verify It Yourself](#-verify-it-yourself-zero-api-cost) · [Interactive Slides](#-interactive-presentation) · [🇧🇷 Português](README.pt-BR.md)
@@ -122,7 +122,7 @@ node scripts/simulate-efficacy.mjs
 ```
 
 Also included:
-- **Governance Test Suite (28 files, 35 suites, 269 tests):** `npm test`
+- **Governance Test Suite (28 files, 35 suites, 272 tests):** `npm test`
 - **Audited Upstream Skill Sync (with interactive security gate):** `npm run sync:skills`
 - **Live LLM A/B Benchmark (Without Aegis vs. With Aegis v2):** `GEMINI_API_KEY="<YOUR_KEY>" node scripts/benchmark-ab.mjs`
 - **Empirical Multi-Sprint A/B Benchmark with Controlled Amnesia (`benchmarks/multi-sprint-ab/`):** 3 isolated sprints (6 clean sessions, `Gemini 4 Neon Low`) comparing `Vanilla` (+ real drift remediation) vs. `Aegis` — `5/5` hidden oracle, `0` Clean Code deviations (vs. `12` in Vanilla / `1` residual `[R6]` even after remediation), `4` living SDD docs (`docs/`), and `\$2.77` (`23m36s`) vs. `\$1.57` (`11m36s`) Vanilla + Remediation (~`\$0.40`/sprint extra API cost) — see [`benchmarks/multi-sprint-ab/RESULTS.md`](benchmarks/multi-sprint-ab/RESULTS.md)

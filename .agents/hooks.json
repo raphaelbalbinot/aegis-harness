@@ -1,6 +1,17 @@
 {
   "aegis-governance-guard": {
     "enabled": true,
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ../templates/scripts/aegis-code-map.mjs --snapshot",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
     "PreToolUse": [
       {
         "matcher": "write_file|edit_file|multi_edit_file|run_command",

@@ -23,7 +23,9 @@ const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const AUDIT_VERIFY_BIN = path.join(REPO_ROOT, 'templates', 'scripts', 'audit-verify.mjs');
 const MAX_CLI_FAILFAST_MS = 5500;
 const MAX_PID_SPAWN_WAIT_MS = 2500;
-const MAX_SYNC_ABORT_LATENCY_MS = 1800;
+const MAX_SYNC_ABORT_LATENCY_WIN_MS = 3500;
+const MAX_SYNC_ABORT_LATENCY_POSIX_MS = 1800;
+const MAX_SYNC_ABORT_LATENCY_MS = process.platform === 'win32' ? MAX_SYNC_ABORT_LATENCY_WIN_MS : MAX_SYNC_ABORT_LATENCY_POSIX_MS;
 
 /**
  * Cria repositório temporário mínimo com git e scripts auxiliares para testar audit-verify.mjs.

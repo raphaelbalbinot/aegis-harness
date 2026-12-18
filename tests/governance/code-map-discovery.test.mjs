@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
 
@@ -17,6 +18,8 @@ import { evaluatePreToolUseHook } from '../../templates/scripts/aegis-hook-guard
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..');
 const BLAST_CLI = path.join(REPO_ROOT, 'templates', 'scripts', 'blast-radius.mjs');
+const CODE_MAP_CLI = path.join(REPO_ROOT, 'templates', 'scripts', 'aegis-code-map.mjs');
+const MAX_SNAPSHOT_BYTES = 1536;
 
 /**
  * Gera um mapa com >= 30 arquivos de código-fonte para exercitar o modo persistido do Code Map.
@@ -94,6 +97,14 @@ function runGit(cwd, args) {
 
 function runBlastCli(cwd, args) {
   return spawnSync(process.execPath, [BLAST_CLI, ...args], {
+    cwd,
+    encoding: 'utf8',
+    shell: false,
+  });
+}
+
+function runCodeMapCli(cwd, args) {
+  return spawnSync(process.execPath, [CODE_MAP_CLI, ...args], {
     cwd,
     encoding: 'utf8',
     shell: false,
@@ -306,5 +317,130 @@ describe('aegis-code-map.mjs — Índice Incremental Determinístico & Descobert
     const persistedAfter = JSON.parse(fs.readFileSync(cachePath, 'utf8'));
     assert.equal(persistedAfter.parserVersion, CODE_MAP_PARSER_VERSION);
     assert.equal(persistedAfter.schemaVersion, CODE_MAP_SCHEMA_VERSION);
+  });
+
+  it('BDD-06 (Fatia 1): --slices lê por intervalo de linhas e por #simbolo com numeração e truncamento determinístico por maxBytes', () => {
+    const repoDir = largeSeed.clone('aegis-cm-bdd06-');
+    const res = runCodeMapCli(repoDir, [
+      '--slices',
+      'src/core.mjs:5-8,src/billing/invoice-service.mjs#createBillingInvoice',
+      '--json',
+    ]);
+    assert.equal(res.status, 0, res.stderr);
+    const payload = JSON.parse(res.stdout);
+    assert.equal(payload.ok, true);
+    assert.equal(payload.truncated, false);
+    assert.equal(payload.slices.length, 2);
+
+    const rangeSlice = payload.slices[0];
+    assert.equal(rangeSlice.file, 'src/core.mjs');
+    assert.equal(rangeSlice.startLine, 5);
+    assert.equal(rangeSlice.endLine, 8);
+    assert.match(rangeSlice.content, /^5: export function computeCoreTotal/m);
+
+    const symSlice = payload.slices[1];
+    assert.equal(symSlice.file, 'src/billing/invoice-service.mjs');
+    assert.equal(symSlice.symbol, 'createBillingInvoice');
+    assert.match(symSlice.content, /6: export function createBillingInvoice/);
+
+    // Truncamento determinístico por --max-bytes
+    const tiny = runCodeMapCli(repoDir, [
+      '--slices',
+      'src/core.mjs:1-9,src/billing/invoice-service.mjs:1-10',
+      '--max-bytes',
+      '80',
+      '--json',
+    ]);
+    assert.equal(tiny.status, 0, tiny.stderr);
+    const tinyPayload = JSON.parse(tiny.stdout);
+    assert.equal(tinyPayload.truncated, true);
+    assert.ok(tinyPayload.totalBytes <= 80, `Esperado <= 80 bytes, recebido ${tinyPayload.totalBytes}`);
+    assert.ok(tinyPayload.slices.some((s) => s.truncated === true));
+  });
+
+  it('BDD-07 (GF-01, GF-04): --slices bloqueia CWE-22 (../, symlink escape, .git/, .env, *.key) e retorna erros determinísticos sem derrubar slices válidos', () => {
+    const repoDir = smallSeed.clone('aegis-cm-bdd07-');
+    fs.writeFileSync(path.join(repoDir, '.env'), 'SECRET=123\n', 'utf8');
+    fs.writeFileSync(path.join(repoDir, 'secret.key'), 'PRIVATE KEY\n', 'utf8');
+    fs.writeFileSync(path.join(repoDir, '.env.example'), 'EXAMPLE=1\n', 'utf8');
+
+    const outsideDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-outside-'));
+    const outsideFile = path.join(outsideDir, 'leak.txt');
+    fs.writeFileSync(outsideFile, 'TOP_SECRET\n', 'utf8');
+    const symlinkPath = path.join(repoDir, 'escape-link.txt');
+    let symlinkCreated = false;
+    try {
+      fs.symlinkSync(outsideFile, symlinkPath, 'file');
+      symlinkCreated = true;
+    } catch {
+      symlinkCreated = false;
+    }
+
+    try {
+      const specs = [
+        '../outside.txt:1-2',
+        '.git/config:1-5',
+        '.env:1-2',
+        'secret.key:1-2',
+        'src/missing.mjs:1-3',
+        'src/auth/login-service.mjs:10-2',
+        'src/auth/login-service.mjs#naoExiste',
+        '.env.example:1-1',
+        'src/auth/login-service.mjs:1-3',
+      ];
+      if (symlinkCreated) specs.push('escape-link.txt:1-2');
+
+      const res = runCodeMapCli(repoDir, ['--slices', specs.join(','), '--json']);
+      assert.equal(res.status, 0, res.stderr);
+      const payload = JSON.parse(res.stdout);
+      assert.equal(payload.ok, false);
+
+      const bySpec = new Map(payload.slices.map((s) => [s.spec, s]));
+      assert.equal(bySpec.get('../outside.txt:1-2')?.error, 'PATH_OUTSIDE_ROOT');
+      assert.equal(bySpec.get('.git/config:1-5')?.error, 'SENSITIVE_PATH_BLOCKED');
+      assert.equal(bySpec.get('.env:1-2')?.error, 'SENSITIVE_PATH_BLOCKED');
+      assert.equal(bySpec.get('secret.key:1-2')?.error, 'SENSITIVE_PATH_BLOCKED');
+      assert.equal(bySpec.get('src/missing.mjs:1-3')?.error, 'FILE_NOT_FOUND');
+      assert.equal(bySpec.get('src/auth/login-service.mjs:10-2')?.error, 'INVALID_RANGE');
+      assert.equal(bySpec.get('src/auth/login-service.mjs#naoExiste')?.error, 'SYMBOL_NOT_FOUND');
+      assert.equal(bySpec.get('.env.example:1-1')?.error, undefined);
+      assert.match(bySpec.get('src/auth/login-service.mjs:1-3')?.content ?? '', /1: export function authenticateUser/);
+      if (symlinkCreated) {
+        assert.equal(bySpec.get('escape-link.txt:1-2')?.error, 'PATH_OUTSIDE_ROOT');
+      }
+    } finally {
+      fs.rmSync(outsideDir, { recursive: true, force: true });
+    }
+  });
+
+  it('BDD-08 (GF-03): --snapshot gera resumo compacto dentro do limite de bytes sem criar arquivos em disco e opera fail-open sem Git/package.json', () => {
+    const repoDir = smallSeed.clone('aegis-cm-bdd08-');
+    fs.writeFileSync(
+      path.join(repoDir, 'package.json'),
+      JSON.stringify({ name: 'demo', scripts: { test: 'node --test', build: 'echo ok' } }, null, 2),
+      'utf8',
+    );
+    const beforeFiles = fs.readdirSync(repoDir).sort();
+    const res = runCodeMapCli(repoDir, ['--snapshot', '--json']);
+    assert.equal(res.status, 0, res.stderr);
+    const payload = JSON.parse(res.stdout);
+    assert.equal(payload.ok, true);
+    assert.ok(payload.bytes <= MAX_SNAPSHOT_BYTES, `Esperado <= ${MAX_SNAPSHOT_BYTES} bytes, recebido ${payload.bytes}`);
+    assert.match(payload.markdown, /# Session Snapshot/);
+    assert.match(payload.markdown, /Scripts:.*test/);
+    assert.deepEqual(fs.readdirSync(repoDir).sort(), beforeFiles, '--snapshot não deve criar arquivos em disco');
+
+    // Fail-open em diretório sem Git e sem package.json
+    const plainDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-nogit-'));
+    try {
+      fs.writeFileSync(path.join(plainDir, 'notes.txt'), 'hello\n', 'utf8');
+      const plainRes = runCodeMapCli(plainDir, ['--snapshot']);
+      assert.equal(plainRes.status, 0, plainRes.stderr);
+      assert.match(plainRes.stdout, /# Session Snapshot/);
+      assert.match(plainRes.stdout, /`no-git`/);
+      assert.deepEqual(fs.readdirSync(plainDir), ['notes.txt']);
+    } finally {
+      fs.rmSync(plainDir, { recursive: true, force: true });
+    }
   });
 });

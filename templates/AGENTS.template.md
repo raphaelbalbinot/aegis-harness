@@ -40,7 +40,7 @@ Obedeça a `AGENTS.md`, `.agents/rules/` e `docs/` (`PRD.md`, `ARCHITECTURE.md`,
     - **`REVIEW→COMMIT`:** recebe pronto → UI Smoke + **2º Goldfish** (`APROVADO`; ressalva→Builder) → `aegis-commit --verify-goldfish <id>`.
 
 ### 1.4 TDD, Zero Releitura & Encerramento Unificado
-- **Zero Releitura:** não releia inalterados já abertos (`changedSinceLastRun`).
+- **Zero Releitura:** não releia inalterados (`changedSinceLastRun`); `FULL_EGM_DAG` → `--slices`.
 - **🔴 RED→🟢 GREEN→🔵 REFACTOR:** `test-driven-development` + refactor (`code-review-and-quality`, `code-simplification`, `clean-code-audit`, 22 regras, `CRAP < 10`).
 - No TDD/fatia só `recommendedTestCommand`; fim do `BUILD` roda direto `audit-verify.mjs --prepare-review` (sem `npm test`/`scan-clean-code` antes; `DOC_OR_CHORE`: só `audit-verify.mjs`).
 

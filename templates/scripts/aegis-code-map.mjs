@@ -13,6 +13,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import {
   listPorcelainEntries,
   readHeadShaOrUnborn,
@@ -688,4 +689,39 @@ export function formatDiscoverHumanReadable(payload) {
     }
   }
   return lines.join('\n');
+}
+
+function parseMaxBytesFlag(argv) {
+  const idx = argv.indexOf('--max-bytes');
+  if (idx < 0) return undefined;
+  const parsed = Number.parseInt(argv[idx + 1] ?? '', 10);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : undefined;
+}
+
+async function runCodeMapCli(argv) {
+  const asJson = argv.includes('--json');
+  const maxBytes = parseMaxBytesFlag(argv);
+  const slicesIdx = argv.indexOf('--slices');
+  if (slicesIdx >= 0) {
+    const { readCodeSlices, formatSlicesHumanReadable } = await import('./aegis-code-slices.mjs');
+    const payload = readCodeSlices(process.cwd(), argv[slicesIdx + 1] ?? '', { maxBytes, syncCodeMapIndex });
+    process.stdout.write(`${asJson ? JSON.stringify(payload, null, 2) : formatSlicesHumanReadable(payload)}\n`);
+    return;
+  }
+  if (argv.includes('--snapshot')) {
+    const { buildSessionSnapshot } = await import('./aegis-code-slices.mjs');
+    const payload = buildSessionSnapshot(process.cwd(), { maxBytes });
+    process.stdout.write(`${asJson ? JSON.stringify(payload, null, 2) : payload.markdown}\n`);
+  }
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url))) {
+  runCodeMapCli(process.argv.slice(2)).catch(() => {
+    if (process.argv.includes('--snapshot')) {
+      process.stdout.write('# Session Snapshot\n- **Branch:** `no-git`\n- **Status:** unavailable\n');
+      process.exitCode = 0;
+    } else {
+      process.exitCode = 1;
+    }
+  });
 }
