@@ -100,6 +100,23 @@
       ]
     },
     {
+      "id": "hci-ux",
+      "repo": "https://github.com/45ck/hci-review-skill.git",
+      "branch": "main",
+      "remoteSubdir": ".agents/skills",
+      "fallbackDir": "skills/fallback-cache/hci-ux",
+      "excludeDirs": [
+        "agents"
+      ],
+      "pinnedCommit": "a4378bde5b558af24538b8976dc21d509794d15a",
+      "skills": [
+        "heuristic-eval",
+        "cognitive-walkthrough",
+        "cognitive-friction-detector",
+        "journey-map"
+      ]
+    },
+    {
       "id": "google-mantis",
       "repo": "https://github.com/google/mantis.git",
       "branch": "main",

@@ -22,6 +22,10 @@ Consolidates interaction ergonomics, UX critique rubrics, microcopy clarity, UI 
 | **UX Microcopy & Clarity** | `references/impeccable-ux/clarify.md` | Clear labels, actionable error messages, confirmation prompts, and jargon-free interface copy. |
 | **UI Resilience & Edge Cases** | `references/impeccable-ux/harden.md` | Text overflow, empty/loading/error states, slow/offline networks, double-clicks, and defensive UI transitions. |
 | **First-Run & Onboarding** | `references/impeccable-ux/onboard.md` | Progressive disclosure, zero-state guidance, activation flows, and frictionless first value. |
+| **PLAN: User Journey Mapping** | `references/journey-map.md` | Map end-to-end user journeys, stages, pain points, and goals before implementing new interface flows. |
+| **PLAN: Cognitive Walkthrough** | `references/cognitive-walkthrough.md` | Step-by-step task walkthrough checking learnability, affordances, and feedback before coding. |
+| **BUILD/REVIEW: Nielsen Heuristics** | `references/heuristic-eval.md` | Audit interface flows against Nielsen's 10 Usability Heuristics with 0–4 severity ratings. |
+| **BUILD/REVIEW: Cognitive Friction** | `references/cognitive-friction-detector.md` | Detect excessive cognitive load, decision fatigue, ambiguous states, and flow friction. |
 
 ## Execution Protocol
 

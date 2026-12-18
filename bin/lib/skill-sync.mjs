@@ -38,7 +38,7 @@ export const HUB_MAP = {
   ],
   'architecture-diagrams': [],
   'modern-web-guidance': [],
-  'ux-engineering': ['web-interface-guidelines', 'impeccable-ux'],
+  'ux-engineering': ['web-interface-guidelines', 'impeccable-ux', 'heuristic-eval', 'cognitive-walkthrough', 'cognitive-friction-detector', 'journey-map'],
   hallmark: [],
   'clean-code-audit': [],
   'dag-slice-orchestrator': [],
