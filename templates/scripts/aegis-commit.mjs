@@ -24,7 +24,7 @@ import {
 import { findBlockedHotfixFile } from './aegis-hook-guard.mjs';
 import { resolveOrchestrationConfig } from './aegis-modules.mjs';
 import { readJsonSafe } from './aegis-runtime-core.mjs';
-import { detectAntigravityModel31Bug, readActiveSessionContextWindow } from './finops-ide-adapters.mjs';
+import { detectAntigravityModel31Bug, isFastExecutionModel, readActiveSessionContextWindow } from './finops-ide-adapters.mjs';
 import { verifyGoldfishVerdict } from './goldfish-verifier.mjs';
 import { releasePlanScope } from './plan-collision.mjs';
 
@@ -438,13 +438,13 @@ function runStepZeroGoldfishVerification(repoRoot, options) {
   return res;
 }
 
-function readConfiguredContextLimitTokens(repoRoot) {
+function resolveConfiguredContextLimit(repoRoot, modelName) {
   const cfg = readJsonSafe(path.join(repoRoot, 'harness.config.json'), null);
-  return resolveOrchestrationConfig(cfg).contextLimitTokens;
+  const orch = resolveOrchestrationConfig(cfg);
+  return isFastExecutionModel(modelName) ? orch.flashContextLimitTokens : orch.contextLimitTokens;
 }
 
 function computeCommitContextTelemetry(repoRoot, options, goldfishCheck) {
-  const contextLimitTokens = readConfiguredContextLimitTokens(repoRoot);
   const windowInfo = readActiveSessionContextWindow({
     repoRoot,
     host: options?.host,
@@ -453,6 +453,7 @@ function computeCommitContextTelemetry(repoRoot, options, goldfishCheck) {
     codexDir: options?.codexDir,
     opencodeDir: options?.opencodeDir,
   });
+  const contextLimitTokens = resolveConfiguredContextLimit(repoRoot, windowInfo.model);
   const gfBug = goldfishCheck?.model ? detectAntigravityModel31Bug(goldfishCheck.model) : { detected: false, offendingModels: [], recommendation: '' };
   const antigravityModel31Bug = windowInfo.antigravityModel31Bug.detected ? windowInfo.antigravityModel31Bug : gfBug;
   return {

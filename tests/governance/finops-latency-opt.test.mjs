@@ -16,6 +16,7 @@ import { resolveOrchestrationConfig } from '../../templates/scripts/aegis-module
 import { buildGraph, calculateMultiTargetBlastRadius } from '../../templates/scripts/blast-radius.mjs';
 import {
   detectAntigravityModel31Bug,
+  isFastExecutionModel,
   readActiveSessionContextWindow,
   verifyHostReviewSession,
 } from '../../templates/scripts/finops-ide-adapters.mjs';
@@ -573,28 +574,38 @@ describe('FinOps & Latency Optimization — Grouped Commands, Semantic Goldfish 
     assert.equal(parsedCliOut.rotateSessionRecommended, false);
   });
 
-  it('BDD-01..04 (Issue #22): Orquestração Híbrida 80K Dual-Slot, resolveOrchestrationConfig (GF-01/GF-02), aegis-goldfish Zero-Contexto e paridade de regras/orçamentos', () => {
+  it('BDD-01..04 (Issues #22 & #24): Orquestração Híbrida Dual-Slot 80K/100K, guarda helium, resolveOrchestrationConfig e paridade de regras/orçamentos', async () => {
     // 1. resolveOrchestrationConfig: defaults fail-safe, safeInteger > 0 e Set(['tiered', 'inherit']) anti-prototype (GF-01, GF-02)
-    assert.deepEqual(resolveOrchestrationConfig(null), { contextLimitTokens: 80000, subagentModelStrategy: 'tiered' });
-    assert.deepEqual(resolveOrchestrationConfig({ orchestration: { contextLimitTokens: -5, subagentModelStrategy: 'pro' } }), {
+    assert.deepEqual(resolveOrchestrationConfig(null), { contextLimitTokens: 80000, flashContextLimitTokens: 100000, subagentModelStrategy: 'tiered' });
+    assert.deepEqual(resolveOrchestrationConfig({ orchestration: { contextLimitTokens: -5, flashContextLimitTokens: -5, subagentModelStrategy: 'pro' } }), {
       contextLimitTokens: 80000,
+      flashContextLimitTokens: 100000,
       subagentModelStrategy: 'tiered',
     });
-    assert.deepEqual(resolveOrchestrationConfig({ orchestration: { contextLimitTokens: 80000.5, subagentModelStrategy: 'toString' } }), {
+    assert.deepEqual(resolveOrchestrationConfig({ orchestration: { contextLimitTokens: 80000.5, flashContextLimitTokens: 100000.5, subagentModelStrategy: 'toString' } }), {
       contextLimitTokens: 80000,
+      flashContextLimitTokens: 100000,
       subagentModelStrategy: 'tiered',
     });
-    assert.deepEqual(resolveOrchestrationConfig({ orchestration: { contextLimitTokens: '90000', subagentModelStrategy: ' INHERIT ' } }), {
+    assert.deepEqual(resolveOrchestrationConfig({ orchestration: { contextLimitTokens: '90000', flashContextLimitTokens: '120000', subagentModelStrategy: ' INHERIT ' } }), {
       contextLimitTokens: 80000,
+      flashContextLimitTokens: 100000,
       subagentModelStrategy: 'inherit',
     });
-    assert.deepEqual(resolveOrchestrationConfig({ orchestration: { contextLimitTokens: 96000, subagentModelStrategy: 'inherit' } }), {
+    assert.deepEqual(resolveOrchestrationConfig({ orchestration: { contextLimitTokens: 96000, flashContextLimitTokens: 120000, subagentModelStrategy: 'inherit' } }), {
       contextLimitTokens: 96000,
+      flashContextLimitTokens: 120000,
       subagentModelStrategy: 'inherit',
+    });
+    const inheritedOrch = Object.create({ flashContextLimitTokens: 120000, contextLimitTokens: 96000 });
+    assert.deepEqual(resolveOrchestrationConfig({ orchestration: inheritedOrch }), {
+      contextLimitTokens: 80000,
+      flashContextLimitTokens: 100000,
+      subagentModelStrategy: 'tiered',
     });
 
     const repoCfg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'harness.config.json'), 'utf8'));
-    assert.deepEqual(repoCfg.orchestration, { contextLimitTokens: 80000, subagentModelStrategy: 'tiered' });
+    assert.deepEqual(repoCfg.orchestration, { contextLimitTokens: 80000, flashContextLimitTokens: 100000, subagentModelStrategy: 'tiered' });
 
     // 1b. Costura real init-harness.mjs: bootstrap gera orchestration default e --upgrade preserva válido / saneia inválido (BDD-01, GF-02)
     const initScript = path.join(REPO_ROOT, 'bin', 'init-harness.mjs');
@@ -604,25 +615,25 @@ describe('FinOps & Latency Optimization — Grouped Commands, Semantic Goldfish 
     execFileSync(process.execPath, [initScript, '--target', bootstrapDir, '--offline', '--skip-skills'], { stdio: 'ignore', shell: false });
     const generatedCfgPath = path.join(bootstrapDir, 'harness.config.json');
     const initialGenerated = JSON.parse(fs.readFileSync(generatedCfgPath, 'utf8'));
-    assert.deepEqual(initialGenerated.orchestration, { contextLimitTokens: 80000, subagentModelStrategy: 'tiered' });
+    assert.deepEqual(initialGenerated.orchestration, { contextLimitTokens: 80000, flashContextLimitTokens: 100000, subagentModelStrategy: 'tiered' });
 
     fs.writeFileSync(
       generatedCfgPath,
-      JSON.stringify({ ...initialGenerated, orchestration: { contextLimitTokens: 96000, subagentModelStrategy: 'inherit' } }, null, 2),
+      JSON.stringify({ ...initialGenerated, orchestration: { contextLimitTokens: 96000, flashContextLimitTokens: 120000, subagentModelStrategy: 'inherit' } }, null, 2),
       'utf8',
     );
     execFileSync(process.execPath, [initScript, '--target', bootstrapDir, '--upgrade', '--offline', '--skip-skills'], { stdio: 'ignore', shell: false });
     const upgradedValid = JSON.parse(fs.readFileSync(generatedCfgPath, 'utf8'));
-    assert.deepEqual(upgradedValid.orchestration, { contextLimitTokens: 96000, subagentModelStrategy: 'inherit' });
+    assert.deepEqual(upgradedValid.orchestration, { contextLimitTokens: 96000, flashContextLimitTokens: 120000, subagentModelStrategy: 'inherit' });
 
     fs.writeFileSync(
       generatedCfgPath,
-      JSON.stringify({ ...upgradedValid, orchestration: { contextLimitTokens: -10, subagentModelStrategy: 'pro' } }, null, 2),
+      JSON.stringify({ ...upgradedValid, orchestration: { contextLimitTokens: -10, flashContextLimitTokens: -10, subagentModelStrategy: 'pro' } }, null, 2),
       'utf8',
     );
     execFileSync(process.execPath, [initScript, '--target', bootstrapDir, '--upgrade', '--offline', '--skip-skills'], { stdio: 'ignore', shell: false });
     const upgradedSanitized = JSON.parse(fs.readFileSync(generatedCfgPath, 'utf8'));
-    assert.deepEqual(upgradedSanitized.orchestration, { contextLimitTokens: 80000, subagentModelStrategy: 'tiered' });
+    assert.deepEqual(upgradedSanitized.orchestration, { contextLimitTokens: 80000, flashContextLimitTokens: 100000, subagentModelStrategy: 'tiered' });
 
     // 2. Orçamento constitucional estrito e paridade templates/ <-> raiz dogfooding (Cenário 1 Issue #22, GF-03)
     const budget = checkRuleFilesBudget(REPO_ROOT);
@@ -664,5 +675,115 @@ describe('FinOps & Latency Optimization — Grouped Commands, Semantic Goldfish 
     assert.match(gfSkill, /send_message/);
     assert.match(gfSkill, /SHA-256/);
     assert.match(gfSkill, /gemini-3\.1/);
+
+    // 4. Issue #24 — BDD-02: isFastExecutionModel e bloqueio de gemini-helium-medium no 2º Portão Goldfish
+    assert.equal(isFastExecutionModel('gemini-helium-medium'), true);
+    assert.equal(isFastExecutionModel(''), false);
+    assert.equal(isFastExecutionModel(null), false);
+    assert.equal(isFastExecutionModel(undefined), false);
+    assert.equal(isFastExecutionModel('gemini-4-neon-medium'), false);
+
+    const brainDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-i24-brain-'));
+    extraTempDirs.push(brainDir);
+    const heliumGfId = 'gf-helium-blocked-24';
+    const heliumLogs = path.join(brainDir, heliumGfId, '.system_generated', 'logs');
+    fs.mkdirSync(heliumLogs, { recursive: true });
+    fs.writeFileSync(
+      path.join(heliumLogs, 'transcript.jsonl'),
+      [
+        JSON.stringify({ source: 'MODEL', type: 'PLANNER_RESPONSE', model: 'gemini-helium-medium', tool_calls: [{ name: 'read_file', args: { Path: 'scratch/review_prompt.md' } }] }),
+        JSON.stringify({ source: 'MODEL', type: 'PLANNER_RESPONSE', model: 'gemini-helium-medium', content: 'Auditoria concluída. APROVADO' }),
+      ].join('\n'),
+      'utf8',
+    );
+    const heliumCheck = verifyHostReviewSession({ host: 'antigravity', sessionId: heliumGfId, brainDir });
+    assert.equal(heliumCheck.ok, false);
+    assert.match(heliumCheck.reason ?? '', /modelo r[aá]pido\/mini/i);
+
+    // BDD-03: seleção automática de flashContextLimitTokens (100K) vs contextLimitTokens (80K) + cold start + custom
+    const repo = seedFactory.clone('aegis-i24-commit-');
+    const emptyBrainDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-i24-empty-brain-'));
+    extraTempDirs.push(emptyBrainDir);
+
+    // Cold start (model: '' -> 80K)
+    fs.writeFileSync(path.join(repo, 'src', 'math.mjs'), 'export function add(a, b) { return a + b + 10; }\n', 'utf8');
+    const coldRes = await runAegisCommit({
+      repoRoot: repo, message: 'feat(math): cold start (#24)', files: ['src/math.mjs'], brainDir: emptyBrainDir, noFinops: true,
+    });
+    assert.equal(coldRes.contextTokens, 0);
+    assert.equal(coldRes.contextLimitTokens, 80000);
+    assert.equal(coldRes.rotateSessionRecommended, false);
+
+    const canonicalRepo = fs.realpathSync.native(repo);
+    const activeLogs = path.join(brainDir, 'active-session-i24', '.system_generated', 'logs');
+    fs.mkdirSync(activeLogs, { recursive: true });
+    const writeActiveTurn = ({ model, inputTokens, cacheReadTokens, outputTokens }) => {
+      const ts = new Date(Date.now() + 5000).toISOString();
+      fs.writeFileSync(
+        path.join(activeLogs, 'transcript_full.jsonl'),
+        [
+          JSON.stringify({ step_index: 0, type: 'USER_INPUT', created_at: ts, content: `Workspace: ${canonicalRepo}` }),
+          JSON.stringify({ step_index: 1, source: 'MODEL', type: 'PLANNER_RESPONSE', created_at: ts, model, input_tokens: inputTokens, cache_read_tokens: cacheReadTokens, output_tokens: outputTokens }),
+        ].join('\n'),
+        'utf8',
+      );
+    };
+
+    // Sessão ativa gemini-helium-medium com 85.000 tokens -> 100K, rotateSessionRecommended: false
+    writeActiveTurn({ model: 'gemini-helium-medium', inputTokens: 12000, cacheReadTokens: 70000, outputTokens: 3000 });
+    fs.writeFileSync(path.join(repo, 'src', 'math.mjs'), 'export function add(a, b) { return a + b + 11; }\n', 'utf8');
+    const helium85k = await runAegisCommit({
+      repoRoot: repo, message: 'feat(math): helium 85k (#24)', files: ['src/math.mjs'], brainDir, noFinops: true,
+    });
+    assert.equal(helium85k.contextTokens, 85000);
+    assert.equal(helium85k.contextLimitTokens, 100000);
+    assert.equal(helium85k.rotateSessionRecommended, false);
+
+    // Sessão ativa gemini-helium-medium com 100.000 tokens -> 100K, rotateSessionRecommended: true
+    writeActiveTurn({ model: 'gemini-helium-medium', inputTokens: 20000, cacheReadTokens: 75000, outputTokens: 5000 });
+    fs.writeFileSync(path.join(repo, 'src', 'math.mjs'), 'export function add(a, b) { return a + b + 12; }\n', 'utf8');
+    const helium100k = await runAegisCommit({
+      repoRoot: repo, message: 'feat(math): helium 100k (#24)', files: ['src/math.mjs'], brainDir, noFinops: true,
+    });
+    assert.equal(helium100k.contextTokens, 100000);
+    assert.equal(helium100k.contextLimitTokens, 100000);
+    assert.equal(helium100k.rotateSessionRecommended, true);
+
+    // Sessão ativa gemini-4-neon-medium com 85.000 tokens -> 80K, rotateSessionRecommended: true
+    writeActiveTurn({ model: 'gemini-4-neon-medium', inputTokens: 12000, cacheReadTokens: 70000, outputTokens: 3000 });
+    fs.writeFileSync(path.join(repo, 'src', 'math.mjs'), 'export function add(a, b) { return a + b + 13; }\n', 'utf8');
+    const neon85k = await runAegisCommit({
+      repoRoot: repo, message: 'feat(math): neon 85k (#24)', files: ['src/math.mjs'], brainDir, noFinops: true,
+    });
+    assert.equal(neon85k.contextTokens, 85000);
+    assert.equal(neon85k.contextLimitTokens, 80000);
+    assert.equal(neon85k.rotateSessionRecommended, true);
+
+    // Custom flashContextLimitTokens (120000) em harness.config.json com gemini-helium-medium a 100.000 tokens
+    const clonedRepoCfg = JSON.parse(fs.readFileSync(path.join(repo, 'harness.config.json'), 'utf8'));
+    fs.writeFileSync(
+      path.join(repo, 'harness.config.json'),
+      JSON.stringify({ ...clonedRepoCfg, orchestration: { contextLimitTokens: 80000, flashContextLimitTokens: 120000 } }, null, 2),
+      'utf8',
+    );
+    writeActiveTurn({ model: 'gemini-helium-medium', inputTokens: 20000, cacheReadTokens: 75000, outputTokens: 5000 });
+    fs.writeFileSync(path.join(repo, 'src', 'math.mjs'), 'export function add(a, b) { return a + b + 14; }\n', 'utf8');
+    const customFlash = await runAegisCommit({
+      repoRoot: repo, message: 'feat(math): custom flash 120k (#24)', files: ['src/math.mjs'], brainDir, noFinops: true,
+    });
+    assert.equal(customFlash.contextTokens, 100000);
+    assert.equal(customFlash.contextLimitTokens, 120000);
+    assert.equal(customFlash.rotateSessionRecommended, false);
+
+    // BDD-04: Calibração do tier fast em dag-slice-orchestrator, paridade 1:1 de issue-workflow e orçamento constitucional
+    assert.match(dagSkill, /flashContextLimitTokens/);
+    assert.match(dagSkill, /100000/);
+    const fastTierRow = dagSkill.split(/\r?\n/).find((line) => /^\|\s*\*\*`fast`\*\*/.test(line)) ?? '';
+    assert.ok(fastTierRow.length > 0, 'Linha do tier fast deve existir na tabela de Tiers');
+    assert.doesNotMatch(fastTierRow, /<=\s*4/, 'Trava <= 4 arquivos deve ser removida do tier fast');
+
+    assert.match(issueWfRoot, /flashContextLimitTokens/);
+    assert.equal(issueWfRoot.replaceAll('templates/scripts/', '.agents/scripts/'), issueWfTpl);
+    assert.equal(checkRuleFilesBudget(REPO_ROOT).ok, true);
   });
 });

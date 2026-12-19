@@ -20,7 +20,16 @@ const CONVERSATION_ID_REGEX = /^[0-9a-zA-Z_-]+$/;
 const SAFE_SESSION_LOOKUP_REGEX = /^[A-Za-z0-9._-]+$/;
 const SAFE_ID_CHARS_REGEX = /[^0-9a-zA-Z_-]+/g;
 const UUID_SUBAGENT_REGEX = /\\*"conversationId\\*"\s*:\s*\\*"([0-9a-f-]{8,64})\\*"/gi;
-const FAST_REVIEW_MODEL_REGEX = /(?:^|[^a-z0-9])(?:flash|haiku|mini|nano|lite)(?=$|[^a-z0-9])/i;
+const FAST_REVIEW_MODEL_REGEX = /(?:^|[^a-z0-9])(?:flash|helium|haiku|mini|nano|lite)(?=$|[^a-z0-9])/i;
+
+/**
+ * Identifica modelos de execução rápida/econômica (`flash`/`helium`/`haiku`/`mini`/`nano`/`lite`).
+ * @param {string | null | undefined} modelName
+ * @returns {boolean}
+ */
+export function isFastExecutionModel(modelName) {
+  return FAST_REVIEW_MODEL_REGEX.test(String(modelName ?? ''));
+}
 const ANTIGRAVITY_MODEL_31_BUG_REGEX = /(?:^|\/)gemini-3\.1(?=$|[-._\s])/i;
 const APPROVED_VERDICT_REGEX = /\b(?:APROVADO|APPROVED)\b/i;
 const REJECTED_VERDICT_REGEX = /\b(?:REPROVADO|REJECTED)\b/i;
@@ -782,7 +791,7 @@ function evaluateReviewInspection({ host, sessionId, inspection, records = [] })
   }
   if (!inspection.readDossier) return { ok: false, reason: `Sessão ${host}:${sessionId} não leu scratch/review_prompt.md.` };
   if (!inspection.lastModel) return { ok: false, reason: `Modelo não identificado na sessão ${host}:${sessionId}.` };
-  if (FAST_REVIEW_MODEL_REGEX.test(inspection.lastModel)) {
+  if (isFastExecutionModel(inspection.lastModel)) {
     return { ok: false, reason: `2º Goldfish bloqueado em modelo rápido/mini (${inspection.lastModel}).` };
   }
   if (!hasCleanApprovedVerdict(inspection.verdictText)) {

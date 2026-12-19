@@ -54,6 +54,7 @@
   ],
   "orchestration": {
     "contextLimitTokens": 80000,
+    "flashContextLimitTokens": 100000,
     "subagentModelStrategy": "tiered"
   }
 }

@@ -22,6 +22,7 @@ export const DEFAULT_ENFORCEMENT_MODE = 'enforce';
 export const VALID_ENFORCEMENT_MODES = Object.freeze(['enforce', 'warn']);
 
 const DEFAULT_CONTEXT_LIMIT_TOKENS = 80000;
+const DEFAULT_FLASH_CONTEXT_LIMIT_TOKENS = 100000;
 const DEFAULT_SUBAGENT_MODEL_STRATEGY = 'tiered';
 const VALID_SUBAGENT_MODEL_STRATEGIES = new Set(['tiered', 'inherit']);
 
@@ -130,28 +131,35 @@ export function readEnforcementMode(repoRoot) {
   return readActiveWarnOverride(repoRoot).active ? 'warn' : DEFAULT_ENFORCEMENT_MODE;
 }
 
+function resolvePositiveSafeInt(container, key, fallback) {
+  if (!container || !Object.hasOwn(container, key)) return fallback;
+  const candidate = container[key];
+  return Number.isSafeInteger(candidate) && candidate > 0 ? candidate : fallback;
+}
+
 /**
  * Resolve e sanitiza a configuração de orquestração (`orchestration`) a partir de `harness.config.json`.
- * Fail-safe: `contextLimitTokens` exige safeInteger > 0 (default `80000`) e `subagentModelStrategy` aceita
- * exclusivamente `'tiered' | 'inherit'` (default `'tiered'`, imune a chaves de `Object.prototype` — GF-01).
+ * Fail-safe: `contextLimitTokens` (default `80000`) e `flashContextLimitTokens` (default `100000`) exigem
+ * safeInteger > 0 e `subagentModelStrategy` aceita exclusivamente `'tiered' | 'inherit'` (default `'tiered'`,
+ * imune a chaves de `Object.prototype` — GF-01/GF-02).
  * Exemplo: resolveOrchestrationConfig(config)
  * @param {Record<string, any> | null | undefined} config
- * @returns {{ contextLimitTokens: number; subagentModelStrategy: 'tiered' | 'inherit' }}
+ * @returns {{ contextLimitTokens: number; flashContextLimitTokens: number; subagentModelStrategy: 'tiered' | 'inherit' }}
  */
 export function resolveOrchestrationConfig(config) {
   const rawOrch = config && typeof config === 'object' && !Array.isArray(config) && Object.hasOwn(config, 'orchestration')
     ? config.orchestration
     : null;
   const orchObj = rawOrch && typeof rawOrch === 'object' && !Array.isArray(rawOrch) ? rawOrch : null;
-  const rawLimit = orchObj && Object.hasOwn(orchObj, 'contextLimitTokens') ? orchObj.contextLimitTokens : undefined;
-  const contextLimitTokens = Number.isSafeInteger(rawLimit) && rawLimit > 0 ? rawLimit : DEFAULT_CONTEXT_LIMIT_TOKENS;
+  const contextLimitTokens = resolvePositiveSafeInt(orchObj, 'contextLimitTokens', DEFAULT_CONTEXT_LIMIT_TOKENS);
+  const flashContextLimitTokens = resolvePositiveSafeInt(orchObj, 'flashContextLimitTokens', DEFAULT_FLASH_CONTEXT_LIMIT_TOKENS);
   const rawStrategy = orchObj && Object.hasOwn(orchObj, 'subagentModelStrategy') && typeof orchObj.subagentModelStrategy === 'string'
     ? orchObj.subagentModelStrategy.trim().toLowerCase()
     : '';
   const subagentModelStrategy = VALID_SUBAGENT_MODEL_STRATEGIES.has(rawStrategy)
     ? /** @type {'tiered' | 'inherit'} */ (rawStrategy)
     : DEFAULT_SUBAGENT_MODEL_STRATEGY;
-  return { contextLimitTokens, subagentModelStrategy };
+  return { contextLimitTokens, flashContextLimitTokens, subagentModelStrategy };
 }
 
 /**
