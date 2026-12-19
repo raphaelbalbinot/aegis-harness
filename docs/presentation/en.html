@@ -799,86 +799,82 @@
           </div>
         </section>
 
-        <!-- SLIDE 13: EMPIRICAL A/B ROI — AEGIS VS. PURE NORMAL FLOW (100% MEASURED) -->
-        <section class="slide" role="tabpanel" id="slide-14" aria-labelledby="tab-14" data-title="Empirical ROI: Aegis vs. Pure Normal Flow (%)" hidden>
+        <!-- SLIDE 14: EMPIRICAL ROI BY EPIC — MULTI-SPRINT WITH CONTROLLED AMNESIA (HELIUM V3) -->
+        <section class="slide" role="tabpanel" id="slide-14" aria-labelledby="tab-14" data-title="Empirical ROI by Epic (3 Sprints — Helium v3)" hidden>
           <div class="slide-header">
-            <h2 class="slide-title">Empirical ROI: Aegis vs. Pure Normal Flow (%)</h2>
-            <p class="slide-lead">Real multi-IDE measurement (opt-in --with-finops via finops-ide-adapters + single-commit aegis-commit.mjs without --amend): Aegis eliminates deviations in the main session and uses fast-profile DAG slices where it cuts cost (-37% to -41% on declarative slices).</p>
+            <h2 class="slide-title">Empirical ROI by Epic (3 Sprints with Controlled Amnesia)</h2>
+            <p class="slide-lead">Real measurement on current pricing (Neon US$ 3/15 · Helium US$ 1.50/7.50, 95% cache off via aegis-commit.mjs): for +US$ 2.38 across the entire epic (~US$ 0.79/sprint), Aegis eliminates all 12 Clean Code deviations on pass 1 and keeps 4 living docs across amnesic sessions.</p>
           </div>
 
           <div class="diagram-well">
-            <svg class="diagram-svg" width="100%" viewBox="0 0 1200 226" role="img" aria-label="Measured percentage comparison of Aegis versus Pure Normal Flow: on independent issues deviations minus 23.1 percent (zeroed), tests plus 6.3 percent, machine time plus 88.9 percent and API cost plus 138.8 percent; on a 3-issue epic deviations minus 14.1 percent (zeroed), tests plus 38.5 percent, machine time plus 170.6 percent and API cost plus 258.5 percent">
-              <rect x="24" y="16" width="560" height="194" rx="16" fill="var(--color-paper-2)" stroke="var(--color-rule)" stroke-width="1"/>
-              <text x="48" y="48" font-size="16" font-weight="500" class="svg-ink">Scenario 1: Independent Issues (Aegis vs. Pure Normal)</text>
-              <text x="48" y="84" font-size="13" class="svg-muted">Deviations (zeroed)</text>
+            <svg class="diagram-svg" width="100%" viewBox="0 0 1200 240" role="img" aria-label="Empirical epic comparison across 3 sprints with controlled amnesia: Vanilla with real remediation costs about 1.97 dollars and 11 minutes 36 seconds retaining 1 residual deviation, 3 retroactive docs and zero Goldfish reviews; Aegis Helium v3 costs 4.35 dollars and 26 minutes 4 seconds with 5 of 5 oracle pass, zero deviations across 22 Clean Code rules, 32 tests, 4 continuous living docs and 100 percent Neon Goldfish gates">
+              <rect x="24" y="16" width="560" height="208" rx="16" fill="var(--color-paper-2)" stroke="var(--color-rule)" stroke-width="1"/>
+              <text x="48" y="48" font-size="16" font-weight="600" class="svg-ink">Vanilla + Real Remediation (3-Sprint Epic)</text>
+              <text x="48" y="84" font-size="13" class="svg-muted">Correctness (Oracle)</text>
               <rect x="235" y="70" width="210" height="18" rx="6" fill="var(--color-success)"/>
-              <text x="457" y="84" font-size="13" font-weight="500" fill="var(--color-success)">-23.1%</text>
-              <text x="48" y="118" font-size="13" class="svg-muted">Test coverage</text>
-              <rect x="235" y="104" width="44" height="18" rx="6" fill="var(--color-success)"/>
-              <text x="291" y="118" font-size="13" font-weight="500" fill="var(--color-success)">+6.3%</text>
-              <text x="48" y="152" font-size="13" class="svg-muted">Machine time</text>
-              <rect x="235" y="138" width="128" height="18" rx="6" fill="var(--color-accent)"/>
-              <text x="375" y="152" font-size="13" font-weight="500" class="svg-ink">+88.9%</text>
-              <text x="48" y="186" font-size="13" class="svg-muted">API cost</text>
-              <rect x="235" y="172" width="175" height="18" rx="6" fill="var(--color-accent)"/>
-              <text x="422" y="186" font-size="13" font-weight="500" class="svg-ink">+138.8%</text>
+              <text x="457" y="84" font-size="13" font-weight="500" fill="var(--color-success)">5 / 5 PASS</text>
+              <text x="48" y="116" font-size="13" class="svg-muted">Clean Code (22 rules)</text>
+              <rect x="235" y="102" width="150" height="18" rx="6" fill="var(--color-accent)"/>
+              <text x="397" y="116" font-size="13" font-weight="500" class="svg-ink">12 → 1 residual (R6)</text>
+              <text x="48" y="148" font-size="13" class="svg-muted">API Cost (Epic)</text>
+              <rect x="235" y="134" width="96" height="18" rx="6" fill="var(--color-rule)"/>
+              <text x="343" y="148" font-size="13" font-weight="500" class="svg-ink">~US$ 1.97 (11m36s)</text>
+              <text x="48" y="180" font-size="13" class="svg-muted">SDD &amp; Cold Review</text>
+              <text x="235" y="180" font-size="13" class="svg-muted">3 retroactive docs · 0 Goldfish · manual triage</text>
 
-              <rect x="616" y="16" width="560" height="194" rx="16" fill="var(--color-paper-2)" stroke="var(--color-rule)" stroke-width="1"/>
-              <text x="640" y="48" font-size="16" font-weight="500" class="svg-ink">Scenario 2: 3-Issue Epic (Aegis vs. Pure Normal)</text>
-              <text x="640" y="84" font-size="13" class="svg-muted">Deviations (zeroed)</text>
+              <rect x="616" y="16" width="560" height="208" rx="16" fill="var(--color-paper-2)" stroke="var(--color-success)" stroke-width="1.5"/>
+              <text x="640" y="48" font-size="16" font-weight="600" class="svg-ink">Aegis Harness v2.4.0 — Helium v3 (Pass 1)</text>
+              <text x="640" y="84" font-size="13" class="svg-muted">Correctness (Oracle)</text>
               <rect x="827" y="70" width="210" height="18" rx="6" fill="var(--color-success)"/>
-              <text x="1049" y="84" font-size="13" font-weight="500" fill="var(--color-success)">-14.1%</text>
-              <text x="640" y="118" font-size="13" class="svg-muted">Test coverage</text>
-              <rect x="827" y="104" width="115" height="18" rx="6" fill="var(--color-success)"/>
-              <text x="954" y="118" font-size="13" font-weight="500" fill="var(--color-success)">+38.5%</text>
-              <text x="640" y="152" font-size="13" class="svg-muted">Machine time</text>
-              <rect x="827" y="138" width="180" height="18" rx="6" fill="var(--color-accent)"/>
-              <text x="1019" y="152" font-size="13" font-weight="500" class="svg-ink">+170.6%</text>
-              <text x="640" y="186" font-size="13" class="svg-muted">API cost</text>
-              <rect x="827" y="172" width="225" height="18" rx="6" fill="var(--color-accent)"/>
-              <text x="1064" y="186" font-size="13" font-weight="500" class="svg-ink">+258.5%</text>
+              <text x="1049" y="84" font-size="13" font-weight="500" fill="var(--color-success)">5 / 5 PASS</text>
+              <text x="640" y="116" font-size="13" class="svg-muted">Clean Code (22 rules)</text>
+              <rect x="827" y="102" width="210" height="18" rx="6" fill="var(--color-success)"/>
+              <text x="1049" y="116" font-size="13" font-weight="500" fill="var(--color-success)">0 deviations</text>
+              <text x="640" y="148" font-size="13" class="svg-muted">API Cost (Epic)</text>
+              <rect x="827" y="134" width="180" height="18" rx="6" fill="var(--color-accent)"/>
+              <text x="1019" y="148" font-size="13" font-weight="500" class="svg-ink">US$ 4.35 (26m04s)</text>
+              <text x="640" y="180" font-size="13" class="svg-muted">SDD &amp; Cold Review</text>
+              <text x="827" y="180" font-size="13" font-weight="500" fill="var(--color-success)">4 living docs · 32 tests · 100% Neon Goldfish</text>
             </svg>
           </div>
         </section>
 
-        <!-- SLIDE 14: EMPIRICAL ROI — AEGIS VS. NORMAL FLOW + LLM REVIEW (100% MEASURED) -->
-        <section class="slide" role="tabpanel" id="slide-15" aria-labelledby="tab-15" data-title="Empirical ROI: Aegis vs. Normal Flow + Review (%)" hidden>
+        <!-- SLIDE 15: OPERATING REGIME — SYNCHRONOUS (1 ISSUE) VS. ASYNCHRONOUS (EPICS) -->
+        <section class="slide" role="tabpanel" id="slide-15" aria-labelledby="tab-15" data-title="Operating Regime: Epics and TCO Curve" hidden>
           <div class="slide-header">
-            <h2 class="slide-title">Empirical ROI: Aegis vs. Normal Flow + LLM Review (%)</h2>
-            <p class="slide-lead">Real machine measurement (zero inferred human cost): even after LLM code review in Normal Flow, 7.7% to 9.0% deterministic deviations remain — and on independent issues Aegis nearly breaks even on time (+8.1%).</p>
+            <h2 class="slide-title">The Hidden Cost: 1 Sync Issue vs. Epic Planning</h2>
+            <p class="slide-lead">Without fixing any salary: the API delta (+US$ 2.38/epic) is small, but waiting on 1 issue at a time turns machine latency into human idle time. In epics, the human actively leads all planning, switches tasks during async BUILD, and approves the final delivery.</p>
           </div>
 
           <div class="diagram-well">
-            <svg class="diagram-svg" width="100%" viewBox="0 0 1200 226" role="img" aria-label="Measured percentage comparison of Aegis versus Normal Flow with LLM review: on independent issues deviations minus 9.0 percent, tests plus 6.3 percent, machine time plus 8.1 percent and API cost plus 33.1 percent; on a 3-issue epic deviations minus 7.7 percent, tests plus 28.6 percent, machine time plus 109.9 percent and API cost plus 158.4 percent">
-              <rect x="24" y="16" width="560" height="194" rx="16" fill="var(--color-paper-2)" stroke="var(--color-rule)" stroke-width="1"/>
-              <text x="48" y="48" font-size="16" font-weight="500" class="svg-ink">Scenario 1: Independent Issues (Aegis vs. Normal + Review)</text>
-              <text x="48" y="84" font-size="13" class="svg-muted">Deviations (zeroed)</text>
-              <rect x="235" y="70" width="210" height="18" rx="6" fill="var(--color-success)"/>
-              <text x="457" y="84" font-size="13" font-weight="500" fill="var(--color-success)">-9.0%</text>
-              <text x="48" y="118" font-size="13" class="svg-muted">Test coverage</text>
-              <rect x="235" y="104" width="44" height="18" rx="6" fill="var(--color-success)"/>
-              <text x="291" y="118" font-size="13" font-weight="500" fill="var(--color-success)">+6.3%</text>
-              <text x="48" y="152" font-size="13" class="svg-muted">Machine time</text>
-              <rect x="235" y="138" width="38" height="18" rx="6" fill="var(--color-accent)"/>
-              <text x="285" y="152" font-size="13" font-weight="500" class="svg-ink">+8.1%</text>
-              <text x="48" y="186" font-size="13" class="svg-muted">API cost</text>
-              <rect x="235" y="172" width="84" height="18" rx="6" fill="var(--color-accent)"/>
-              <text x="331" y="186" font-size="13" font-weight="500" class="svg-ink">+33.1%</text>
+            <svg class="diagram-svg" width="100%" viewBox="0 0 1200 248" role="img" aria-label="Parametric TCO curve versus developer hourly rate without fixing any salary: in synchronous single-issue mode with active waiting, TCO rises steeply with hourly rate; in asynchronous epic mode with Aegis, the human actively participates in planning and approves the final implementation while BUILD runs in background, keeping TCO low and below Vanilla with manual triage">
+              <rect x="24" y="14" width="660" height="220" rx="16" fill="var(--color-paper-2)" stroke="var(--color-rule)" stroke-width="1"/>
+              <text x="48" y="42" font-size="15" font-weight="600" class="svg-ink">Parametric TCO Curve (API + Human Time — No Fixed Salary)</text>
+              <line x1="88" y1="196" x2="648" y2="196" stroke="var(--color-muted)" stroke-width="1.5"/>
+              <line x1="88" y1="62" x2="88" y2="196" stroke="var(--color-muted)" stroke-width="1.5"/>
+              <text x="368" y="220" text-anchor="middle" font-size="12.5" class="svg-muted">Engineer hourly rate (any company / seniority / currency) →</text>
+              <text x="44" y="132" text-anchor="middle" font-size="12" class="svg-muted" transform="rotate(-90 44 132)">Total TCO</text>
 
-              <rect x="616" y="16" width="560" height="194" rx="16" fill="var(--color-paper-2)" stroke="var(--color-rule)" stroke-width="1"/>
-              <text x="640" y="48" font-size="16" font-weight="500" class="svg-ink">Scenario 2: 3-Issue Epic (Aegis vs. Normal + Review)</text>
-              <text x="640" y="84" font-size="13" class="svg-muted">Deviations (zeroed)</text>
-              <rect x="827" y="70" width="210" height="18" rx="6" fill="var(--color-success)"/>
-              <text x="1049" y="84" font-size="13" font-weight="500" fill="var(--color-success)">-7.7%</text>
-              <text x="640" y="118" font-size="13" class="svg-muted">Test coverage</text>
-              <rect x="827" y="104" width="95" height="18" rx="6" fill="var(--color-success)"/>
-              <text x="934" y="118" font-size="13" font-weight="500" fill="var(--color-success)">+28.6%</text>
-              <text x="640" y="152" font-size="13" class="svg-muted">Machine time</text>
-              <rect x="827" y="138" width="138" height="18" rx="6" fill="var(--color-accent)"/>
-              <text x="977" y="152" font-size="13" font-weight="500" class="svg-ink">+109.9%</text>
-              <text x="640" y="186" font-size="13" class="svg-muted">API cost</text>
-              <rect x="827" y="172" width="175" height="18" rx="6" fill="var(--color-accent)"/>
-              <text x="1014" y="186" font-size="13" font-weight="500" class="svg-ink">+158.4%</text>
+              <line x1="94" y1="180" x2="632" y2="72" stroke="var(--color-accent)" stroke-width="3" stroke-dasharray="7 5"/>
+              <text x="430" y="84" font-size="12.5" font-weight="600" class="svg-ink">1 Sync Issue (dev waiting)</text>
+
+              <line x1="94" y1="188" x2="632" y2="108" stroke="var(--color-muted)" stroke-width="2.5"/>
+              <text x="420" y="124" font-size="12.5" class="svg-muted">Vanilla + manual triage/PR review</text>
+
+              <line x1="94" y1="176" x2="632" y2="152" stroke="var(--color-success)" stroke-width="3.5"/>
+              <text x="405" y="172" font-size="12.5" font-weight="600" fill="var(--color-success)">Aegis in Epics (async BUILD)</text>
+
+              <circle cx="176" cy="172" r="5" fill="var(--color-success)"/>
+              <text x="188" y="166" font-size="11.5" fill="var(--color-success)">Fast break-even (+US$ 2.38 API)</text>
+
+              <rect x="708" y="14" width="468" height="220" rx="16" fill="var(--color-paper-2)" stroke="var(--color-rule)" stroke-width="1"/>
+              <text x="732" y="44" font-size="15" font-weight="600" class="svg-ink">How Epic Planning Offsets Human Latency Cost</text>
+              <text x="732" y="78" font-size="13" font-weight="600" fill="var(--color-success)">1. Active Human Planning (DEFINE + PLAN)</text>
+              <text x="732" y="98" font-size="12.5" class="svg-muted">Human leads requirements, Confidence &gt;= 95% and slicing.</text>
+              <text x="732" y="130" font-size="13" font-weight="600" fill="var(--color-success)">2. Async Background Execution (BUILD + VERIFY)</text>
+              <text x="732" y="150" font-size="12.5" class="svg-muted">Aegis runs the epic on rails while the dev works on another task.</text>
+              <text x="732" y="182" font-size="13" font-weight="600" fill="var(--color-success)">3. Audited Final Approval (REVIEW + SHIP)</text>
+              <text x="732" y="202" font-size="12.5" class="svg-muted">Human approves verified code (0 deviations + Neon Goldfish).</text>
             </svg>
           </div>
         </section>
