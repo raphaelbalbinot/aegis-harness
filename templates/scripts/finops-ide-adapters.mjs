@@ -784,16 +784,53 @@ export function readActiveSessionContextWindow(options = {}) {
   return { sessionId: latest.id, host: discovered.host, model: turn.model, contextTokens: turn.contextTokens, antigravityModel31Bug: bug31 };
 }
 
-function evaluateReviewInspection({ host, sessionId, inspection, records = [] }) {
+function normalizeModelId(modelName) {
+  return String(modelName ?? '').trim().toLowerCase();
+}
+
+function resolveParentSessionModel({ host, sessionId, options }) {
+  const explicitParent = String(options.parentModel ?? '').trim();
+  if (explicitParent) return explicitParent;
+  if (!options.rootDir) return '';
+  const discovered = discoverIdeSessions({
+    ...options,
+    repoRoot: options.rootDir,
+    host,
+    preferFull: true,
+    maxMatches: 4,
+    maxCandidates: MAX_ACTIVE_SESSION_PROBES,
+  });
+  if (!discovered.supported) return '';
+  for (const conv of discovered.conversations) {
+    if (conv.id === sessionId) continue;
+    const steps = parseIdeSessionSteps({ host: discovered.host, filePath: conv.filePath });
+    const { model } = findLatestNonZeroStepContext(steps);
+    if (normalizeModelId(model)) return model;
+  }
+  return '';
+}
+
+function evaluateGoldfishModel(goldfishModel, parentModel) {
+  const normalizedParent = normalizeModelId(parentModel);
+  if (normalizedParent) {
+    if (normalizeModelId(goldfishModel) === normalizedParent) return null;
+    return { ok: false, reason: `2º Goldfish bloqueado: modelo (${goldfishModel}) divergiu da sessão principal (${parentModel}).` };
+  }
+  if (isFastExecutionModel(goldfishModel)) {
+    return { ok: false, reason: `2º Goldfish bloqueado em modelo rápido/mini (${goldfishModel}).` };
+  }
+  return null;
+}
+
+function evaluateReviewInspection({ host, sessionId, inspection, records = [], parentModel = '' }) {
   if (!inspection.readDossier && !inspection.lastModel && !inspection.verdictText) {
     const schemaOutcome = evaluateUnknownSchemaFallback({ host, sessionId, records });
     if (schemaOutcome) return schemaOutcome;
   }
   if (!inspection.readDossier) return { ok: false, reason: `Sessão ${host}:${sessionId} não leu scratch/review_prompt.md.` };
   if (!inspection.lastModel) return { ok: false, reason: `Modelo não identificado na sessão ${host}:${sessionId}.` };
-  if (isFastExecutionModel(inspection.lastModel)) {
-    return { ok: false, reason: `2º Goldfish bloqueado em modelo rápido/mini (${inspection.lastModel}).` };
-  }
+  const modelBlock = evaluateGoldfishModel(inspection.lastModel, parentModel);
+  if (modelBlock) return modelBlock;
   if (!hasCleanApprovedVerdict(inspection.verdictText)) {
     return { ok: false, reason: `Veredito final de ${host}:${sessionId} não contém APROVADO/APPROVED limpo (ou contém REPROVADO/REJECTED).` };
   }
@@ -808,7 +845,7 @@ function evaluateReviewInspection({ host, sessionId, inspection, records = [] })
 
 /**
  * Verifica de forma 100% síncrona e 0-token uma sessão de revisão Goldfish em qualquer host suportado (BDD-04, BDD-04b, GF-02).
- * @param {{ host?: string; sessionId?: string; rootDir?: string; dossierTs?: number | string; brainDir?: string; claudeDir?: string; codexDir?: string; opencodeDir?: string; clockSkewMs?: number }} [options]
+ * @param {{ host?: string; sessionId?: string; rootDir?: string; parentModel?: string; dossierTs?: number | string; brainDir?: string; claudeDir?: string; codexDir?: string; opencodeDir?: string; clockSkewMs?: number }} [options]
  * @returns {{ ok: boolean; verifier?: string; model?: string; reason?: string; antigravityModel31Bug?: { detected: boolean; offendingModels: string[]; recommendation: string } }}
  */
 export function verifyHostReviewSession(options = {}) {
@@ -830,5 +867,6 @@ export function verifyHostReviewSession(options = {}) {
   }
   const records = loadRecordsForReviewFiles(host, sessionFiles);
   const inspection = inspectSessionRecords(records);
-  return evaluateReviewInspection({ host, sessionId, inspection, records });
+  const parentModel = resolveParentSessionModel({ host, sessionId, options });
+  return evaluateReviewInspection({ host, sessionId, inspection, records, parentModel });
 }

@@ -398,6 +398,7 @@ function dispatchGoldfishCheck(opts) {
       host: opts.host,
       sessionId: opts.subagentId,
       rootDir: opts.root,
+      parentModel: opts.parentModel,
       dossierTs: opts.dossierTs,
       brainDir: opts.brainDir,
       claudeDir: opts.claudeDir,
@@ -413,7 +414,7 @@ function dispatchGoldfishCheck(opts) {
 
 /**
  * Verifica de forma 100% síncrona a execução real do 2º Portão Goldfish e grava `goldfishApprovedAt` no carimbo (BDD-08, BDD-08b, GF-02).
- * @param {{ rootDir?: string; subagentId?: string; host?: string; verdictFile?: string; brainDir?: string; claudeDir?: string; codexDir?: string; opencodeDir?: string }} [options]
+ * @param {{ rootDir?: string; subagentId?: string; host?: string; parentModel?: string; verdictFile?: string; brainDir?: string; claudeDir?: string; codexDir?: string; opencodeDir?: string }} [options]
  * @returns {{ ok: boolean; reason?: string; verifier?: string; model?: string; dossierHash?: string }}
  */
 export function verifyGoldfishVerdict(options = {}) {

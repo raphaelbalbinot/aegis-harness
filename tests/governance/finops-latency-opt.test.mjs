@@ -511,8 +511,8 @@ describe('FinOps & Latency Optimization — Grouped Commands, Semantic Goldfish 
     fs.writeFileSync(
       path.join(goodLogs, 'transcript.jsonl'),
       [
-        JSON.stringify({ source: 'MODEL', type: 'PLANNER_RESPONSE', model: 'gemini-3.1-pro', tool_calls: [{ name: 'read_file', args: { Path: 'scratch/review_prompt.md' } }] }),
-        JSON.stringify({ source: 'MODEL', type: 'PLANNER_RESPONSE', model: 'gemini-3.1-pro', content: 'Auditoria concluída. APROVADO' }),
+        JSON.stringify({ source: 'MODEL', type: 'PLANNER_RESPONSE', model: 'gemini-3.1-pro-preview', tool_calls: [{ name: 'read_file', args: { Path: 'scratch/review_prompt.md' } }] }),
+        JSON.stringify({ source: 'MODEL', type: 'PLANNER_RESPONSE', model: 'gemini-3.1-pro-preview', content: 'Auditoria concluída. APROVADO' }),
       ].join('\n'),
       'utf8',
     );
@@ -785,5 +785,103 @@ describe('FinOps & Latency Optimization — Grouped Commands, Semantic Goldfish 
     assert.match(issueWfRoot, /flashContextLimitTokens/);
     assert.equal(issueWfRoot.replaceAll('templates/scripts/', '.agents/scripts/'), issueWfTpl);
     assert.equal(checkRuleFilesBudget(REPO_ROOT).ok, true);
+
+    // 5. Comparação relativa do modelo Goldfish com a sessão principal (parentModel + BDD-02b agnóstico de regex + GF-01 anti-self-selection)
+    const parentRepo = seedFactory.clone('aegis-gf-parent-');
+    const parentCanonicalRepo = fs.realpathSync.native(parentRepo);
+    const parentBrainDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-gf-parent-brain-'));
+    extraTempDirs.push(parentBrainDir);
+
+    const gfId = 'gf-helium-relative';
+    const gfLogs = path.join(parentBrainDir, gfId, '.system_generated', 'logs');
+    fs.mkdirSync(gfLogs, { recursive: true });
+    const gfTranscriptPath = path.join(gfLogs, 'transcript.jsonl');
+    fs.writeFileSync(
+      gfTranscriptPath,
+      [
+        JSON.stringify({ step_index: 0, type: 'USER_INPUT', content: `Workspace: ${parentCanonicalRepo}` }),
+        JSON.stringify({ source: 'MODEL', type: 'PLANNER_RESPONSE', model: 'gemini-helium-medium', input_tokens: 500, output_tokens: 50, tool_calls: [{ name: 'read_file', args: { Path: 'scratch/review_prompt.md' } }] }),
+        JSON.stringify({ source: 'MODEL', type: 'PLANNER_RESPONSE', model: 'gemini-helium-medium', input_tokens: 600, output_tokens: 80, content: 'Auditoria concluída. APROVADO' }),
+      ].join('\n'),
+      'utf8',
+    );
+
+    // BDD-01: parentModel igual ao modelo rápido do Goldfish -> ok: true (respeitou Model: "inherit")
+    const sameFastRes = verifyHostReviewSession({
+      host: 'antigravity', sessionId: gfId, brainDir: parentBrainDir, parentModel: 'gemini-helium-medium',
+    });
+    assert.equal(sameFastRes.ok, true);
+    assert.equal(sameFastRes.model, 'gemini-helium-medium');
+
+    // BDD-02: parentModel diferente do modelo do Goldfish -> ok: false citando parentModel
+    const downgradeRes = verifyHostReviewSession({
+      host: 'antigravity', sessionId: gfId, brainDir: parentBrainDir, parentModel: 'gemini-4-neon-medium',
+    });
+    assert.equal(downgradeRes.ok, false);
+    assert.match(downgradeRes.reason ?? '', /divergiu.*gemini-4-neon-medium/i);
+
+    // BDD-02b: divergência com nome arbitrário (zero dependência de regex flash/helium/mini)
+    const futureGfId = 'gf-future-codename';
+    const futureLogs = path.join(parentBrainDir, futureGfId, '.system_generated', 'logs');
+    fs.mkdirSync(futureLogs, { recursive: true });
+    fs.writeFileSync(
+      path.join(futureLogs, 'transcript.jsonl'),
+      [
+        JSON.stringify({ source: 'MODEL', type: 'PLANNER_RESPONSE', model: 'gemini-future-codename', tool_calls: [{ name: 'read_file', args: { Path: 'scratch/review_prompt.md' } }] }),
+        JSON.stringify({ source: 'MODEL', type: 'PLANNER_RESPONSE', model: 'gemini-future-codename', content: 'Auditoria concluída. APROVADO' }),
+      ].join('\n'),
+      'utf8',
+    );
+    const arbitraryDivergence = verifyHostReviewSession({
+      host: 'antigravity', sessionId: futureGfId, brainDir: parentBrainDir, parentModel: 'gemini-4-neon-medium',
+    });
+    assert.equal(arbitraryDivergence.ok, false, 'Deve bloquear divergência mesmo quando o modelo não casa com regex flash/mini');
+    assert.match(arbitraryDivergence.reason ?? '', /gemini-future-codename.*divergiu.*gemini-4-neon-medium/i);
+    const arbitraryMatch = verifyHostReviewSession({
+      host: 'antigravity', sessionId: futureGfId, brainDir: parentBrainDir, parentModel: 'gemini-future-codename',
+    });
+    assert.equal(arbitraryMatch.ok, true, 'Deve aprovar quando o codinome futuro coincide com parentModel');
+
+    // BDD-03: sem parentModel (ou espaços) e sem rootDir -> fallback seguro bloqueando modelo rápido/mini
+    const noParentRes = verifyHostReviewSession({ host: 'antigravity', sessionId: gfId, brainDir: parentBrainDir });
+    assert.equal(noParentRes.ok, false);
+    assert.match(noParentRes.reason ?? '', /modelo r[aá]pido\/mini/i);
+    const blankParentRes = verifyHostReviewSession({ host: 'antigravity', sessionId: gfId, brainDir: parentBrainDir, parentModel: '   ' });
+    assert.equal(blankParentRes.ok, false);
+    assert.match(blankParentRes.reason ?? '', /modelo r[aá]pido\/mini/i);
+
+    // BDD-04 (GF-01 anti-self-selection): sessão principal mais antiga em neon + Goldfish mais recente em helium -> deve excluir gfId e bloquear
+    const parentId = 'parent-session-main';
+    const parentLogs = path.join(parentBrainDir, parentId, '.system_generated', 'logs');
+    fs.mkdirSync(parentLogs, { recursive: true });
+    const parentTranscriptPath = path.join(parentLogs, 'transcript_full.jsonl');
+    const writeParentSession = (modelName, ageOffsetMs) => {
+      fs.writeFileSync(
+        parentTranscriptPath,
+        [
+          JSON.stringify({ step_index: 0, type: 'USER_INPUT', content: `Workspace: ${parentCanonicalRepo}` }),
+          JSON.stringify({ step_index: 1, source: 'MODEL', type: 'PLANNER_RESPONSE', model: modelName, input_tokens: 4000, cache_read_tokens: 1000, output_tokens: 200 }),
+        ].join('\n'),
+        'utf8',
+      );
+      const targetTime = new Date(Date.now() + ageOffsetMs);
+      fs.utimesSync(parentTranscriptPath, targetTime, targetTime);
+    };
+
+    writeParentSession('gemini-4-neon-medium', -10000);
+    const newerTime = new Date(Date.now() + 5000);
+    fs.utimesSync(gfTranscriptPath, newerTime, newerTime);
+    const autoDowngrade = verifyHostReviewSession({
+      host: 'antigravity', sessionId: gfId, rootDir: parentRepo, brainDir: parentBrainDir,
+    });
+    assert.equal(autoDowngrade.ok, false, 'GF-01: deve excluir o próprio gfId e detectar parentModel neon mais antigo');
+    assert.match(autoDowngrade.reason ?? '', /divergiu.*gemini-4-neon-medium/i);
+
+    // Quando a sessão principal também está em gemini-helium-medium -> aprovar (ok: true)
+    writeParentSession('gemini-helium-medium', -10000);
+    const autoSameFast = verifyHostReviewSession({
+      host: 'antigravity', sessionId: gfId, rootDir: parentRepo, brainDir: parentBrainDir,
+    });
+    assert.equal(autoSameFast.ok, true, 'Deve aprovar quando a sessão principal auto-descoberta usa o mesmo modelo rápido');
   });
 });
