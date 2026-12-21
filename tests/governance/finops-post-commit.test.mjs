@@ -194,6 +194,31 @@ describe('FinOps Post-Commit Watermark Auto-Recorder & Zero-Amend Integrity (GF-
     assert.equal(r3.skipped, false);
     assert.equal(r3.metrics.calls, 1);
     assert.equal(r3.metrics.inputTokens, 12000);
+
+    // Regressão: subagentes descobertos em depth: 0 (filho antes do pai, pai -> builder -> goldfish, e filho sem delta ignorado)
+    const builderId = '00000000-1111-2222-3333-444444444444';
+    const goldfishId = 'ffffffff-eeee-dddd-cccc-bbbbbbbbbbbb';
+    const idleChildId = '99999999-8888-7777-6666-555555555555';
+    const t4 = new Date(Date.now() + 12000).toISOString();
+    writeTranscript(brainDir, 'conv-parent-depth0', [
+      { step_index: 0, type: 'USER_INPUT', created_at: t4, content: `Repo: ${repo}` },
+      { ...modelStep(1, t4, { input: 5000, output: 500 }), tool_calls: [{ name: 'invoke_subagent', result: `{"conversationId":"${builderId}"}` }, { name: 'invoke_subagent', result: `{"conversationId":"${idleChildId}"}` }] },
+    ]);
+    writeTranscript(brainDir, builderId, [
+      { step_index: 0, type: 'USER_INPUT', created_at: t4, content: `Repo: ${repo}` },
+      { ...modelStep(1, t4, { input: 7000, output: 700 }), tool_calls: [{ name: 'invoke_subagent', result: `{"conversationId":"${goldfishId}"}` }] },
+    ]);
+    writeTranscript(brainDir, goldfishId, [
+      { step_index: 0, type: 'USER_INPUT', created_at: t4, content: `Repo: ${repo}` },
+      modelStep(1, t4, { input: 3000, output: 300 }),
+    ]);
+    writeTranscript(brainDir, idleChildId, []);
+
+    makeCommit(repo, { fileName: 's4.txt', content: '4', message: 'feat: depth0 nested subagents C4' });
+    const r4 = await runPostCommitFinOpsRecorder({ repoRoot: repo, brainDir, noAutoSync: true, recordFn: recordFinOpsHistory });
+    assert.equal(r4.skipped, false);
+    assert.equal(r4.metrics.calls, 3);
+    assert.equal(r4.metrics.subagents, 2);
   });
 
   it('Commit sem delta não polui histórico; idempotência e AEGIS_POST_COMMIT_ACTIVE bloqueiam loop (GF-01)', async () => {

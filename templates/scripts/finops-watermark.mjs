@@ -201,25 +201,30 @@ function filterDeltaSteps({ steps, prevWatermark, initialCutoffMs }) {
 
 function walkDeltaQueue({ conversationIds, brainDir, watermarks, initialCutoffMs }) {
   const visited = new Set();
-  const trackedChildConversationIds = new Set();
+  const conversationsWithDelta = new Set();
+  const discoveredChildIds = new Set();
   const nextWatermarks = Object.assign(Object.create(null), watermarks);
   const allDeltaSteps = [];
-  const queue = conversationIds.map((id) => ({ id, depth: 0 }));
+  const queue = [...conversationIds];
   const nowIso = new Date().toISOString();
   while (queue.length > 0) {
-    const current = queue.shift();
-    if (!current || visited.has(current.id)) continue;
-    visited.add(current.id);
-    const fullSteps = parseTranscriptLines(resolveAntigravityTranscriptPath(brainDir, current.id));
-    const prevIdx = Number.isInteger(watermarks[current.id]?.lastStepIndex) ? watermarks[current.id].lastStepIndex : -1;
+    const currentId = queue.shift();
+    if (!currentId || visited.has(currentId)) continue;
+    visited.add(currentId);
+    const fullSteps = parseTranscriptLines(resolveAntigravityTranscriptPath(brainDir, currentId));
+    const prevIdx = Number.isInteger(watermarks[currentId]?.lastStepIndex) ? watermarks[currentId].lastStepIndex : -1;
     const { deltaSteps, maxStepIndex } = filterDeltaSteps({ steps: fullSteps, prevWatermark: prevIdx, initialCutoffMs });
-    if (current.depth > 0 && deltaSteps.length > 0) trackedChildConversationIds.add(current.id);
-    if (maxStepIndex >= 0) nextWatermarks[current.id] = { lastStepIndex: maxStepIndex, updatedAt: nowIso };
+    if (deltaSteps.length > 0) conversationsWithDelta.add(currentId);
+    if (maxStepIndex >= 0) nextWatermarks[currentId] = { lastStepIndex: maxStepIndex, updatedAt: nowIso };
     allDeltaSteps.push(...deltaSteps);
     for (const childId of extractChildConversationIds(fullSteps)) {
-      if (!visited.has(childId)) queue.push({ id: childId, depth: current.depth + 1 });
+      discoveredChildIds.add(childId);
+      if (!visited.has(childId)) queue.push(childId);
     }
   }
+  const trackedChildConversationIds = new Set(
+    [...discoveredChildIds].filter((childId) => conversationsWithDelta.has(childId)),
+  );
   return { allDeltaSteps, trackedChildConversationIds, nextWatermarks };
 }
 
