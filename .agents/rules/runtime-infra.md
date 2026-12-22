@@ -13,3 +13,6 @@ Carregue este módulo sempre que tocar em APIs, workers, subprocessos, bancos de
 3. **Limpeza Determinística & Desligamento Gracioso:** remova arquivos temporários (ex.: mídia, áudio, uploads) em bloco `finally` e trate sinais `SIGTERM`/`SIGINT`.
 4. **Atualização da Arquitetura:** mudanças estruturais de contrato, schema ou fronteira de módulo devem atualizar `docs/ARCHITECTURE.md` (ou ADR curto) antes da implementação.
 5. **Heterogeneidade de Escopo:** se uma demanda cruzar `> 2` eixos não triviais ou misturar Infra com UI/Domínio, proponha desmembramento em issues atômicas.
+6. **Idempotência em Mutações Críticas:** exija `Idempotency-Key` (ou chave natural única) em webhooks, pagamentos, jobs e endpoints de escrita sujeitos a reentrega.
+7. **Timeouts & Retry Seguro:** toda chamada HTTP/RPC externa deve definir timeout explícito e, quando retentável, usar *backoff* exponencial com *jitter* e limite máximo de tentativas.
+8. **Cache em Memória Delimitado:** todo cache local/in-process deve declarar TTL explícito e teto máximo de entradas (LRU) para prevenir *memory leak* e OOM.
