@@ -6,7 +6,7 @@ description: Regras de segurança Shift-Left, Threat Model (THREAT_MODEL.md), au
 <!-- aegis:managed — NÃO edite diretamente; grave customizações do projeto e /learn em .agents/rules/project-*.md -->
 # 🛡️ Regras Modulares — Segurança Shift-Left & Threat Model
 
-Carregue este módulo sempre que `templates/scripts/blast-radius.mjs` indicar `securitySurfaceTouched: true` (auth, OIDC, APIs/webhooks, permissões, persistência multi-tenant, subprocessos ou pipelines de IA).
+Carregue este módulo sempre que `.agents/scripts/blast-radius.mjs` indicar `securitySurfaceTouched: true` (auth, OIDC, APIs/webhooks, permissões, persistência multi-tenant, subprocessos ou pipelines de IA).
 
 1. **Shift-Left & Auto-Imunização (`mantis-advise` + `audit-verify --sync-threat`):** consulte `workspace/kb/THREAT_MODEL.md`, mantenha o hash `<!-- aegis-surface-hash: ... -->` sincronizado ao abrir novas rotas/serviços (*Alarme de Porta Nova*) e cite nominalmente os IDs `TM-*` aplicáveis no fechamento.
 2. **Vacina Permanente (`Threat-to-Vaccine`):** toda nova ameaça `TM-*` (fora `TM-CORE-01..05`) identificada no dia a dia exige vínculo físico na coluna *Vacina Automática* com uma regra `rules/*.yml` (`ast-grep`) ou teste real em `tests/**` — o `audit-verify` bloqueia avisos apenas em texto.
