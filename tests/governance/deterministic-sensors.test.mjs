@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
@@ -20,6 +21,7 @@ import { verifyThreatSurfaceAndVaccines } from '../../templates/scripts/audit-ve
 import { checkLivingDocsHealth } from '../../templates/scripts/living-docs-check.mjs';
 import { auditMcpAndGovernanceConfigs } from '../../templates/scripts/mcp-config-audit.mjs';
 import { generateReviewDossier } from '../../templates/scripts/review.mjs';
+import { runRuntimeHealthProbes } from '../../templates/scripts/runtime-health-probe.mjs';
 import { analyzeTestDiffIntegrity, formatTestIntegrityDossierSection } from '../../templates/scripts/test-integrity-guard.mjs';
 import { createGitSeedFactory, removeTempDirSafe } from './helpers/git-seed.mjs';
 
@@ -405,7 +407,7 @@ describe('Sensores Determinísticos Transversais v2.2 (BDD-01..BDD-06 / GF-01..G
     assert.ok(threatRes.surfaceFiles.includes('.mcp.json'), 'Hash sincronizado deve cobrir .mcp.json criado por setupRecommendedMcps');
   });
 
-  it('BDD-02 (Issue #10): --upgrade não sobrescreve hash real divergente em THREAT_MODEL.md', () => {
+  it('BDD-02 (Issue #10): --upgrade não sobrescreve hash real divergente em THREAT_MODEL.md', async () => {
     const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-upg-divergent-'));
     tempDirs.push(repo);
     initGitRepo(repo);
@@ -591,6 +593,93 @@ describe('Sensores Determinísticos Transversais v2.2 (BDD-01..BDD-06 / GF-01..G
         }
       } finally {
         removeTempDirSafe(sandboxRepo);
+      }
+    }
+
+    // BDD-27a..c: Runtime Health Probes (skip silencioso, Anti-SSRF/CWE-78 fail-closed, 200 OK e 500 com cleanup)
+    {
+      const probeSandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-health-probe-'));
+      try {
+        // BDD-27a: skip silencioso quando healthProbes está ausente
+        const skippedRes = await runRuntimeHealthProbes(probeSandbox, {});
+        assert.equal(skippedRes.ok, true);
+        assert.equal(skippedRes.skipped, true);
+        assert.equal(skippedRes.securityViolation, false);
+
+        // BDD-27b: Anti-SSRF (169.254.169.254 / example.com) e CWE-78 (flag eval -e)
+        const ssrfRes = await runRuntimeHealthProbes(probeSandbox, {
+          healthProbes: {
+            probes: [
+              { url: 'http://169.254.169.254/latest/meta-data/' },
+              { url: 'https://example.com/health' },
+            ],
+          },
+        });
+        assert.equal(ssrfRes.ok, false);
+        assert.equal(ssrfRes.securityViolation, true);
+        assert.ok(ssrfRes.violations.length >= 2);
+
+        const cwe78Res = await runRuntimeHealthProbes(probeSandbox, {
+          healthProbes: {
+            startCommand: ['node', '-e', 'process.stdout.write("1")'],
+            probes: [{ url: 'http://127.0.0.1:9999/health' }],
+          },
+        });
+        assert.equal(cwe78Res.ok, false);
+        assert.equal(cwe78Res.securityViolation, true);
+        assert.match(cwe78Res.violations[0], /CWE-78/);
+
+        // BDD-27c: servidor HTTP fixture em porta efêmera (0), 200 OK + contains e 500 com cleanup
+        const getEphemeralPort = () => new Promise((resolve, reject) => {
+          const srv = net.createServer();
+          srv.listen(0, '127.0.0.1', () => {
+            const addr = srv.address();
+            const port = typeof addr === 'object' && addr ? addr.port : 0;
+            srv.close(() => resolve(port));
+          });
+          srv.on('error', reject);
+        });
+        const fixturePath = path.join(probeSandbox, 'health-fixture.mjs');
+        fs.writeFileSync(
+          fixturePath,
+          [
+            "import http from 'node:http';",
+            'const port = Number(process.argv[2] ?? 0);',
+            'const server = http.createServer((req, res) => {',
+            "  if (req.url === '/fail') { res.writeHead(500); res.end('boom'); return; }",
+            "  res.writeHead(200, { 'content-type': 'text/plain' });",
+            "  res.end('status: ok');",
+            '});',
+            "server.listen(port, '127.0.0.1');",
+          ].join('\n'),
+          'utf8',
+        );
+
+        const okPort = await getEphemeralPort();
+        const okRes = await runRuntimeHealthProbes(probeSandbox, {
+          healthProbes: {
+            startCommand: [process.execPath, fixturePath, String(okPort)],
+            readyTimeoutMs: 4000,
+            probes: [{ url: `http://127.0.0.1:${okPort}/health`, expectedStatus: 200, contains: 'ok' }],
+          },
+        });
+        assert.equal(okRes.ok, true, `Probe 200 OK deve passar: ${JSON.stringify(okRes)}`);
+        assert.equal(okRes.securityViolation, false);
+
+        const failPort = await getEphemeralPort();
+        const failRes = await runRuntimeHealthProbes(probeSandbox, {
+          healthProbes: {
+            startCommand: [process.execPath, fixturePath, String(failPort)],
+            readyTimeoutMs: 700,
+            probes: [{ url: `http://127.0.0.1:${failPort}/fail`, expectedStatus: 200 }],
+          },
+        });
+        assert.equal(failRes.ok, false);
+        assert.equal(failRes.securityViolation, false);
+        assert.equal(failRes.results[0].status, 500);
+        assert.match(String(failRes.results[0].error ?? ''), /500/);
+      } finally {
+        removeTempDirSafe(probeSandbox);
       }
     }
   });

@@ -473,7 +473,7 @@
 
           <div class="slide-header">
             <h2 class="slide-title">Validação na Esteira Automática</h2>
-            <p class="slide-lead">Máquina valida máquina: 12 portões, 22 regras limpas políglotas (10 stacks + cleanCodeProfile), sensor reativo Hallmark UI, Link 404 Guard e diagramas vivos, auditoria MCP e mutação diferencial nas 10 stacks em worktree isolado (os.tmpdir). Se falhar, volta para a Etapa 03.</p>
+            <p class="slide-lead">Máquina valida máquina: 12 portões, 22 regras limpas políglotas (10 stacks + cleanCodeProfile), micro-linter nativo de UI (ui-design-sensor), proteção anti-mock-faking/tautologias, memória prescritiva (docs/LESSONS.md), Link 404 Guard e diagramas vivos, auditoria MCP e mutação diferencial em worktree isolado. Se falhar, volta para a Etapa 03.</p>
           </div>
 
           <div class="diagram-well">
@@ -519,7 +519,8 @@
             <span class="tech-strip__label">Camada técnica</span>
             <span class="tech-tag">audit-verify.mjs</span>
             <span class="tech-tag">aegis-gate-runner.mjs</span>
-            <span class="tech-tag">hallmark-ui-sensor.mjs</span>
+            <span class="tech-tag">ui-design-sensor.mjs</span>
+            <span class="tech-tag">aegis-lessons.mjs</span>
             <span class="tech-tag">aegis-diagram-sources</span>
             <span class="tech-tag">worktree mutator</span>
             <span class="tech-tag">aegis-surface-hash</span>
@@ -689,7 +690,7 @@
 
               <rect x="1080" y="154" width="400" height="88" rx="14" fill="var(--color-paper)" stroke="var(--color-rule)" stroke-width="1.5"/>
               <text x="1280" y="192" text-anchor="middle" font-size="20" font-weight="500" class="svg-ink">4. Ecossistema (74 em 15 Hubs)</text>
-              <text x="1280" y="220" text-anchor="middle" font-size="14" class="svg-muted">Osmani, Mantis, Hallmark, Vercel/Impeccable, DBs</text>
+              <text x="1280" y="220" text-anchor="middle" font-size="14" class="svg-muted">Osmani, Mantis, DemoLab (gemini-frontend-design), DBs</text>
 
               <!-- Setas Nível 2 -> 5. Motores Determinísticos -->
               <line x1="260" y1="242" x2="260" y2="294" stroke="var(--color-accent)" stroke-width="2.5"/>
@@ -783,7 +784,7 @@
           <div class="cmd-well">
             <div>
               <code class="cmd-code" id="installCmd">node bin/init-harness.mjs --target ../meu-projeto --agent all --commit</code>
-              <p class="slide-caption">Via npx: <code>npx -y aegis-engineering-harness@latest --target . --agent all --commit</code> <em>(ou fixo <code>aegis-engineering-harness@2.4.0</code>; opt-in: <code>--with-finops</code>, <code>--with-hallmark</code>, <code>--with-mutation</code>, <code>--with-living-docs</code>, <code>--with-gitlab-ci</code>; núcleo + Mantis obrigatórios)</em></p>
+              <p class="slide-caption">Via npx: <code>npx -y aegis-engineering-harness@latest --target . --agent all --commit</code> <em>(ou fixo <code>aegis-engineering-harness@2.4.0</code>; opt-in: <code>--with-finops</code>, <code>--with-mutation</code>, <code>--with-living-docs</code>, <code>--with-gitlab-ci</code>; núcleo + Mantis + UI obrigatórios)</em></p>
             </div>
             <button class="btn btn--ghost" type="button" id="copyBtn">Copiar comando</button>
           </div>

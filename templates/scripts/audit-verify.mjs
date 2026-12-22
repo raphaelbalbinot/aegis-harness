@@ -35,6 +35,7 @@ import { checkLivingDocsHealth } from './living-docs-check.mjs';
 import { auditMcpAndGovernanceConfigs } from './mcp-config-audit.mjs';
 import { analyzeTestDiffIntegrity } from './test-integrity-guard.mjs';
 import { recordFrictionEvent } from './aegis-lessons.mjs';
+import { runRuntimeHealthProbes } from './runtime-health-probe.mjs';
 
 export { checkLivingDocsHealth, isOptionalModuleEnabled };
 
@@ -659,10 +660,32 @@ function assertWave0Sensors(sensors, { warnMode = false } = {}) {
   return warnCount;
 }
 
-function assertPostGateChecks({ repoRoot, sensors, mutationRes, perfWarnings = [], warnMode = false, warnCount = 0 }) {
+function buildProbeFailureViolations(probeRes) {
+  if (probeRes.securityViolation) {
+    return (probeRes.violations ?? []).map((msg) => ({
+      file: 'harness.config.json',
+      message: String(msg),
+      remediation: 'Use apenas URLs loopback (127.0.0.1/localhost/::1) e comandos sem metacaracteres ou flags eval (-e/--eval/-c/-p).',
+    }));
+  }
+  const failed = (probeRes.results ?? []).filter((r) => !r.ok).map((r) => ({
+    file: 'harness.config.json',
+    message: `Probe ${r.url} falhou (HTTP ${r.status}, esperado ${r.expectedStatus}): ${r.error ?? 'erro desconhecido'}`,
+    remediation: probeRes.stderr ? `Stderr do servidor: ${probeRes.stderr.slice(0, 300)}` : 'Verifique se o servidor inicia na porta esperada e responde HTTP 200.',
+  }));
+  return failed.length > 0 ? failed : [{ file: 'harness.config.json', message: 'Runtime health probe falhou.' }];
+}
+
+function assertPostGateChecks({ repoRoot, sensors, mutationRes, probeRes = SKIPPED_SENSOR_RESULT, perfWarnings = [], warnMode = false, warnCount = 0 }) {
   let totalWarnDeviations = warnCount;
   if (!mutationRes.ok) {
     emitRemediationList('differential_mutation_failed', mutationRes.violations, { warnMode });
+    totalWarnDeviations += 1;
+  }
+  if (!probeRes.ok) {
+    const isSecViolation = probeRes.securityViolation === true;
+    const eventName = isSecViolation ? 'runtime_health_probe_security_violation' : 'runtime_health_probe_failed';
+    emitRemediationList(eventName, buildProbeFailureViolations(probeRes), { warnMode: isSecViolation ? false : warnMode });
     totalWarnDeviations += 1;
   }
 
@@ -739,8 +762,11 @@ async function main() {
   const mutationRes = isOptionalModuleEnabled(config, 'mutation')
     ? runDifferentialMutationCheck({ repoRoot })
     : SKIPPED_SENSOR_RESULT;
+  const probeRes = config?.healthProbes
+    ? await runRuntimeHealthProbes(repoRoot, config)
+    : SKIPPED_SENSOR_RESULT;
   const { stampRecorded } = assertPostGateChecks({
-    repoRoot, sensors, mutationRes, perfWarnings, warnMode, warnCount: wave0Warns + warnFailures,
+    repoRoot, sensors, mutationRes, probeRes, perfWarnings, warnMode, warnCount: wave0Warns + warnFailures,
   });
   await maybePrepareReviewDossier({ argv: process.argv, repoRoot, stampRecorded, gates });
 }
