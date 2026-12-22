@@ -35,7 +35,7 @@ describe('Aegis Harness v2.4 — Skills Sync, Hubs, Multi-Stack & MCP Setup (BDD
     assert.ok(fs.existsSync(path.join(sharedDir, '.claude', 'agents', 'goldfish-auditor.md')), 'goldfish-auditor criado');
     assert.equal(fs.existsSync(path.join(sharedDir, 'scripts')), false, 'BDD-08: root scripts/ não deve ser criado por padrão');
     assert.ok(fs.existsSync(path.join(sharedDir, '.agents', 'scripts', 'audit-verify.mjs')), 'audit-verify.mjs instalado em .agents/scripts/');
-    assert.ok(fs.existsSync(path.join(sharedDir, '.agents', 'scripts', 'hallmark-ui-sensor.mjs')), 'hallmark-ui-sensor.mjs instalado em .agents/scripts/');
+    assert.ok(fs.existsSync(path.join(sharedDir, '.agents', 'scripts', 'ui-design-sensor.mjs')), 'ui-design-sensor.mjs instalado em .agents/scripts/');
     assert.ok(fs.existsSync(path.join(sharedDir, '.agents', 'scripts', 'scan-clean-code.mjs')), 'scan-clean-code.mjs instalado em .agents/scripts/');
     assert.ok(fs.existsSync(path.join(sharedDir, '.agents', 'scripts', 'clean-code-polyglot.mjs')), 'GF-06: clean-code-polyglot.mjs instalado em .agents/scripts/');
     assert.ok(fs.existsSync(path.join(sharedDir, '.agents', 'scripts', 'aegis-runtime-core.mjs')), 'GF-02: aegis-runtime-core.mjs instalado sem --with-finops');

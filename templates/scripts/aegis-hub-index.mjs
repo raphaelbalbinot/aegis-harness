@@ -30,7 +30,7 @@ export const NATIVE_AEGIS_HUB_NAMES = new Set([
   'deep-research',
   'egm-goldfish-review',
   'engineering-craft',
-  'hallmark',
+  'gemini-frontend-design',
   'mantis-meta-agent',
   'modern-web-guidance',
   'safe-anything',

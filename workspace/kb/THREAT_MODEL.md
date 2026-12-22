@@ -1,5 +1,5 @@
 KB_SNAPSHOT: UNPINNED
-<!-- aegis-surface-hash: 8460af63ff768694 -->
+<!-- aegis-surface-hash: ee0c8f3fea1a3dbe -->
 # 🛡️ Modelo de Ameaças Vivo (Living Threat Model) — Aegis Harness
 
 - **Projeto:** `aegis-harness`

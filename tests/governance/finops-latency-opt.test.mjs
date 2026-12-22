@@ -45,7 +45,7 @@ describe('FinOps & Latency Optimization — Grouped Commands, Semantic Goldfish 
         language: 'javascript',
         autoSyncStacks: false,
         enforcement: 'enforce',
-        modules: { finops: false, hallmark: false, mutation: false, livingDocs: false },
+        modules: { finops: false, mutation: false, livingDocs: false },
         gates: [{ name: 'Quick Pass', command: 'node --version' }],
       }, null, 2),
     },
@@ -111,7 +111,7 @@ describe('FinOps & Latency Optimization — Grouped Commands, Semantic Goldfish 
       language: 'javascript',
       autoSyncStacks: false,
       enforcement: 'enforce',
-      modules: { finops: false, hallmark: false, mutation: false, livingDocs: false },
+      modules: { finops: false, mutation: false, livingDocs: false },
       gates: [{ name: 'Noop Gate', command: 'node --version' }],
     }, null, 2), 'utf8');
 
@@ -129,7 +129,7 @@ describe('FinOps & Latency Optimization — Grouped Commands, Semantic Goldfish 
       language: 'javascript',
       autoSyncStacks: false,
       enforcement: 'warn',
-      modules: { finops: false, hallmark: false, mutation: false, livingDocs: false },
+      modules: { finops: false, mutation: false, livingDocs: false },
       gates: [{ name: 'Failing Gate', command: 'node nonexistent-script-for-warn-test.mjs' }],
     }, null, 2), 'utf8');
 

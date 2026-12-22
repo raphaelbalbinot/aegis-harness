@@ -14,7 +14,6 @@ It redistributes offline fallback snapshots of third-party Agent Skills under `s
 | `vercel-web-interface-guidelines` | https://github.com/vercel-labs/web-interface-guidelines | MIT | `434b7f91364665f2f733b310ec54809bf8f37937` |
 | `impeccable-ux` *(UX reference modules)* | https://github.com/pbakaus/impeccable | Apache-2.0 | `ad1290b19b57d041fdf090c9bee0cdfd4fce32a3` |
 | `google-mantis` | https://github.com/google/mantis | Apache-2.0 | `7cace0a17d429414b977ca76057a9913b759ab47` |
-| `hallmark` | https://github.com/nutlope/hallmark | MIT | `04977e15f3dfd6ee4b74c887dac3eb52665d6c92` |
 | `safe-anything` | https://github.com/erkamyaman/safe-anything | MIT | `3e804d8bd96ef9a61eaa5cb9408e963a4ab9d5f4` |
 | `google-gemini-demolab` | https://github.com/google-gemini/demolab | Apache-2.0 | `6a5e364114af46a31afd64f833a41e3d83271da6` |
 | `anthropics-skills` (`skill-creator`) | https://github.com/anthropics/skills | Apache-2.0 *(per-skill `LICENSE.txt`)* | `c82f95bc9d46711013adb11f692bcd915f559ce0` |

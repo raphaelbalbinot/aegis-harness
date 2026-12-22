@@ -39,7 +39,7 @@ const gitSeed = createGitSeedFactory({
       enforcement: 'enforce',
       agentHost: 'antigravity',
       language: 'javascript',
-      modules: { finops: false, hallmark: false, mutation: false, livingDocs: false },
+      modules: { finops: false, mutation: false, livingDocs: false },
       gates: [{ name: 'Smoke Pass', command: 'node --version' }],
     }, null, 2),
   },
@@ -56,7 +56,7 @@ function writeHarnessConfig(repoDir, overrides = {}) {
     enforcement: 'warn',
     agentHost: 'antigravity',
     language: 'javascript',
-    modules: { finops: false, hallmark: false, mutation: false, livingDocs: false },
+    modules: { finops: false, mutation: false, livingDocs: false },
     gates: [{ name: 'Smoke Pass', command: 'node --version' }],
   };
   fs.writeFileSync(path.join(repoDir, 'harness.config.json'), `${JSON.stringify({ ...base, ...overrides }, null, 2)}\n`, 'utf8');
@@ -220,7 +220,7 @@ describe('BDD-04 — Comando aegis doctor / status (motor autocontido + CLI)', (
     writeHarnessConfig(repoDir, {
       enforcement: 'warn',
       agentHost: 'claude',
-      modules: { finops: true, hallmark: true, mutation: false, livingDocs: false },
+      modules: { finops: true, mutation: false, livingDocs: false },
     });
     fs.mkdirSync(path.join(repoDir, '.agents', 'scripts'), { recursive: true });
     fs.mkdirSync(path.join(repoDir, '.claude'), { recursive: true });
@@ -237,7 +237,6 @@ describe('BDD-04 — Comando aegis doctor / status (motor autocontido + CLI)', (
     assert.equal(report.gitHooks.isGitRepo, true);
     assert.equal(report.gitHooks.preCommitInstalled, true);
     assert.equal(report.modules.finops, true);
-    assert.equal(report.modules.hallmark, true);
     assert.equal(report.modules.mutation, false);
     assert.equal(report.stamps.status, 'valid');
     assert.ok(report.stamps.planValidatedAt);

@@ -30,7 +30,7 @@ import {
 } from './aegis-runtime-core.mjs';
 import { isSecuritySurfaceFile } from './blast-radius.mjs';
 import { runDifferentialMutationCheck } from './aegis-diff-mutator.mjs';
-import { checkHallmarkUiCompliance } from './hallmark-ui-sensor.mjs';
+import { checkUiDesignCompliance } from './ui-design-sensor.mjs';
 import { checkLivingDocsHealth } from './living-docs-check.mjs';
 import { auditMcpAndGovernanceConfigs } from './mcp-config-audit.mjs';
 import { analyzeTestDiffIntegrity } from './test-integrity-guard.mjs';
@@ -603,8 +603,8 @@ function runCrossCuttingSensors(repoRoot, config = {}) {
       : SKIPPED_SENSOR_RESULT,
     testIntegrityRes: analyzeTestDiffIntegrity({ repoRoot }),
     mcpRes: auditMcpAndGovernanceConfigs(repoRoot, { touchedFiles }),
-    hallmarkRes: isOptionalModuleEnabled(config, 'hallmark')
-      ? checkHallmarkUiCompliance(repoRoot)
+    uiDesignRes: isOptionalModuleEnabled(config, 'uiDesign')
+      ? checkUiDesignCompliance(repoRoot)
       : SKIPPED_SENSOR_RESULT,
   };
 }
@@ -626,7 +626,7 @@ function assertWave0Sensors(sensors, { warnMode = false } = {}) {
     ['living_docs_failed', sensors.livingDocsRes],
     ['test_integrity_failed', sensors.testIntegrityRes],
     ['mcp_config_audit_failed', sensors.mcpRes],
-    ['hallmark_ui_failed', sensors.hallmarkRes],
+    ['ui_design_failed', sensors.uiDesignRes],
   ];
   for (const [eventName, res] of listChecks) {
     if (!res.ok) {
@@ -648,7 +648,7 @@ function assertPostGateChecks({ repoRoot, sensors, mutationRes, perfWarnings = [
     ...(sensors.livingDocsRes.warnings ?? []),
     ...(sensors.testIntegrityRes.warnings ?? []),
     ...(sensors.mcpRes.warnings ?? []),
-    ...(sensors.hallmarkRes.warnings ?? []),
+    ...(sensors.uiDesignRes.warnings ?? []),
     ...(mutationRes.warnings ?? []),
     ...perfWarnings,
   ];

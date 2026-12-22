@@ -259,7 +259,6 @@ describe('Living Docs Governance — Estado Atual In-Place (Anti-Tripona & Stale
   it('Cenário 9: BDD-01 (ACH-04) — dogfooding ativo em harness.config.json (modules, Lockfile Sync e sourceDirs expandido)', () => {
     const cfg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'harness.config.json'), 'utf8'));
     assert.equal(cfg.modules?.livingDocs, true, 'modules.livingDocs deve estar ativo');
-    assert.equal(cfg.modules?.hallmark, true, 'modules.hallmark deve estar ativo');
     assert.deepEqual(cfg.architectureBoundaries?.sourceDirs, EXPECTED_SOURCE_DIRS);
     assert.deepEqual(cfg.deadCode?.sourceDirs, EXPECTED_SOURCE_DIRS);
     assert.ok(cfg.gates.some((g) => /check-lockfile-sync\.mjs/.test(String(g.command ?? ''))), 'Gate Lockfile Sync Check obrigatório');
@@ -267,7 +266,6 @@ describe('Living Docs Governance — Estado Atual In-Place (Anti-Tripona & Stale
     const doctorRaw = execFileSync(process.execPath, ['templates/scripts/aegis-doctor.mjs', '--json'], { cwd: REPO_ROOT, encoding: 'utf8', shell: false });
     const doctor = JSON.parse(doctorRaw);
     assert.equal(doctor.modules?.livingDocs, true);
-    assert.equal(doctor.modules?.hallmark, true);
 
     for (const script of ['check-lockfile-sync.mjs', 'check-architecture-boundaries.mjs', 'check-dead-code.mjs']) {
       execFileSync(process.execPath, [path.join('templates', 'scripts', script)], { cwd: REPO_ROOT, stdio: 'pipe', shell: false });

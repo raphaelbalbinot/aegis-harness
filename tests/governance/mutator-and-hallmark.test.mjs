@@ -15,7 +15,7 @@ import {
   selectOperatorMutations,
 } from '../../templates/scripts/aegis-diff-mutator.mjs';
 import { syncDetectedStacksToConfig } from '../../templates/scripts/audit-verify.mjs';
-import { checkHallmarkUiCompliance } from '../../templates/scripts/hallmark-ui-sensor.mjs';
+import { checkUiDesignCompliance } from '../../templates/scripts/ui-design-sensor.mjs';
 
 function initGitRepo(dir) {
   execFileSync('git', ['init'], { cwd: dir, stdio: 'ignore', shell: false });
@@ -329,7 +329,7 @@ describe('Worktree Mutator Isolado (GF-03 / BDD-07 / BDD-07b)', () => {
   });
 });
 
-describe('Sensor Reativo Hallmark UI (GF-07a / BDD-07 / BDD-07b)', () => {
+describe('Sensor Reativo UI Design (ui-design-sensor.mjs / GF-03 / GF-04)', () => {
   /** @type {string[]} */
   const tempDirs = [];
 
@@ -337,98 +337,134 @@ describe('Sensor Reativo Hallmark UI (GF-07a / BDD-07 / BDD-07b)', () => {
     for (const dir of tempDirs) safeRemoveDir(dir);
   });
 
-  it('bloqueia novos .css/.html sem carimbo com → Como corrigir: e aprova com carimbo /* Hallmark ... */', () => {
-    const repo = createTempGitRepo('aegis-hallmark-stamp-');
+  it('reprova transition: all, 100vw, animation sem prefers-reduced-motion e outline: none sem :focus-visible com → Como corrigir:', () => {
+    const repo = createTempGitRepo('aegis-ui-sensor-fail-');
     tempDirs.push(repo);
     fs.writeFileSync(path.join(repo, 'README.md'), '# Demo\n', 'utf8');
     commitAll(repo, 'chore: init');
 
     fs.mkdirSync(path.join(repo, 'src', 'styles'), { recursive: true });
     const cssPath = path.join(repo, 'src', 'styles', 'landing.css');
+    fs.writeFileSync(
+      cssPath,
+      [
+        '.hero { width: 100vw; transition: all 200ms ease; }',
+        '.pulse { animation: fade 1s ease; }',
+        'button:focus { outline: none; }',
+      ].join('\n') + '\n',
+      'utf8',
+    );
+
     const htmlPath = path.join(repo, 'src', 'index.html');
-    fs.writeFileSync(cssPath, 'body { background: #ffffff; color: #111; }\n', 'utf8');
-    fs.writeFileSync(htmlPath, '<!doctype html><html><body><h1>Hello</h1></body></html>\n', 'utf8');
+    fs.writeFileSync(
+      htmlPath,
+      [
+        '<!doctype html>',
+        '<html>',
+        '<head>',
+        '<style>',
+        '.card { transition: all 150ms ease; }',
+        '</style>',
+        '</head>',
+        '<body><h1>Hello</h1></body>',
+        '</html>',
+      ].join('\n') + '\n',
+      'utf8',
+    );
 
-    const failRes = checkHallmarkUiCompliance(repo);
+    const failRes = checkUiDesignCompliance(repo);
     assert.equal(failRes.ok, false);
-    assert.equal(failRes.violations.length, 2);
-    assert.match(failRes.violations[0].message, /→ Como corrigir:/);
-    assert.match(failRes.violations[0].remediation, /\/hallmark/);
-
-    fs.writeFileSync(cssPath, '/* Hallmark: editorial clean */\nbody { background: #faf9f6; color: #18181b; }\n', 'utf8');
-    fs.writeFileSync(htmlPath, '<!-- Hallmark: editorial clean -->\n<!doctype html><html><body><h1>Hello</h1></body></html>\n', 'utf8');
-    const passRes = checkHallmarkUiCompliance(repo);
-    assert.equal(passRes.ok, true);
-    assert.equal(passRes.violations.length, 0);
+    assert.equal(failRes.skipped, false);
+    const cssViolations = failRes.violations.filter((v) => v.file === 'src/styles/landing.css');
+    const htmlViolations = failRes.violations.filter((v) => v.file === 'src/index.html');
+    assert.equal(cssViolations.length, 4);
+    assert.ok(htmlViolations.some((v) => v.line === 5 && /transition: all/.test(v.message)), 'Deve reportar linha exata do <style> via baseLine');
+    const messages = failRes.violations.map((v) => v.message).join('\n');
+    assert.match(messages, /transition: all/);
+    assert.match(messages, /100vw/);
+    assert.match(messages, /prefers-reduced-motion/);
+    assert.match(messages, /:focus-visible/);
+    for (const v of failRes.violations) {
+      assert.match(v.message, /→ Como corrigir:/);
+      assert.match(v.remediation, /gemini-frontend-design/);
+    }
   });
 
-  it('respeita DESIGN.md existente, pula CSS utilitário puro @tailwind e ignora .css pré-existente', () => {
-    const repo = createTempGitRepo('aegis-hallmark-skip-');
+  it('aprova CSS limpo, HTML sem <style>, Tailwind puro e repo com DESIGN.md sem exigir carimbo Hallmark', () => {
+    const repo = createTempGitRepo('aegis-ui-sensor-pass-');
     tempDirs.push(repo);
     fs.mkdirSync(path.join(repo, 'src', 'styles'), { recursive: true });
     const legacyCss = path.join(repo, 'src', 'styles', 'legacy.css');
-    fs.writeFileSync(legacyCss, '.legacy { color: #333; }\n', 'utf8');
+    fs.writeFileSync(legacyCss, '.legacy { transition: all 150ms ease; }\n', 'utf8');
     commitAll(repo, 'feat: legacy css');
 
     // Edição em arquivo pré-existente (status M) não deve disparar falso positivo
-    fs.writeFileSync(legacyCss, '.legacy { color: #222; }\n', 'utf8');
-    const modifiedLegacyRes = checkHallmarkUiCompliance(repo);
+    fs.writeFileSync(legacyCss, '.legacy { transition: all 200ms ease; }\n', 'utf8');
+    const modifiedLegacyRes = checkUiDesignCompliance(repo);
     assert.equal(modifiedLegacyRes.ok, true);
     assert.equal(modifiedLegacyRes.skipped, true);
 
-    // Novo arquivo CSS apenas com diretivas Tailwind utilitárias é pulado
-    const tailwindCss = path.join(repo, 'src', 'styles', 'globals.css');
-    fs.writeFileSync(tailwindCss, '@tailwind base;\n@tailwind components;\n@tailwind utilities;\n', 'utf8');
-    const twRes = checkHallmarkUiCompliance(repo);
-    assert.equal(twRes.ok, true);
-    assert.equal(twRes.violations.length, 0);
+    // Novo CSS limpo + HTML sem <style> + Tailwind puro passam sem carimbo Hallmark
+    fs.writeFileSync(
+      path.join(repo, 'src', 'styles', 'clean.css'),
+      [
+        'body { background: #faf9f6; color: #18181b; }',
+        '.btn { transition: transform 200ms ease; }',
+        '.btn:focus-visible { outline: 2px solid #18181b; }',
+        '@media (prefers-reduced-motion: reduce) { .btn { transition: none; } }',
+      ].join('\n') + '\n',
+      'utf8',
+    );
+    fs.writeFileSync(path.join(repo, 'src', 'index.html'), '<!doctype html><html><body><h1>Hello</h1></body></html>\n', 'utf8');
+    fs.writeFileSync(
+      path.join(repo, 'src', 'styles', 'globals.css'),
+      '@tailwind base;\n@tailwind components;\n@tailwind utilities;\n',
+      'utf8',
+    );
+    const cleanRes = checkUiDesignCompliance(repo);
+    assert.equal(cleanRes.ok, true);
+    assert.equal(cleanRes.violations.length, 0);
 
-    // Novo CSS real sem carimbo passa automaticamente se DESIGN.md travar o design system
-    fs.writeFileSync(path.join(repo, 'src', 'styles', 'custom.css'), '.card { padding: 16px; }\n', 'utf8');
+    // Novo CSS com violação passa automaticamente se DESIGN.md travar o design system
+    fs.writeFileSync(path.join(repo, 'src', 'styles', 'custom.css'), '.card { width: 100vw; }\n', 'utf8');
     fs.writeFileSync(path.join(repo, 'DESIGN.md'), '# Locked Design System\n', 'utf8');
-    const designLockedRes = checkHallmarkUiCompliance(repo);
+    const designLockedRes = checkUiDesignCompliance(repo);
     assert.equal(designLockedRes.ok, true);
     assert.equal(designLockedRes.skipped, true);
   });
 
-  it('executa sloplint.mjs quando instalado em .agents/skills/hallmark/scripts/ e reporta FAIL com → Como corrigir:', () => {
-    const repo = createTempGitRepo('aegis-hallmark-sloplint-');
+  it('aprova CSS utilitário Tailwind puro (@tailwind / @import "tailwindcss") com 0 violações', () => {
+    const repo = createTempGitRepo('aegis-ui-sensor-tailwind-');
     tempDirs.push(repo);
     fs.writeFileSync(path.join(repo, 'README.md'), '# Demo\n', 'utf8');
     commitAll(repo, 'chore: init');
 
-    const sloplintDir = path.join(repo, '.agents', 'skills', 'hallmark', 'scripts');
-    fs.mkdirSync(sloplintDir, { recursive: true });
+    fs.mkdirSync(path.join(repo, 'src', 'styles'), { recursive: true });
     fs.writeFileSync(
-      path.join(sloplintDir, 'sloplint.mjs'),
-      'process.stdout.write("  FAIL contrast-floor :4 low contrast on hero | fix: darken ink\\n");\nprocess.exit(1);\n',
+      path.join(repo, 'src', 'styles', 'tailwind.css'),
+      '@import "tailwindcss";\n@tailwind utilities;\n',
       'utf8',
     );
-    fs.mkdirSync(path.join(repo, 'src'), { recursive: true });
-    fs.writeFileSync(path.join(repo, 'src', 'hero.css'), '/* Hallmark: editorial */\n.hero { color: #ccc; }\n', 'utf8');
 
-    const lintRes = checkHallmarkUiCompliance(repo);
-    assert.equal(lintRes.ok, false);
-    assert.equal(lintRes.violations.length, 1);
-    assert.equal(lintRes.violations[0].line, 4);
-    assert.match(lintRes.violations[0].message, /FAIL contrast-floor/);
-    assert.match(lintRes.violations[0].message, /→ Como corrigir:/);
+    const twRes = checkUiDesignCompliance(repo);
+    assert.equal(twRes.ok, true);
+    assert.equal(twRes.violations.length, 0);
   });
 
   it('ignora entradas NUL de 2 caminhos em git mv (rename R) sem falso positivo em CSS legado renomeado', () => {
-    const repo = createTempGitRepo('aegis-hallmark-rename-');
+    const repo = createTempGitRepo('aegis-ui-sensor-rename-');
     tempDirs.push(repo);
     fs.mkdirSync(path.join(repo, 'src'), { recursive: true });
-    fs.writeFileSync(path.join(repo, 'src', 'A legacy.css'), '.btn { color: #111; }\n', 'utf8');
+    fs.writeFileSync(path.join(repo, 'src', 'A legacy.css'), '.btn { width: 100vw; }\n', 'utf8');
     commitAll(repo, 'feat: legacy css with A prefix');
 
     execFileSync('git', ['mv', 'src/A legacy.css', 'src/renamed.css'], { cwd: repo, stdio: 'ignore', shell: false });
-    const renameRes = checkHallmarkUiCompliance(repo);
+    const renameRes = checkUiDesignCompliance(repo);
     assert.equal(renameRes.ok, true);
     assert.equal(renameRes.skipped, true, 'Rename R não deve tratar origPath ou destino legado como novo arquivo A/??');
   });
 
-  it('Issue #2 (BDD-03 / BDD-04): audit-verify.mjs pula hallmark e livingDocs quando desabilitados e bloqueia quando habilitados em harness.config.json', () => {
+  it('audit-verify.mjs executa ui-design-sensor sempre (sem flag) e mantém livingDocs como opt-in em harness.config.json', () => {
     const repo = createTempGitRepo('aegis-optin-verify-');
     tempDirs.push(repo);
     const auditScript = path.resolve(process.cwd(), 'templates', 'scripts', 'audit-verify.mjs');
@@ -437,25 +473,26 @@ describe('Sensor Reativo Hallmark UI (GF-07a / BDD-07 / BDD-07b)', () => {
     fs.writeFileSync(path.join(repo, 'src', 'ok.mjs'), 'export const ok = 1;\n', 'utf8');
     commitAll(repo, 'chore: init');
 
-    // Novo CSS sem carimbo Hallmark + cabeçalho cronológico em docs/PRD.md
-    fs.writeFileSync(path.join(repo, 'src', 'landing.css'), 'body { color: #111; }\n', 'utf8');
+    // Novo CSS com violação + cabeçalho cronológico em docs/PRD.md
+    const cssPath = path.join(repo, 'src', 'landing.css');
+    fs.writeFileSync(cssPath, '.hero { transition: all 200ms ease; }\n', 'utf8');
     fs.writeFileSync(path.join(repo, 'docs', 'PRD.md'), '# PRD\n## Atualização 2026-12-10\n', 'utf8');
     const baseCfg = { gates: [{ name: 'Noop', command: 'node --version' }] };
 
-    // 1. Sem modules (ou false) -> audit-verify pula hallmark e livingDocs e aprova
+    // 1. Sem modules -> ui-design-sensor roda sempre e bloqueia CSS inválido
     fs.writeFileSync(path.join(repo, 'harness.config.json'), JSON.stringify(baseCfg), 'utf8');
-    execFileSync(process.execPath, [auditScript, '--root', repo, '--no-cache'], { cwd: repo, stdio: 'pipe', shell: false });
-
-    // 2. Com hallmark: true -> audit-verify executa checkHallmarkUiCompliance e bloqueia CSS sem carimbo
-    fs.writeFileSync(path.join(repo, 'harness.config.json'), JSON.stringify({ ...baseCfg, modules: { hallmark: true } }), 'utf8');
-    let hallmarkBlocked = false;
+    let uiBlocked = false;
     try {
       execFileSync(process.execPath, [auditScript, '--root', repo, '--no-cache'], { cwd: repo, stdio: 'pipe', encoding: 'utf8', shell: false });
     } catch (err) {
-      hallmarkBlocked = true;
-      assert.match(String(err.stderr ?? ''), /hallmark_ui_failed/);
+      uiBlocked = true;
+      assert.match(String(err.stderr ?? ''), /ui_design_failed/);
     }
-    assert.equal(hallmarkBlocked, true, 'audit-verify deve bloquear quando modules.hallmark = true');
+    assert.equal(uiBlocked, true, 'audit-verify deve bloquear CSS inválido via ui-design-sensor sempre ativo');
+
+    // 2. Com CSS limpo e sem modules.livingDocs -> audit-verify aprova
+    fs.writeFileSync(cssPath, 'body { color: #111; }\n', 'utf8');
+    execFileSync(process.execPath, [auditScript, '--root', repo, '--no-cache'], { cwd: repo, stdio: 'pipe', shell: false });
 
     // 3. Com livingDocs: true -> audit-verify executa checkLivingDocsHealth e bloqueia Anti-Tripona
     fs.writeFileSync(path.join(repo, 'harness.config.json'), JSON.stringify({ ...baseCfg, modules: { livingDocs: true } }), 'utf8');

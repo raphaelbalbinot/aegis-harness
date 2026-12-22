@@ -105,7 +105,7 @@ const WEB_FILE_REGEX = /\.(?:tsx|jsx|css|scss|html|vue|svelte)$/i;
 const STRUCTURAL_MANIFEST_REGEX = /(?:^|\/)(?:package\.json|pyproject\.toml|requirements\.txt|go\.mod|Cargo\.toml|Dockerfile(?:\.[^/]+)?|docker-compose[^/]*\.ya?ml|schema[^/]*\.prisma)$/i;
 
 export const WEB_FRONTEND_SKILLS = [
-  'hallmark',
+  'gemini-frontend-design',
   'modern-web-guidance',
   'frontend-ui-engineering',
   'accessibility-engineering',

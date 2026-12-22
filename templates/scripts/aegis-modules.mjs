@@ -28,14 +28,15 @@ const VALID_SUBAGENT_MODEL_STRATEGIES = new Set(['tiered', 'inherit']);
 
 export const DEFAULT_OPTIONAL_MODULES = Object.freeze({
   finops: false,
-  hallmark: false,
+  uiDesign: true,
   mutation: false,
   livingDocs: false,
 });
 
 const MODULE_KEY_MAP = Object.freeze(Object.assign(Object.create(null), {
   finops: 'finops',
-  hallmark: 'hallmark',
+  uidesign: 'uiDesign',
+  'ui-design': 'uiDesign',
   mutation: 'mutation',
   livingdocs: 'livingDocs',
   'living-docs': 'livingDocs',
@@ -54,23 +55,29 @@ function readRawModuleFlag(container, canonicalKey) {
   if (canonicalKey === 'livingDocs' && Object.hasOwn(container, 'living-docs') && typeof container['living-docs'] === 'boolean') {
     return container['living-docs'];
   }
+  if (canonicalKey === 'uiDesign' && Object.hasOwn(container, 'ui-design') && typeof container['ui-design'] === 'boolean') {
+    return container['ui-design'];
+  }
   return undefined;
 }
 
 /**
- * Verifica se um módulo opt-in (`finops`, `hallmark`, `mutation`, `livingDocs`/`living-docs`)
- * está habilitado em `harness.config.json` (`modules` ou alias `optionalModules`). Default: `false`.
- * Exemplo: isOptionalModuleEnabled(config, 'hallmark')
+ * Verifica se um módulo (`finops`, `uiDesign`/`ui-design`, `mutation`, `livingDocs`/`living-docs`)
+ * está habilitado em `harness.config.json` (`modules` ou alias `optionalModules`).
+ * Default: `DEFAULT_OPTIONAL_MODULES[canonicalKey]` (`uiDesign: true`, demais `false`).
+ * Exemplo: isOptionalModuleEnabled(config, 'uiDesign')
  * @param {Record<string, any> | null | undefined} config
  * @param {string} moduleName
  */
 export function isOptionalModuleEnabled(config, moduleName) {
   const canonicalKey = resolveCanonicalModuleKey(moduleName);
-  if (!canonicalKey || !config || typeof config !== 'object') return false;
+  if (!canonicalKey) return false;
+  const defaultValue = DEFAULT_OPTIONAL_MODULES[canonicalKey] ?? false;
+  if (!config || typeof config !== 'object') return defaultValue;
   const fromModules = readRawModuleFlag(config.modules, canonicalKey);
   if (typeof fromModules === 'boolean') return fromModules;
   const fromOptional = readRawModuleFlag(config.optionalModules, canonicalKey);
-  return typeof fromOptional === 'boolean' ? fromOptional : false;
+  return typeof fromOptional === 'boolean' ? fromOptional : defaultValue;
 }
 
 /**
@@ -81,7 +88,7 @@ export function isOptionalModuleEnabled(config, moduleName) {
 export function resolveEffectiveModules({ existingConfig = null, cliOpts = {}, hasLegacyFinops = false } = {}) {
   const persisted = {
     finops: isOptionalModuleEnabled(existingConfig, 'finops'),
-    hallmark: isOptionalModuleEnabled(existingConfig, 'hallmark'),
+    uiDesign: isOptionalModuleEnabled(existingConfig, 'uiDesign'),
     mutation: isOptionalModuleEnabled(existingConfig, 'mutation'),
     livingDocs: isOptionalModuleEnabled(existingConfig, 'livingDocs'),
   };
@@ -89,7 +96,7 @@ export function resolveEffectiveModules({ existingConfig = null, cliOpts = {}, h
     || readRawModuleFlag(existingConfig?.optionalModules, 'finops') !== undefined;
   return {
     finops: Boolean(cliOpts.withFinops || persisted.finops || (!hasExplicitFinops && hasLegacyFinops)),
-    hallmark: Boolean(cliOpts.withHallmark || persisted.hallmark),
+    uiDesign: persisted.uiDesign,
     mutation: Boolean(cliOpts.withMutation || persisted.mutation),
     livingDocs: Boolean(cliOpts.withLivingDocs || persisted.livingDocs),
   };

@@ -103,7 +103,6 @@ const CLI_BOOL_FLAGS = {
   '--commit': 'commit',
   '--skip-skills': 'skipSkills',
   '--with-finops': 'withFinops',
-  '--with-hallmark': 'withHallmark',
   '--with-mutation': 'withMutation',
   '--with-living-docs': 'withLivingDocs',
   '--with-gitlab-ci': 'withGitlabCi',
@@ -1006,7 +1005,6 @@ function resolveBootstrapContext(argv) {
   const effectiveOpts = {
     ...opts,
     withFinops: effectiveModules.finops,
-    withHallmark: effectiveModules.hallmark,
     withMutation: effectiveModules.mutation,
     withLivingDocs: effectiveModules.livingDocs,
   };

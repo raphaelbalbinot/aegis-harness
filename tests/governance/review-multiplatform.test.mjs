@@ -119,7 +119,7 @@ test('BDD-06 / BDD-06b — review.mjs injeta DIAGRAM_STALENESS_CHECK e checklist
         fs.writeFileSync(path.join(tmpRepo, '.gitignore'), 'scratch/\n', 'utf8');
         fs.writeFileSync(path.join(tmpRepo, 'docs', 'diagrams', 'auth.mmd'), '<!-- aegis-diagram-sources: src/auth/ -->\nflowchart LR\n  A-->B\n', 'utf8');
         fs.writeFileSync(path.join(tmpRepo, 'src', 'auth', 'login.ts'), 'export const ok = 1;\n', 'utf8');
-        fs.writeFileSync(path.join(tmpRepo, 'harness.config.json'), JSON.stringify({ modules: { livingDocs: true, hallmark: true, finops: false, mutation: false } }), 'utf8');
+        fs.writeFileSync(path.join(tmpRepo, 'harness.config.json'), JSON.stringify({ modules: { livingDocs: true, finops: false, mutation: false } }), 'utf8');
         execFileSync('git', ['add', '.'], { cwd: tmpRepo, stdio: 'ignore' });
         execFileSync('git', ['commit', '-m', 'init'], { cwd: tmpRepo, stdio: 'ignore' });
 
@@ -130,19 +130,19 @@ test('BDD-06 / BDD-06b — review.mjs injeta DIAGRAM_STALENESS_CHECK e checklist
         assert.match(backendDossier, /docs\/diagrams\/auth\.mmd/);
         assert.doesNotMatch(backendDossier, /CHECKLIST OBRIGATÓRIO DE SKILLS UI\/UX/);
 
-        // 2. Toca arquivo de UI (.tsx) -> injeta checklist obrigatório com web-frontend.md + ux-engineering + hallmark (hallmark: true)
+        // 2. Toca arquivo de UI (.tsx) -> injeta checklist obrigatório com web-frontend.md + ux-engineering + gemini-frontend-design
         fs.writeFileSync(path.join(tmpRepo, 'src', 'ui', 'Card.tsx'), 'export function Card() { return null; }\n', 'utf8');
         const uiDossier = generateReviewDossier({ context: 'UI change', rootDir: tmpRepo });
         assert.match(uiDossier, /CHECKLIST OBRIGATÓRIO DE SKILLS UI\/UX/);
         assert.match(uiDossier, /ux-engineering/);
-        assert.match(uiDossier, /hallmark/);
+        assert.match(uiDossier, /gemini-frontend-design/);
         assert.match(uiDossier, /browser-testing-with-devtools/);
 
-        // 3. Issue #2 (BDD-03 / GF-07): quando livingDocs e hallmark estão desabilitados, review.mjs omite DIAGRAM_STALENESS_CHECK e hallmark
-        fs.writeFileSync(path.join(tmpRepo, 'harness.config.json'), JSON.stringify({ modules: { livingDocs: false, hallmark: false, finops: false, mutation: false } }), 'utf8');
+        // 3. Issue #2 (BDD-03 / GF-07): quando livingDocs está desabilitado, review.mjs omite DIAGRAM_STALENESS_CHECK (mas mantém gemini-frontend-design sempre ativo)
+        fs.writeFileSync(path.join(tmpRepo, 'harness.config.json'), JSON.stringify({ modules: { livingDocs: false, finops: false, mutation: false } }), 'utf8');
         const leanDossier = generateReviewDossier({ context: 'Lean change', rootDir: tmpRepo });
         assert.doesNotMatch(leanDossier, /DIAGRAM_STALENESS_CHECK/);
-        assert.doesNotMatch(leanDossier, /`hallmark`/);
+        assert.match(leanDossier, /gemini-frontend-design/);
     } finally {
         fs.rmSync(tmpRepo, { recursive: true, force: true });
     }

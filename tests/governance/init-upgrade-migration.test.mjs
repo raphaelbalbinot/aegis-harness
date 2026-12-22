@@ -251,38 +251,38 @@ describe('Aegis Harness v2.4 — Smart Upgrade, Legacy Migration & Opt-in Module
   it('Issue #2 (BDD-03 / BDD-04 / GF-01 / GF-10): módulos opt-in desabilitados por padrão, ativáveis via CLI/config e preservados no --upgrade', async () => {
     const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-issue2-modules-'));
     try {
-      // 1. Instalação padrão: todos os 4 módulos opt-in = false; hallmark skill pulada; Mantis THREAT_MODEL criado
+      // 1. Instalação padrão: todos os 3 módulos opt-in = false; gemini-frontend-design sempre instalada; Mantis THREAT_MODEL criado
       const defRepo = path.join(tmpRoot, 'default-repo');
       fs.mkdirSync(defRepo, { recursive: true });
       fs.writeFileSync(path.join(defRepo, 'package.json'), JSON.stringify({ name: 'def-app', version: '1.0.0' }), 'utf8');
       execFileSync(process.execPath, [INIT_SCRIPT_MJS, '--target', defRepo, '--offline', '--skip-global-duplicates'], { stdio: 'ignore' });
       const defCfg = JSON.parse(fs.readFileSync(path.join(defRepo, 'harness.config.json'), 'utf8'));
-      assert.deepEqual(defCfg.modules, { finops: false, hallmark: false, mutation: false, livingDocs: false });
+      assert.deepEqual(defCfg.modules, { finops: false, uiDesign: true, mutation: false, livingDocs: false });
       assert.equal(fs.existsSync(path.join(defRepo, 'workspace', 'kb', 'THREAT_MODEL.md')), true, 'Mantis é obrigatório');
-      assert.equal(fs.existsSync(path.join(defRepo, '.agents', 'skills', 'hallmark')), false, 'Skill hallmark não instalada sem --with-hallmark');
+      assert.equal(fs.existsSync(path.join(defRepo, '.agents', 'skills', 'gemini-frontend-design', 'SKILL.md')), true, 'Skill gemini-frontend-design instalada por padrão');
 
-      // 2. Instalação com --with-hallmark --with-mutation --with-living-docs --with-finops ativa todos e instala skill hallmark + scripts FinOps
+      // 2. Instalação com --with-mutation --with-living-docs --with-finops ativa todos e instala scripts FinOps
       const optRepo = path.join(tmpRoot, 'optin-repo');
       fs.mkdirSync(optRepo, { recursive: true });
       fs.writeFileSync(path.join(optRepo, 'package.json'), JSON.stringify({ name: 'opt-app', version: '1.0.0' }), 'utf8');
       execFileSync(
         process.execPath,
-        [INIT_SCRIPT_MJS, '--target', optRepo, '--offline', '--skip-global-duplicates', '--with-finops', '--with-hallmark', '--with-mutation', '--with-living-docs'],
+        [INIT_SCRIPT_MJS, '--target', optRepo, '--offline', '--skip-global-duplicates', '--with-finops', '--with-mutation', '--with-living-docs'],
         { stdio: 'ignore' },
       );
       const optCfg = JSON.parse(fs.readFileSync(path.join(optRepo, 'harness.config.json'), 'utf8'));
-      assert.deepEqual(optCfg.modules, { finops: true, hallmark: true, mutation: true, livingDocs: true });
-      assert.equal(fs.existsSync(path.join(optRepo, '.agents', 'skills', 'hallmark', 'SKILL.md')), true, 'Skill hallmark instalada com --with-hallmark');
+      assert.deepEqual(optCfg.modules, { finops: true, uiDesign: true, mutation: true, livingDocs: true });
+      assert.equal(fs.existsSync(path.join(optRepo, '.agents', 'skills', 'gemini-frontend-design', 'SKILL.md')), true, 'Skill gemini-frontend-design sempre instalada');
       assert.equal(fs.existsSync(path.join(optRepo, '.agents', 'scripts', 'aegis-commit.mjs')), true, 'FinOps instalado com --with-finops');
 
       // 3. GF-01: --upgrade sem flags preserva módulos já habilitados em harness.config.json
       execFileSync(process.execPath, [INIT_SCRIPT_MJS, '--target', optRepo, '--upgrade', '--offline', '--skip-skills'], { stdio: 'ignore' });
       const upgradedCfg = JSON.parse(fs.readFileSync(path.join(optRepo, 'harness.config.json'), 'utf8'));
-      assert.deepEqual(upgradedCfg.modules, { finops: true, hallmark: true, mutation: true, livingDocs: true });
+      assert.deepEqual(upgradedCfg.modules, { finops: true, uiDesign: true, mutation: true, livingDocs: true });
 
       // 4. GF-10 & Prototype Pollution: isOptionalModuleEnabled suporta config legado sem chave modules (default false), aliases e rejeita __proto__/constructor
       const { isOptionalModuleEnabled } = await import('../../templates/scripts/aegis-modules.mjs');
-      assert.equal(isOptionalModuleEnabled({}, 'hallmark'), false);
+      assert.equal(isOptionalModuleEnabled({}, 'finops'), false);
       assert.equal(isOptionalModuleEnabled(null, 'mutation'), false);
       assert.equal(isOptionalModuleEnabled({ modules: { finops: true } }, 'constructor'), false);
       assert.equal(isOptionalModuleEnabled({ modules: { finops: true } }, '__proto__'), false);

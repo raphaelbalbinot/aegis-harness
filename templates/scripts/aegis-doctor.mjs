@@ -298,7 +298,7 @@ function collectStampRemediations({ stamps, ide, scriptsPrefix, enforcement }) {
 function resolveActiveModulesMap(rawConfig) {
   return {
     finops: isOptionalModuleEnabled(rawConfig, 'finops'),
-    hallmark: isOptionalModuleEnabled(rawConfig, 'hallmark'),
+    uiDesign: isOptionalModuleEnabled(rawConfig, 'uiDesign'),
     mutation: isOptionalModuleEnabled(rawConfig, 'mutation'),
     livingDocs: isOptionalModuleEnabled(rawConfig, 'livingDocs'),
   };

@@ -189,7 +189,6 @@ describe('Issue #4 — CI Multi-OS, GitLab CI & Publicação Versionada no npm (
       '.agents/',
       '.claude/',
       '.opencode/',
-      '.hallmark/',
       'workspace/',
     ];
     const forbiddenExact = new Set(['AGENTS.md', 'CLAUDE.md', 'harness.config.json']);

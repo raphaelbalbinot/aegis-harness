@@ -1122,7 +1122,7 @@ describe('aegis-hook-guard.mjs — Guardrail Determinístico Nativo (GF-01, GF-0
       assert.match(denyClonedTemplates.reason ?? '', /F-07/);
 
       // Novos módulos e hooks protegidos em PROTECTED_GUARDRAIL_SUFFIXES (GF-08, TM-06)
-      for (const modName of ['aegis-runtime-core.mjs', 'aegis-project-topology.mjs', 'blast-radius-polyglot.mjs', 'clean-code-polyglot.mjs', 'finops-ide-adapters.mjs', 'hallmark-ui-sensor.mjs']) {
+      for (const modName of ['aegis-runtime-core.mjs', 'aegis-project-topology.mjs', 'blast-radius-polyglot.mjs', 'clean-code-polyglot.mjs', 'finops-ide-adapters.mjs', 'ui-design-sensor.mjs']) {
         const denyNewMod = evaluatePreToolUseHook({
           cwd: userAppInTemplates,
           toolCall: { name: 'write_file', args: { Path: path.join(userAppInTemplates, 'scripts', modName), Content: '// x' } },

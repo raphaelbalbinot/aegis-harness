@@ -89,7 +89,7 @@ const PROTECTED_GUARDRAIL_SUFFIXES = [
   'scripts/plan-review-dossier.',
   'scripts/clean-code-polyglot.',
   'scripts/finops-ide-adapters.',
-  'scripts/hallmark-ui-sensor.',
+  'scripts/ui-design-sensor.',
   'scripts/goldfish-verifier.',
   'scripts/goldfish_verifier.',
   'scripts/living-docs-check.',

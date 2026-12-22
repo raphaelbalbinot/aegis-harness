@@ -409,7 +409,7 @@ function writeReviewScratchFiles({ root, prompt, issueId, planPath }) {
 
 const ARCH_MANIFEST_RE = /(?:^|\/)(?:package\.json|pyproject\.toml|requirements\.txt|go\.mod|Cargo\.toml|Dockerfile(?:\.[^/]+)?|docker-compose[^/]*\.ya?ml|schema[^/]*\.prisma)$/i;
 const UI_UX_MANDATORY_SKILLS = [
-  'hallmark',
+  'gemini-frontend-design',
   'modern-web-guidance',
   'frontend-ui-engineering',
   'accessibility-engineering',
@@ -449,24 +449,26 @@ function buildDiagramStalenessSection(root, statusContent) {
   ].join('\n');
 }
 
-function buildUiUxSkillsChecklistSection(statusContent, diffContent, { hallmarkEnabled = false } = {}) {
+function buildUiUxSkillsChecklistSection(statusContent, diffContent, { uiDesignEnabled = false } = {}) {
   const uiFiles = detectUiFilesTouched(statusContent, diffContent);
   if (uiFiles.length === 0) return '';
-  const skills = hallmarkEnabled ? UI_UX_MANDATORY_SKILLS : UI_UX_MANDATORY_SKILLS.filter((s) => s !== 'hallmark');
-  const hallmarkNote = hallmarkEnabled ? ', estética (`hallmark`)' : '';
+  const skills = uiDesignEnabled
+    ? UI_UX_MANDATORY_SKILLS
+    : UI_UX_MANDATORY_SKILLS.filter((s) => s !== 'gemini-frontend-design');
+  const uiDesignNote = uiDesignEnabled ? ', estética (`gemini-frontend-design`)' : '';
   return [
     '### 🎨 CHECKLIST OBRIGATÓRIO DE SKILLS UI/UX (`web-frontend.md` + `ux-engineering`)',
     `- Arquivos de UI tocados (${uiFiles.length}): ${uiFiles.map((f) => `\`${f}\``).join(', ')}`,
     `- Skills obrigatórias para verificação: ${skills.map((s) => `\`${s}\``).join(', ')}`,
-    `- Verificar conformidade: ergonomia/microcopy/estados vazios e de erro (\`ux-engineering\`), acessibilidade WCAG (\`accessibility-engineering\`), performance/CWV/SEO (\`performance-optimization\`, \`core-web-vitals\`, \`seo\`, \`web-quality-audit\`), padrões modernos (\`modern-web-guidance\`)${hallmarkNote} e validação visual real (\`browser-testing-with-devtools\`).`,
+    `- Verificar conformidade: ergonomia/microcopy/estados vazios e de erro (\`ux-engineering\`), acessibilidade WCAG (\`accessibility-engineering\`), performance/CWV/SEO (\`performance-optimization\`, \`core-web-vitals\`, \`seo\`, \`web-quality-audit\`), padrões modernos (\`modern-web-guidance\`)${uiDesignNote} e validação visual real (\`browser-testing-with-devtools\`).`,
   ].join('\n');
 }
 
 function assembleAuditSections({ root, statusContent, diffContent, planContent, harnessConfig = {} }) {
   const wiringBase = buildWiringAndUiAuditSection(root, statusContent, diffContent);
-  const hallmarkEnabled = isOptionalModuleEnabled(harnessConfig, 'hallmark');
+  const uiDesignEnabled = isOptionalModuleEnabled(harnessConfig, 'uiDesign');
   const livingDocsEnabled = isOptionalModuleEnabled(harnessConfig, 'livingDocs');
-  const uiUxChecklist = buildUiUxSkillsChecklistSection(statusContent, diffContent, { hallmarkEnabled });
+  const uiUxChecklist = buildUiUxSkillsChecklistSection(statusContent, diffContent, { uiDesignEnabled });
   const contextSignals = buildReviewContextSignalsSection({ root, statusContent, diffContent, planContent });
   const livingDocsSection = livingDocsEnabled ? buildLivingDocsAuditSection(root, statusContent) : '';
   const diagramStaleness = livingDocsEnabled ? buildDiagramStalenessSection(root, statusContent) : '';

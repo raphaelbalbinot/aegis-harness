@@ -1,6 +1,6 @@
 ---
 name: architecture-diagrams
-description: Sovereign guide for living architecture diagrams using Mermaid/C4 in docs/ARCHITECTURE.md, standalone HTML+SVG decks styled with Hallmark for presentations, Excalidraw JSON for editable workshops, and aegis-diagram-sources staleness anchors checked by living-docs-check.mjs. Use when documenting, updating, or presenting system architecture, flows, or data models.
+description: Sovereign guide for living architecture diagrams using Mermaid/C4 in docs/ARCHITECTURE.md, standalone HTML+SVG decks styled with gemini-frontend-design for presentations, Excalidraw JSON for editable workshops, and aegis-diagram-sources staleness anchors checked by living-docs-check.mjs. Use when documenting, updating, or presenting system architecture, flows, or data models.
 ---
 
 # Architecture Diagrams (`architecture-diagrams`)
@@ -12,7 +12,7 @@ Standard workflow for versioned, diff-friendly, non-drifting architecture diagra
 | Use Case | Canonical Format | Target Location | Why |
 | :--- | :--- | :--- | :--- |
 | **Living Architecture, Flows, Sequences, ERDs** | **Mermaid** (`flowchart`, `sequenceDiagram`, `stateDiagram-v2`, `erDiagram`, C4 subgraphs) | `docs/ARCHITECTURE.md` (in-place) | Plain text, Git-diffable, native GitHub/IDE rendering, zero build toolchain. |
-| **Executive Presentations & Explainers** | **Standalone HTML + Inline SVG** styled via `hallmark` | `docs/presentation/` or `scratch/` | Sharp visual hierarchy, dual-theme support, offline-safe single file. |
+| **Executive Presentations & Explainers** | **Standalone HTML + Inline SVG** styled via `gemini-frontend-design` | `docs/presentation/` or `scratch/` | Sharp visual hierarchy, dual-theme support, offline-safe single file. |
 | **Editable Whiteboard Workshops** | **Excalidraw JSON** (`*.excalidraw`) | `docs/diagrams/*.excalidraw` | Open JSON schema editable directly in Excalidraw/VS Code without lock-in. |
 
 ## Mandatory Staleness Anchor (`aegis-diagram-sources`)
@@ -32,4 +32,4 @@ Every architectural diagram in `docs/ARCHITECTURE.md` MUST declare its tracked s
 - **C4 Granularity:** Separate Context (L1), Container (L2), and Component (L3) views; keep diagrams `<= 15` nodes.
 - **Parser-Safe Mermaid:** Quote labels containing parentheses, brackets, colons, or slashes — e.g. `api["API Gateway (Node.js)"]` — and avoid raw HTML tags.
 - **Evidence-Backed & Ubiquitous Language:** Every node/edge must map to real files/contracts in the repository using canonical terms from `docs/DIRETRIZES_DOMINIO.md`.
-- **HTML+SVG & Excalidraw:** Reuse `hallmark` design tokens (`tokens.css` / `base.css`), embed inline `<svg viewBox="...">` with `<title>`/`<desc>` and zero CDN dependencies; keep Excalidraw exports formatted with valid `type: "excalidraw"` JSON.
+- **HTML+SVG & Excalidraw:** Reuse `gemini-frontend-design` design tokens (`tokens.css` / `base.css`), embed inline `<svg viewBox="...">` with `<title>`/`<desc>` and zero CDN dependencies; keep Excalidraw exports formatted with valid `type: "excalidraw"` JSON.

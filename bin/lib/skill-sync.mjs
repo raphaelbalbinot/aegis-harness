@@ -39,7 +39,7 @@ export const HUB_MAP = {
   'architecture-diagrams': [],
   'modern-web-guidance': [],
   'ux-engineering': ['web-interface-guidelines', 'impeccable-ux', 'heuristic-eval', 'cognitive-walkthrough', 'cognitive-friction-detector', 'journey-map'],
-  hallmark: [],
+  'gemini-frontend-design': [],
   'clean-code-audit': [],
   'dag-slice-orchestrator': [],
   'deep-research': [],
@@ -60,7 +60,7 @@ export const HUB_MAP = {
 };
 
 export const PRESERVE_SIBLING_MD_HUBS = new Set(['engineering-craft', 'ux-engineering']);
-export const RETIRED_SKILLS = ['mcp-ecosystem-guide', 'skill-inspector', 'archify', 'archify-pr', 'chrome-extensions'];
+export const RETIRED_SKILLS = ['mcp-ecosystem-guide', 'skill-inspector', 'archify', 'archify-pr', 'chrome-extensions', 'hallmark'];
 const MANTIS_ISOLATED_TOP = new Set(['mantis-meta-agent', 'mantis-advise']);
 /** @type {Record<string, string>} */
 const HUB_GUARDRAIL_NOTES = {
@@ -399,7 +399,6 @@ export function consolidateSkillHubs(targetSkillsDir) {
 export function syncBootstrapSkills({ manifest, targetSkillsDir, opts, globalSkillNames, harnessRoot, print }) {
   if (opts.skipSkills) return;
   for (const upstream of manifest.upstreams ?? []) {
-    if (upstream.id === 'hallmark' && !opts.withHallmark && !opts.allSkills) continue;
     syncUpstreamSkills(upstream, targetSkillsDir, { ...opts, globalSkillNames, harnessRoot, print });
   }
   if (!opts.allSkills) consolidateSkillHubs(targetSkillsDir);

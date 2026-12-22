@@ -146,23 +146,6 @@
       "pinnedCommit": "fcb9c415228b9fe1122e84eb090366e5d7327cfd"
     },
     {
-      "id": "hallmark",
-      "repo": "https://github.com/nutlope/hallmark.git",
-      "branch": "main",
-      "remoteSubdir": "skills",
-      "fallbackDir": "skills/fallback-cache/hallmark",
-      "skills": [
-        "hallmark"
-      ],
-      "pinnedCommit": "04977e15f3dfd6ee4b74c887dac3eb52665d6c92",
-      "excludeDirs": [
-        "scripts/fixtures"
-      ],
-      "excludeFileSuffixes": [
-        ".test.mjs"
-      ]
-    },
-    {
       "id": "safe-anything",
       "repo": "https://github.com/erkamyaman/safe-anything.git",
       "branch": "main",
@@ -180,9 +163,10 @@
       "remoteSubdir": "skills",
       "fallbackDir": "skills/fallback-cache/google-gemini-demolab",
       "skills": [
-        "deep-research"
+        "deep-research",
+        "gemini-frontend-design"
       ],
-      "pinnedCommit": "482f4ef68d6faf4daca4443aca7a63d073f8f21d"
+      "pinnedCommit": "5fea8df7114d443f147665f2c9917889361c1444"
     },
     {
       "id": "anthropics-skills",

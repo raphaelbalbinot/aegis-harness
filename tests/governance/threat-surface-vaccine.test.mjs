@@ -98,7 +98,7 @@ describe('Auto-Imunização Mantis: Alarme de Porta Nova & Vacina Permanente (Fa
 
   it('Cenário 5 (GF-09): monitora .agents/scripts/ e .agent/scripts/ no Alarme de Porta Nova mantendo .agents/skills/ ignorado', () => {
     const ignoredOnlyDir = createTempProject({
-      '.agents/skills/hallmark/scripts/sloplint.mjs': 'export const ok = true;\n',
+      '.agents/skills/gemini-frontend-design/scripts/check.mjs': 'export const ok = true;\n',
       '.agents/rules/custom-rule.md': '# rule\n',
     });
     try {
