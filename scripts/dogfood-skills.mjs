@@ -35,13 +35,42 @@ function cleanDogfoodRepoHygiene(harnessRoot) {
 }
 
 /**
+ * Sincroniza as rules gerenciadas (`templates/rules/*.md`) para `targetRulesDir`,
+ * ignorando symlinks e preservando arquivos `project-*.md` existentes.
+ * @param {{ harnessRoot?: string; targetRulesDir?: string; print?: (msg: string) => void }} [options]
+ */
+export function syncDogfoodRules({
+  harnessRoot = DEFAULT_HARNESS_ROOT,
+  targetRulesDir = path.join(harnessRoot, '.agents', 'rules'),
+  print = defaultPrint,
+} = {}) {
+  const sourceRulesDir = path.join(harnessRoot, 'templates', 'rules');
+  fs.mkdirSync(targetRulesDir, { recursive: true });
+  if (!fs.existsSync(sourceRulesDir)) return { rules: [], targetRulesDir };
+
+  const copied = [];
+  for (const name of fs.readdirSync(sourceRulesDir).sort()) {
+    if (!name.endsWith('.md') || name.startsWith('project-')) continue;
+    const srcPath = path.join(sourceRulesDir, name);
+    if (!fs.lstatSync(srcPath).isFile()) continue;
+    fs.copyFileSync(srcPath, path.join(targetRulesDir, name));
+    copied.push(name);
+  }
+  const relTarget = path.relative(harnessRoot, targetRulesDir);
+  const displayTarget = relTarget.length > 0 ? relTarget : targetRulesDir;
+  print(`📜 [dogfood:rules] ${copied.length} rules sincronizadas em ${displayTarget}`);
+  return { rules: copied, targetRulesDir };
+}
+
+/**
  * Consolida os 15 Hub-Skills do `aegis-harness` em `targetSkillsDir` em modo offline.
  * Exemplo: hydrateDogfoodSkills({ harnessRoot: process.cwd() });
- * @param {{ harnessRoot?: string; targetSkillsDir?: string; print?: (msg: string) => void }} [options]
+ * @param {{ harnessRoot?: string; targetSkillsDir?: string; targetRulesDir?: string; print?: (msg: string) => void }} [options]
  */
 export function hydrateDogfoodSkills({
   harnessRoot = DEFAULT_HARNESS_ROOT,
   targetSkillsDir = path.join(harnessRoot, '.agents', 'skills'),
+  targetRulesDir = path.join(harnessRoot, '.agents', 'rules'),
   print = defaultPrint,
 } = {}) {
   cleanDogfoodRepoHygiene(harnessRoot);
@@ -56,11 +85,12 @@ export function hydrateDogfoodSkills({
     harnessRoot,
     print,
   });
+  const { rules } = syncDogfoodRules({ harnessRoot, targetRulesDir, print });
   const hubs = fs.readdirSync(targetSkillsDir).filter((name) => fs.statSync(path.join(targetSkillsDir, name)).isDirectory()).sort();
   const relTarget = path.relative(harnessRoot, targetSkillsDir);
   const displayTarget = relTarget.length > 0 ? relTarget : targetSkillsDir;
   print(`🛡️  [dogfood:skills] ${hubs.length} Hub-Skills hidratados em ${displayTarget}`);
-  return { hubs, targetSkillsDir };
+  return { hubs, targetSkillsDir, rules, targetRulesDir };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(__filename)) {

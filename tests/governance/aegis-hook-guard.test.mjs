@@ -4,7 +4,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { describe, it } from 'node:test';
+import { after, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import {
@@ -22,6 +22,7 @@ import {
 } from '../../templates/scripts/aegis-hook-guard.mjs';
 import { computeIssueFinOpsMarkdown } from '../../templates/scripts/aegis-finops-telemetry.mjs';
 import { createShellCommandGuard } from '../../templates/scripts/aegis-shell-guard.mjs';
+import { createGitSeedFactory, removeTempDirSafe } from './helpers/git-seed.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -34,6 +35,22 @@ function createTempWorkspace() {
 }
 
 describe('aegis-hook-guard.mjs — Guardrail Determinístico Nativo (GF-01, GF-02, GF-03, GF-04)', () => {
+  const seedFactory = createGitSeedFactory({
+    prefix: 'aegis-hook-guard-seed-',
+    files: {
+      'README.md': '# init\n',
+      'obsolete.txt': 'bye\n',
+      'docs/PRD.md': '# PRD v1\n',
+    },
+    commitMessage: 'init',
+    userName: 'Test',
+    userEmail: 't@aegis.local',
+  });
+
+  after(() => {
+    seedFactory.cleanup();
+  });
+
   it('Cenário 1: valida orçamento estrito (< 22 KB) e estrutura compacta de templates/AGENTS.template.md', () => {
     const tplPath = path.join(REPO_ROOT, 'templates', 'AGENTS.template.md');
     const tplBytes = fs.statSync(tplPath).size;
@@ -174,19 +191,24 @@ describe('aegis-hook-guard.mjs — Guardrail Determinístico Nativo (GF-01, GF-0
   });
 
   it('Cenário 4b: write_file em implementation_plan.md com RequestFeedback: true SEM tabela Goldfish é BLOQUEADO (deny)', () => {
-    const res = evaluatePreToolUseHook({
-      cwd: REPO_ROOT,
-      toolCall: {
-        name: 'write_file',
-        args: {
-          Path: 'C:/tmp/brain/123/implementation_plan.md',
-          Content: '# Plano Sem Goldfish\n## 🎯 Confidence Gate (≥ 95%)\n- Escopo e arquitetura: 100%\n\n## Cenários BDD\nDado X Quando Y Então Z\n',
-          ArtifactMetadata: { RequestFeedback: true, Summary: 'Ready', UserFacing: true },
+    const tmpDir = createTempWorkspace();
+    try {
+      const res = evaluatePreToolUseHook({
+        cwd: tmpDir,
+        toolCall: {
+          name: 'write_file',
+          args: {
+            Path: 'C:/tmp/brain/123/implementation_plan.md',
+            Content: '# Plano Sem Goldfish\n## 🎯 Confidence Gate (≥ 95%)\n- Escopo e arquitetura: 100%\n\n## Cenários BDD\nDado X Quando Y Então Z\n',
+            ArtifactMetadata: { RequestFeedback: true, Summary: 'Ready', UserFacing: true },
+          },
         },
-      },
-    });
-    assert.equal(res.decision, 'deny');
-    assert.match(res.reason ?? '', /Cold Spec Review/i);
+      });
+      assert.equal(res.decision, 'deny');
+      assert.match(res.reason ?? '', /Cold Spec Review/i);
+    } finally {
+      removeTempDirSafe(tmpDir);
+    }
   });
 
   it('Cenário 4c: edit_file parcial em implementation_plan.md com RequestFeedback: true simula arquivo no disco (GF-02)', () => {
@@ -572,31 +594,20 @@ describe('aegis-hook-guard.mjs — Guardrail Determinístico Nativo (GF-01, GF-0
     assert.equal(openCodeMultiRes.decision, 'deny', 'multiedit OpenCode sem âncora de rascunho nas 5 primeiras linhas deve exigir validação completa');
 
     // 6. Deleção rastreada no staging (GF-06 DELETED_BLOB_SHA) + Paridade aegis-hook-guard.py
-    const gitTmp = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-del-blob-'));
-    try {
-      execFileSync('git', ['init'], { cwd: gitTmp, stdio: 'ignore' });
-      execFileSync('git', ['config', 'user.email', 't@aegis.local'], { cwd: gitTmp, stdio: 'ignore' });
-      execFileSync('git', ['config', 'user.name', 'Test'], { cwd: gitTmp, stdio: 'ignore' });
-      fs.writeFileSync(path.join(gitTmp, 'obsolete.txt'), 'bye\n', 'utf8');
-      execFileSync('git', ['add', '.'], { cwd: gitTmp, stdio: 'ignore' });
-      execFileSync('git', ['commit', '-m', 'init'], { cwd: gitTmp, stdio: 'ignore' });
+    const gitTmp = seedFactory.clone('aegis-del-blob-');
+    execFileSync('git', ['rm', 'obsolete.txt'], { cwd: gitTmp, stdio: 'ignore', shell: false });
+    fs.writeFileSync(path.join(gitTmp, 'added.txt'), 'verified line\n', 'utf8');
+    execFileSync('git', ['add', 'added.txt'], { cwd: gitTmp, stdio: 'ignore', shell: false });
+    recordGateStamp(gitTmp, 'planValidatedAt');
+    recordGateStamp(gitTmp, 'auditVerifyPassedAt');
+    recordGateStamp(gitTmp, 'reviewDossierGeneratedAt');
+    recordGateStamp(gitTmp, 'goldfishApprovedAt');
 
-      execFileSync('git', ['rm', 'obsolete.txt'], { cwd: gitTmp, stdio: 'ignore' });
-      fs.writeFileSync(path.join(gitTmp, 'added.txt'), 'verified line\n', 'utf8');
-      execFileSync('git', ['add', 'added.txt'], { cwd: gitTmp, stdio: 'ignore' });
-      recordGateStamp(gitTmp, 'planValidatedAt');
-      recordGateStamp(gitTmp, 'auditVerifyPassedAt');
-      recordGateStamp(gitTmp, 'reviewDossierGeneratedAt');
-      recordGateStamp(gitTmp, 'goldfishApprovedAt');
-
-      const allowDeletedCommit = evaluatePreToolUseHook({
-        cwd: gitTmp,
-        toolCall: { name: 'run_command', args: { CommandLine: 'git commit -m "chore: remove obsolete"' } },
-      });
-      assert.equal(allowDeletedCommit.decision, 'allow', 'GF-06: deleção carimbada com DELETED_BLOB_SHA deve passar');
-    } finally {
-      fs.rmSync(gitTmp, { recursive: true, force: true });
-    }
+    const allowDeletedCommit = evaluatePreToolUseHook({
+      cwd: gitTmp,
+      toolCall: { name: 'run_command', args: { CommandLine: 'git commit -m "chore: remove obsolete"' } },
+    });
+    assert.equal(allowDeletedCommit.decision, 'allow', 'GF-06: deleção carimbada com DELETED_BLOB_SHA deve passar');
   });
 
   it('Cenário 11: veto físico do 1º Goldfish bloqueia RequestFeedback: true com "❓ Requer decisão humana" e mantém constituição enxuta', () => {
@@ -790,16 +801,8 @@ describe('aegis-hook-guard.mjs — Guardrail Determinístico Nativo (GF-01, GF-0
   });
 
   it('Cenário 15: Plan-Before-Code Gate bloqueia código sem planValidatedAt, libera docs/, grava stamp ao validar plano e fecha bypass no commit (BDD-01..03, GF-01..05)', () => {
-    const tmpRepo = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-plan-gate-'));
-    try {
-      execFileSync('git', ['init'], { cwd: tmpRepo, stdio: 'ignore' });
-      execFileSync('git', ['config', 'user.email', 't@aegis.local'], { cwd: tmpRepo, stdio: 'ignore' });
-      execFileSync('git', ['config', 'user.name', 'Test'], { cwd: tmpRepo, stdio: 'ignore' });
-      fs.writeFileSync(path.join(tmpRepo, 'README.md'), '# init\n', 'utf8');
-      execFileSync('git', ['add', 'README.md'], { cwd: tmpRepo, stdio: 'ignore' });
-      execFileSync('git', ['commit', '-m', 'init'], { cwd: tmpRepo, stdio: 'ignore' });
-
-      // 1. Escrita direta em src/ sem plano validado deve ser NEGADA (BDD-01)
+    const tmpRepo = seedFactory.clone('aegis-plan-gate-');
+    // 1. Escrita direta em src/ sem plano validado deve ser NEGADA (BDD-01)
       const denyCode = evaluatePreToolUseHook({
         cwd: tmpRepo,
         toolCall: { name: 'write_file', args: { Path: path.join(tmpRepo, 'src', 'service.ts'), Content: 'export const x = 1;\n' } },
@@ -860,9 +863,6 @@ describe('aegis-hook-guard.mjs — Guardrail Determinístico Nativo (GF-01, GF-0
         toolCall: { name: 'run_command', args: { CommandLine: 'git commit -m "feat: with plan"' } },
       });
       assert.equal(allowCommitAfterPlan.decision, 'allow');
-    } finally {
-      fs.rmSync(tmpRepo, { recursive: true, force: true });
-    }
   });
 
   it('Cenário 16: Gate determinístico exige avaliação explícita do Acervo Documental fora de XS_EXPRESS antes de RequestFeedback: true', () => {
@@ -959,17 +959,8 @@ describe('aegis-hook-guard.mjs — Guardrail Determinístico Nativo (GF-01, GF-0
     assert.equal(denyEnHuman.decision, 'deny', 'BDD-05b: Requires human decision deve continuar bloqueando');
 
     // 4. Commit DOC_OR_CHORE (apenas docs/rules/README) com auditVerifyPassedAt passa SEM planValidatedAt / review / goldfish
-    const tmpRepo = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-doc-chore-'));
-    try {
-      execFileSync('git', ['init'], { cwd: tmpRepo, stdio: 'ignore' });
-      execFileSync('git', ['config', 'user.email', 't@aegis.local'], { cwd: tmpRepo, stdio: 'ignore' });
-      execFileSync('git', ['config', 'user.name', 'Test'], { cwd: tmpRepo, stdio: 'ignore' });
-      fs.mkdirSync(path.join(tmpRepo, 'docs'), { recursive: true });
-      fs.writeFileSync(path.join(tmpRepo, 'docs', 'PRD.md'), '# PRD v1\n', 'utf8');
-      execFileSync('git', ['add', '.'], { cwd: tmpRepo, stdio: 'ignore' });
-      execFileSync('git', ['commit', '-m', 'init'], { cwd: tmpRepo, stdio: 'ignore' });
-
-      fs.writeFileSync(path.join(tmpRepo, 'docs', 'PRD.md'), '# PRD v2\n', 'utf8');
+    const tmpRepo = seedFactory.clone('aegis-doc-chore-');
+    fs.writeFileSync(path.join(tmpRepo, 'docs', 'PRD.md'), '# PRD v2\n', 'utf8');
       fs.writeFileSync(path.join(tmpRepo, 'README.md'), '# Readme\n', 'utf8');
       fs.writeFileSync(path.join(tmpRepo, '.env.example'), 'PUBLIC_URL=https://aegis.test\n', 'utf8');
       fs.writeFileSync(path.join(tmpRepo, '.env.sample'), 'PORT=8080\n', 'utf8');
@@ -1029,28 +1020,20 @@ describe('aegis-hook-guard.mjs — Guardrail Determinístico Nativo (GF-01, GF-0
         toolCall: { name: 'run_command', args: { CommandLine: 'git commit -m "feat: mixed"' } },
       });
       assert.equal(denyMixedCommit.decision, 'deny', 'Commit misto com código de produção deve exigir review + 2º Goldfish');
-    } finally {
-      fs.rmSync(tmpRepo, { recursive: true, force: true });
-    }
   });
 
   it('Cenário 18: GF-01 — exceção estritamente aditiva em docs/FINOPS_HISTORY.md libera append válido e bloqueia deleção/edição arbitrária', () => {
-    const tmpRepo = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-finops-gf01-'));
-    try {
-      execFileSync('git', ['init'], { cwd: tmpRepo, stdio: 'ignore' });
-      execFileSync('git', ['config', 'user.email', 't@aegis.local'], { cwd: tmpRepo, stdio: 'ignore' });
-      execFileSync('git', ['config', 'user.name', 'Test'], { cwd: tmpRepo, stdio: 'ignore' });
-      fs.mkdirSync(path.join(tmpRepo, 'docs'), { recursive: true });
-      fs.mkdirSync(path.join(tmpRepo, 'src'), { recursive: true });
-      const finopsPath = path.join(tmpRepo, 'docs', 'FINOPS_HISTORY.md');
-      fs.writeFileSync(
-        finopsPath,
-        '# FinOps History\n| Data | Issue | Custo |\n|---|---|---|\n| 2026-12-07 | #1 | $0.10 |\n',
-        'utf8'
-      );
-      fs.writeFileSync(path.join(tmpRepo, 'src', 'mod.ts'), 'export const v = 1;\n', 'utf8');
-      execFileSync('git', ['add', '.'], { cwd: tmpRepo, stdio: 'ignore' });
-      execFileSync('git', ['commit', '-m', 'init'], { cwd: tmpRepo, stdio: 'ignore' });
+    const tmpRepo = seedFactory.clone('aegis-finops-gf01-');
+    fs.mkdirSync(path.join(tmpRepo, 'src'), { recursive: true });
+    const finopsPath = path.join(tmpRepo, 'docs', 'FINOPS_HISTORY.md');
+    fs.writeFileSync(
+      finopsPath,
+      '# FinOps History\n| Data | Issue | Custo |\n|---|---|---|\n| 2026-12-07 | #1 | $0.10 |\n',
+      'utf8'
+    );
+    fs.writeFileSync(path.join(tmpRepo, 'src', 'mod.ts'), 'export const v = 1;\n', 'utf8');
+    execFileSync('git', ['add', 'docs/FINOPS_HISTORY.md', 'src/mod.ts'], { cwd: tmpRepo, stdio: 'ignore', shell: false });
+    execFileSync('git', ['commit', '-m', 'init finops'], { cwd: tmpRepo, stdio: 'ignore', shell: false });
 
       // Altera src/mod.ts e grava todos os carimbos ANTES de apendar linha FinOps
       fs.writeFileSync(path.join(tmpRepo, 'src', 'mod.ts'), 'export const v = 2;\n', 'utf8');
@@ -1094,9 +1077,6 @@ describe('aegis-hook-guard.mjs — Guardrail Determinístico Nativo (GF-01, GF-0
         toolCall: { name: 'run_command', args: { CommandLine: 'git commit -m "feat: finops arbitrary"' } },
       });
       assert.equal(denyArbitrary.decision, 'deny', 'GF-01: adição arbitrária fora do formato FinOps deve ser bloqueada');
-    } finally {
-      fs.rmSync(tmpRepo, { recursive: true, force: true });
-    }
   });
 
   it('Cenário 19: BDD-06 / BDD-06b / GF-03 / GF-07 / GF-08 — fecha bypass /templates/, blindagem Shell S1/S2/S3 sem falsos positivos e re-exports core', () => {
@@ -1203,17 +1183,10 @@ describe('aegis-hook-guard.mjs — Guardrail Determinístico Nativo (GF-01, GF-0
   });
 
   it('Cenário 20: commit com arquivo UTF-8 acentuado em Git worktree herda planValidatedAt e valida blob NUL-safe (GF-01, GF-04)', () => {
-    const mainRepo = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-wt-main-'));
+    const mainRepo = seedFactory.clone('aegis-wt-main-');
     const worktreeDir = path.join(os.tmpdir(), `aegis-wt-linked-${process.pid}-${Date.now()}`);
     try {
-      execFileSync('git', ['init'], { cwd: mainRepo, stdio: 'ignore' });
-      execFileSync('git', ['config', 'user.email', 't@aegis.local'], { cwd: mainRepo, stdio: 'ignore' });
-      execFileSync('git', ['config', 'user.name', 'Test'], { cwd: mainRepo, stdio: 'ignore' });
-      fs.writeFileSync(path.join(mainRepo, 'README.md'), '# root\n', 'utf8');
-      execFileSync('git', ['add', 'README.md'], { cwd: mainRepo, stdio: 'ignore' });
-      execFileSync('git', ['commit', '-m', 'init'], { cwd: mainRepo, stdio: 'ignore' });
-
-      execFileSync('git', ['worktree', 'add', '-b', 'feat/utf8-wt', worktreeDir], { cwd: mainRepo, stdio: 'ignore' });
+      execFileSync('git', ['worktree', 'add', '-b', 'feat/utf8-wt', worktreeDir], { cwd: mainRepo, stdio: 'ignore', shell: false });
       recordGateStamp(mainRepo, 'planValidatedAt');
 
       fs.mkdirSync(path.join(worktreeDir, 'src'), { recursive: true });
@@ -1231,8 +1204,7 @@ describe('aegis-hook-guard.mjs — Guardrail Determinístico Nativo (GF-01, GF-0
       });
       assert.equal(commitRes.decision, 'allow', `Commit UTF-8 em worktree deve ser aprovado: ${commitRes.reason ?? ''}`);
     } finally {
-      fs.rmSync(worktreeDir, { recursive: true, force: true });
-      fs.rmSync(mainRepo, { recursive: true, force: true });
+      removeTempDirSafe(worktreeDir);
     }
   });
 
@@ -1275,12 +1247,7 @@ describe('aegis-hook-guard.mjs — Guardrail Determinístico Nativo (GF-01, GF-0
   });
 
   it('Cenário 22: AEGIS_BOOTSTRAP_COMMIT é bloqueado via PreToolUse de agente e no --pre-commit recusa qualquer código de produção misturado', () => {
-    const tmpRepo = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-bootstrap-env-'));
-    try {
-      execFileSync('git', ['init'], { cwd: tmpRepo, stdio: 'ignore' });
-      execFileSync('git', ['config', 'user.email', 't@aegis.local'], { cwd: tmpRepo, stdio: 'ignore' });
-      execFileSync('git', ['config', 'user.name', 'Test'], { cwd: tmpRepo, stdio: 'ignore' });
-
+    const tmpRepo = seedFactory.clone('aegis-bootstrap-env-');
       // 1. PreToolUse bloqueia tentativa de agente definir AEGIS_BOOTSTRAP_COMMIT via shell
       const denyAgentShell = evaluatePreToolUseHook({
         cwd: tmpRepo,
@@ -1313,24 +1280,15 @@ describe('aegis-hook-guard.mjs — Guardrail Determinístico Nativo (GF-01, GF-0
         encoding: 'utf8',
       });
       assert.equal(denyMixed.status, 1, 'Deve bloquear AEGIS_BOOTSTRAP_COMMIT=1 quando há código de produção misturado');
-    } finally {
-      fs.rmSync(tmpRepo, { recursive: true, force: true });
-    }
   });
 
   it('Cenário 23: PreToolUse bloqueia git commit direto do agente quando docs/FINOPS_HISTORY.md e aegis-commit.mjs estão ativos sem docs/FINOPS_HISTORY.md staged', () => {
-    const tmpRepo = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-finops-guard-'));
-    try {
-      execFileSync('git', ['init'], { cwd: tmpRepo, stdio: 'ignore' });
-      execFileSync('git', ['config', 'user.email', 't@aegis.local'], { cwd: tmpRepo, stdio: 'ignore' });
-      execFileSync('git', ['config', 'user.name', 'Test'], { cwd: tmpRepo, stdio: 'ignore' });
-      fs.mkdirSync(path.join(tmpRepo, 'docs'), { recursive: true });
-      fs.mkdirSync(path.join(tmpRepo, '.agents', 'scripts'), { recursive: true });
-      fs.writeFileSync(path.join(tmpRepo, 'docs', 'FINOPS_HISTORY.md'), '# FinOps\n\n| Data |\n| :--- |\n', 'utf8');
-      fs.writeFileSync(path.join(tmpRepo, '.agents', 'scripts', 'aegis-commit.mjs'), '// wrapper\n', 'utf8');
-      fs.writeFileSync(path.join(tmpRepo, 'README.md'), '# init\n', 'utf8');
-      execFileSync('git', ['add', '.'], { cwd: tmpRepo, stdio: 'ignore' });
-      execFileSync('git', ['commit', '-m', 'init'], { cwd: tmpRepo, stdio: 'ignore' });
+    const tmpRepo = seedFactory.clone('aegis-finops-guard-');
+    fs.mkdirSync(path.join(tmpRepo, '.agents', 'scripts'), { recursive: true });
+    fs.writeFileSync(path.join(tmpRepo, 'docs', 'FINOPS_HISTORY.md'), '# FinOps\n\n| Data |\n| :--- |\n', 'utf8');
+    fs.writeFileSync(path.join(tmpRepo, '.agents', 'scripts', 'aegis-commit.mjs'), '// wrapper\n', 'utf8');
+    execFileSync('git', ['add', 'docs/FINOPS_HISTORY.md', '.agents/scripts/aegis-commit.mjs'], { cwd: tmpRepo, stdio: 'ignore', shell: false });
+    execFileSync('git', ['commit', '-m', 'init finops guard'], { cwd: tmpRepo, stdio: 'ignore', shell: false });
 
       // Altera apenas README.md sem atualizar docs/FINOPS_HISTORY.md
       fs.writeFileSync(path.join(tmpRepo, 'README.md'), '# updated\n', 'utf8');
@@ -1364,22 +1322,14 @@ describe('aegis-hook-guard.mjs — Guardrail Determinístico Nativo (GF-01, GF-0
         toolCall: { name: 'run_command', args: { CommandLine: 'git commit -m "docs: update readme"' } },
       });
       assert.equal(allowWithFinOps.decision, 'allow', 'Deve liberar quando docs/FINOPS_HISTORY.md recebeu append FinOps válido');
-    } finally {
-      fs.rmSync(tmpRepo, { recursive: true, force: true });
-    }
   });
 
   it('Cenário 24: PreToolUse protege arquivos aegis:managed (AGENTS.md, rules, ISSUE_TEMPLATE) em repos consumidores e isenta project-*.md e repo aegis-harness (BDD-01..03)', () => {
-    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-managed-guard-'));
-    try {
-      const consumerRepo = path.join(tmpRoot, 'consumer-app');
-      fs.mkdirSync(consumerRepo, { recursive: true });
-      execFileSync('git', ['init'], { cwd: consumerRepo, stdio: 'ignore' });
-      fs.mkdirSync(path.join(consumerRepo, '.agents', 'rules'), { recursive: true });
-      fs.mkdirSync(path.join(consumerRepo, '.github', 'ISSUE_TEMPLATE'), { recursive: true });
-      fs.mkdirSync(path.join(consumerRepo, '.github', 'workflows'), { recursive: true });
-      fs.mkdirSync(path.join(consumerRepo, 'packages', 'web'), { recursive: true });
-      fs.mkdirSync(path.join(consumerRepo, 'docs'), { recursive: true });
+    const consumerRepo = seedFactory.clone('aegis-managed-guard-');
+    fs.mkdirSync(path.join(consumerRepo, '.agents', 'rules'), { recursive: true });
+    fs.mkdirSync(path.join(consumerRepo, '.github', 'ISSUE_TEMPLATE'), { recursive: true });
+    fs.mkdirSync(path.join(consumerRepo, '.github', 'workflows'), { recursive: true });
+    fs.mkdirSync(path.join(consumerRepo, 'packages', 'web'), { recursive: true });
 
       fs.writeFileSync(path.join(consumerRepo, 'AGENTS.md'), '<!-- aegis:managed -->\n# AGENTS\n', 'utf8');
       fs.writeFileSync(path.join(consumerRepo, '.agents', 'rules', 'issue-workflow.md'), '---\ntrigger: model_decision\n---\n<!-- aegis:managed -->\n# Rules\n', 'utf8');
@@ -1434,9 +1384,6 @@ describe('aegis-hook-guard.mjs — Guardrail Determinístico Nativo (GF-01, GF-0
         toolCall: { name: 'edit_file', args: { Path: path.join(REPO_ROOT, 'AGENTS.md'), Target: 'a', Replacement: 'b' } },
       });
       assert.equal(aegisOwnRes.decision, 'allow', 'Repositório-fonte aegis-harness deve poder editar seus próprios arquivos gerenciados');
-    } finally {
-      fs.rmSync(tmpRoot, { recursive: true, force: true });
-    }
   });
 
   it('Cenário 25: BDD-07 / GF-06 — OpenCode adapter nativo (host: opencode) em aegis-hook-guard.mjs e paridade byte-a-byte entre plugins OpenCode', async () => {

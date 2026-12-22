@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { syncAllUpstreamSkills } from '../../scripts/sync-skills.mjs';
+import { syncDogfoodRules } from '../../scripts/dogfood-skills.mjs';
 
 function git(cwd, args) {
   return execFileSync('git', args, { cwd, encoding: 'utf8', shell: false }).trim();
@@ -79,6 +80,34 @@ describe('npm run sync:skills — Audited Upstream Skill Synchronizer', () => {
       const summary = await syncAllUpstreamSkills({ harnessRoot: harnessDir, print: () => {} });
       assert.equal(summary.upToDate, 1);
       assert.equal(summary.updated, 0);
+      // BDD-28b: syncDogfoodRules copia templates/rules/*.md e preserva project-custom.md
+      const targetRulesDir = path.join(tmpRoot, 'dogfood-rules');
+      fs.mkdirSync(targetRulesDir, { recursive: true });
+      const customRulePath = path.join(targetRulesDir, 'project-custom.md');
+      fs.writeFileSync(customRulePath, '# Custom Project Rule\n', 'utf8');
+      const repoRoot = process.cwd();
+      const expectedRules = fs.readdirSync(path.join(repoRoot, 'templates', 'rules'))
+        .filter((name) => name.endsWith('.md') && !name.startsWith('project-'))
+        .sort();
+      const realSync = syncDogfoodRules({ harnessRoot: repoRoot, targetRulesDir, print: () => {} });
+      assert.deepEqual(realSync.rules, expectedRules);
+      assert.ok(realSync.rules.length > 0, 'Deve copiar pelo menos uma rule de templates/rules/');
+      for (const ruleName of expectedRules) {
+        assert.ok(fs.existsSync(path.join(targetRulesDir, ruleName)), `Rule ausente: ${ruleName}`);
+      }
+      assert.equal(fs.readFileSync(customRulePath, 'utf8'), '# Custom Project Rule\n');
+      // Ignora project-*.md e arquivos nao-.md na origem
+      const syntheticHarness = path.join(tmpRoot, 'synthetic-rules-harness');
+      const syntheticSrc = path.join(syntheticHarness, 'templates', 'rules');
+      fs.mkdirSync(syntheticSrc, { recursive: true });
+      fs.writeFileSync(path.join(syntheticSrc, 'managed.md'), '# Managed\n', 'utf8');
+      fs.writeFileSync(path.join(syntheticSrc, 'project-skip.md'), '# Skip\n', 'utf8');
+      fs.writeFileSync(path.join(syntheticSrc, 'ignore.txt'), 'nope\n', 'utf8');
+      const syntheticSync = syncDogfoodRules({ harnessRoot: syntheticHarness, targetRulesDir, print: () => {} });
+      assert.deepEqual(syntheticSync.rules, ['managed.md']);
+      assert.equal(fs.existsSync(path.join(targetRulesDir, 'project-skip.md')), false);
+      assert.equal(fs.existsSync(path.join(targetRulesDir, 'ignore.txt')), false);
+      assert.equal(fs.readFileSync(customRulePath, 'utf8'), '# Custom Project Rule\n');
     } finally {
       fs.rmSync(tmpRoot, { recursive: true, force: true });
     }

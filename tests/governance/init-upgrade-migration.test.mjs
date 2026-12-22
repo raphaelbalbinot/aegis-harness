@@ -1,4 +1,4 @@
-import { describe, it } from 'node:test';
+import { after, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -9,6 +9,7 @@ import { detectProjectStack } from '../../bin/init-harness.mjs';
 import { readJsonSafe } from '../../templates/scripts/aegis-runtime-core.mjs';
 import { syncDetectedStacksToConfig } from '../../templates/scripts/audit-verify.mjs';
 import { checkJsDeadCode } from '../../templates/scripts/check-dead-code.mjs';
+import { createGitSeedFactory, removeTempDirSafe } from './helpers/git-seed.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -16,6 +17,17 @@ const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const INIT_SCRIPT_MJS = path.join(REPO_ROOT, 'bin', 'init-harness.mjs');
 
 describe('Aegis Harness v2.4 — Smart Upgrade, Legacy Migration & Opt-in Modules (BDD-04)', () => {
+  const emptySeedFactory = createGitSeedFactory({
+    prefix: 'aegis-upgrade-seed-',
+    initialCommit: false,
+    userName: 'Aegis Test',
+    userEmail: 'aegis@test.local',
+  });
+
+  after(() => {
+    emptySeedFactory.cleanup();
+  });
+
   it('Deve atualizar scripts para .agents/scripts/ com --upgrade, remover legados em scripts/ preservando deploy-app.mjs, migrar gates e limpar RETIRED_SKILLS (BDD-08b, GF-04)', () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-upgrade-test-'));
     try {
@@ -87,7 +99,7 @@ describe('Aegis Harness v2.4 — Smart Upgrade, Legacy Migration & Opt-in Module
       execFileSync(process.execPath, [INIT_SCRIPT_MJS, '--target', tmpDir, '--upgrade', '--offline', '--skip-skills'], { stdio: 'ignore' });
       assert.equal(fs.existsSync(legacyRootScriptsDir), false, 'Diretório scripts/ vazio deve ser removido no --upgrade');
     } finally {
-      fs.rmSync(tmpDir, { recursive: true, force: true });
+      removeTempDirSafe(tmpDir);
     }
   });
 
@@ -102,9 +114,7 @@ describe('Aegis Harness v2.4 — Smart Upgrade, Legacy Migration & Opt-in Module
       const legacyCfg = JSON.parse(fs.readFileSync(path.join(legacyAgentRepo, 'harness.config.json'), 'utf8'));
       assert.ok(legacyCfg.gates.some((g) => g.command === 'node .agent/scripts/check-lockfile-sync.mjs'), 'Gates apontam para .agent/scripts/');
 
-      const finopsRepo = path.join(tmpRoot, 'with-finops');
-      fs.mkdirSync(finopsRepo, { recursive: true });
-      execFileSync('git', ['init'], { cwd: finopsRepo, stdio: 'ignore' });
+      const finopsRepo = emptySeedFactory.clone('aegis-with-finops-');
       fs.writeFileSync(path.join(finopsRepo, 'package.json'), JSON.stringify({ name: 'finops-app' }), 'utf8');
       execFileSync(process.execPath, [INIT_SCRIPT_MJS, '--target', finopsRepo, '--offline', '--skip-skills', '--with-finops'], { stdio: 'ignore' });
       assert.ok(fs.existsSync(path.join(finopsRepo, '.agents', 'scripts', 'aegis-commit.mjs')), '--with-finops instala aegis-commit.mjs');
@@ -117,40 +127,29 @@ describe('Aegis Harness v2.4 — Smart Upgrade, Legacy Migration & Opt-in Module
       assert.match(postCommitBody, /compare-roi\.mjs --post-commit --no-auto-sync/);
       assert.doesNotMatch(postCommitBody, /--amend/);
     } finally {
-      fs.rmSync(tmpRoot, { recursive: true, force: true });
+      removeTempDirSafe(tmpRoot);
     }
   });
 
   it('Regressão Goldfish: review.mjs executa sem erro em instalação padrão sem --with-finops (aegis-finops-telemetry ausente)', () => {
-    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-review-no-finops-'));
-    try {
-      execFileSync('git', ['init'], { cwd: tmpRoot, stdio: 'ignore' });
-      execFileSync('git', ['config', 'user.name', 'Aegis Test'], { cwd: tmpRoot, stdio: 'ignore' });
-      execFileSync('git', ['config', 'user.email', 'aegis@test.local'], { cwd: tmpRoot, stdio: 'ignore' });
-      fs.writeFileSync(path.join(tmpRoot, 'index.js'), 'export const ok = true;\n', 'utf8');
-      execFileSync('git', ['add', 'index.js'], { cwd: tmpRoot, stdio: 'ignore' });
-      execFileSync('git', ['commit', '-m', 'init'], { cwd: tmpRoot, stdio: 'ignore' });
-      execFileSync(process.execPath, [INIT_SCRIPT_MJS, '--target', tmpRoot, '--agent', 'antigravity', '--offline', '--skip-skills'], { stdio: 'ignore' });
-      assert.equal(fs.existsSync(path.join(tmpRoot, '.agents', 'scripts', 'aegis-finops-telemetry.mjs')), false);
-      const reviewScript = path.join(tmpRoot, '.agents', 'scripts', 'review.mjs');
-      const out = execFileSync(process.execPath, [reviewScript, '--context', 'Smoke test sem FinOps'], { cwd: tmpRoot, encoding: 'utf8' });
-      assert.match(out, /Dossiê de revisão gerado/i);
-      assert.ok(fs.existsSync(path.join(tmpRoot, 'scratch', 'review_prompt.md')));
-    } finally {
-      fs.rmSync(tmpRoot, { recursive: true, force: true });
-    }
+    const tmpRoot = emptySeedFactory.clone('aegis-review-no-finops-');
+    fs.writeFileSync(path.join(tmpRoot, 'index.js'), 'export const ok = true;\n', 'utf8');
+    execFileSync('git', ['add', 'index.js'], { cwd: tmpRoot, stdio: 'ignore', shell: false });
+    execFileSync('git', ['commit', '-m', 'init'], { cwd: tmpRoot, stdio: 'ignore', shell: false });
+    execFileSync(process.execPath, [INIT_SCRIPT_MJS, '--target', tmpRoot, '--agent', 'antigravity', '--offline', '--skip-skills'], { stdio: 'ignore', shell: false });
+    assert.equal(fs.existsSync(path.join(tmpRoot, '.agents', 'scripts', 'aegis-finops-telemetry.mjs')), false);
+    const reviewScript = path.join(tmpRoot, '.agents', 'scripts', 'review.mjs');
+    const out = execFileSync(process.execPath, [reviewScript, '--context', 'Smoke test sem FinOps'], { cwd: tmpRoot, encoding: 'utf8', shell: false });
+    assert.match(out, /Dossiê de revisão gerado/i);
+    assert.ok(fs.existsSync(path.join(tmpRoot, 'scratch', 'review_prompt.md')));
   });
 
   it('Regressão --upgrade --commit: commita upgrade com pre-commit Aegis ativo, ignora scratch/, limpa .agent/hooks.json duplicado e migra ast-grep + version', () => {
-    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-upgrade-commit-'));
-    const gitExec = (cwd, args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-    try {
-      gitExec(tmpRoot, ['init']);
-      gitExec(tmpRoot, ['config', 'user.name', 'Aegis Test']);
-      gitExec(tmpRoot, ['config', 'user.email', 'aegis@test.local']);
-      fs.writeFileSync(path.join(tmpRoot, 'package.json'), JSON.stringify({ name: 'upg-app', devDependencies: { '@ast-grep/cli': '^0.30.0' } }), 'utf8');
-      gitExec(tmpRoot, ['add', 'package.json']);
-      gitExec(tmpRoot, ['commit', '-m', 'init']);
+    const tmpRoot = emptySeedFactory.clone('aegis-upgrade-commit-');
+    const gitExec = (cwd, args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], shell: false });
+    fs.writeFileSync(path.join(tmpRoot, 'package.json'), JSON.stringify({ name: 'upg-app', devDependencies: { '@ast-grep/cli': '^0.30.0' } }), 'utf8');
+    gitExec(tmpRoot, ['add', 'package.json']);
+    gitExec(tmpRoot, ['commit', '-m', 'init']);
 
       // 1. Instalação inicial com --commit (instala .git/hooks/pre-commit do Aegis e garante scratch/ no .gitignore)
       const installOut = execFileSync(process.execPath, [INIT_SCRIPT_MJS, '--target', tmpRoot, '--agent', 'antigravity', '--skip-skills', '--commit'], { encoding: 'utf8' });
@@ -207,9 +206,6 @@ describe('Aegis Harness v2.4 — Smart Upgrade, Legacy Migration & Opt-in Module
       assert.equal(detectProjectStack(tmpRoot).language, 'javascript', 'detectProjectStack deve aceitar package.json com UTF-8 BOM');
       assert.ok(Array.isArray(syncDetectedStacksToConfig(tmpRoot, bomCfgPath)), 'syncDetectedStacksToConfig deve aceitar harness.config.json/package.json com UTF-8 BOM');
       assert.equal(checkJsDeadCode(tmpRoot).ok, true, 'checkJsDeadCode deve aceitar package.json/harness.config.json com UTF-8 BOM');
-    } finally {
-      fs.rmSync(tmpRoot, { recursive: true, force: true });
-    }
   });
 
   it('Issue #2 (BDD-01 / BDD-02 / GF-02): rejeita --agent kiro/cursor/vazio e limpa artefatos gerenciados no --upgrade preservando arquivos do usuário', () => {
@@ -244,7 +240,7 @@ describe('Aegis Harness v2.4 — Smart Upgrade, Legacy Migration & Opt-in Module
       const migratedCfg = JSON.parse(fs.readFileSync(path.join(tmpRoot, 'harness.config.json'), 'utf8'));
       assert.equal(migratedCfg.agentHost, 'all', 'Migra agentHost legado "cursor" para "all"');
     } finally {
-      fs.rmSync(tmpRoot, { recursive: true, force: true });
+      removeTempDirSafe(tmpRoot);
     }
   });
 
@@ -289,7 +285,7 @@ describe('Aegis Harness v2.4 — Smart Upgrade, Legacy Migration & Opt-in Module
       assert.equal(isOptionalModuleEnabled({ optionalModules: { 'living-docs': true } }, 'livingDocs'), true);
       assert.equal(isOptionalModuleEnabled({ modules: { livingDocs: true } }, 'living-docs'), true);
     } finally {
-      fs.rmSync(tmpRoot, { recursive: true, force: true });
+      removeTempDirSafe(tmpRoot);
     }
   });
 });
