@@ -1,12 +1,13 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2026-12-09",
+  "updatedAt": "2026-12-22",
   "staleAfterDays": 30,
   "sources": [
     "gemini-api-guides/pricing.md (Google Official via MCP gemini-api-docs)",
     "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json"
   ],
   "aliases": {
+    "gemini-helium": "gemini-4-helium",
     "nano-banana": "gemini-2.5-flash-image",
     "nano-banana-2": "gemini-3.1-flash-image",
     "nano-banana-2.1": "gemini-nano-banana-2.1",
@@ -58,6 +59,14 @@
       "locked": true,
       "rates": { "input": 1.5, "cacheRead": 0.075, "output": 7.5 }
     },
+    "gemini-4-helium": {
+      "provider": "google",
+      "modality": "text",
+      "billingMode": "token",
+      "tierLabel": "🟢 Gemini 4 Helium",
+      "locked": true,
+      "rates": { "input": 1.5, "cacheRead": 0.075, "output": 7.5 }
+    },
     "gemini-3.8-flash": {
       "provider": "google",
       "modality": "text",
@@ -68,6 +77,33 @@
       "schedules": [
         { "effectiveFrom": "2027-01-01", "rates": { "input": 1.5, "cacheRead": 0.15, "output": 7.5 } }
       ]
+    },
+    "gemini-3.6-flash": {
+      "provider": "google",
+      "modality": "text",
+      "billingMode": "token",
+      "tierLabel": "🟢 Gemini 3.6 Flash",
+      "locked": true,
+      "rates": { "input": 0.75, "cacheRead": 0.075, "output": 3.75 },
+      "schedules": [
+        { "effectiveFrom": "2027-01-01", "rates": { "input": 1.5, "cacheRead": 0.15, "output": 7.5 } }
+      ]
+    },
+    "gemini-3.5-flash": {
+      "provider": "google",
+      "modality": "text",
+      "billingMode": "token",
+      "tierLabel": "🟢 Gemini 3.5 Flash",
+      "locked": true,
+      "rates": { "input": 1.5, "cacheRead": 0.15, "output": 9.0 }
+    },
+    "gemini-3.1-flash-lite": {
+      "provider": "google",
+      "modality": "text",
+      "billingMode": "token",
+      "tierLabel": "🟢 Gemini 3.1 Flash-Lite",
+      "locked": true,
+      "rates": { "input": 0.25, "cacheRead": 0.025, "output": 1.5 }
     },
     "gemini-3.1-pro": {
       "provider": "google",
