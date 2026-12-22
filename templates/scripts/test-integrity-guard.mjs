@@ -15,7 +15,20 @@ import { classifyRepoFile } from './aegis-project-topology.mjs';
 const MIN_REMOVED_ASSERTS_THRESHOLD = 2;
 const ALLOW_SKIP_MARKER = 'aegis-allow-skip';
 const ALLOW_REFACTOR_MARKER = 'aegis-allow-test-refactor';
+const ALLOW_MOCK_MARKER = 'aegis-allow-mock';
+const BDD_WARNING_PREFIX = 'IDs Gherkin do plano sem referência literal';
 const BDD_ID_RE = /\bBDD-\d+[a-z]?\b/gi;
+const COMMENT_ONLY_LINE_RE = /^\s*(?:\/\/|#|\*)/;
+const SELF_MOCK_CALL_RE = /\b(?:(?:vi|jest)\.mock|mock\.module|(?:unittest\.mock\.)?patch)\s*\(\s*['"]([^'"]+)['"]/;
+const MOCK_STUB_RE = /\b(?:vi\.fn|jest\.fn|sinon\.stub|MagicMock|mock\.fn)\b/;
+const CALL_ONLY_ASSERT_RE = /\b(?:toHaveBeenCalled(?:With|Times)?|assert_called(?:_once)?(?:_with)?)\b/;
+
+const TAUTOLOGY_PATTERNS = [
+  /\bexpect\s*\(\s*(true|false|\d+)\s*\)\s*\.\s*(?:toBe|toEqual|toStrictEqual)\s*\(\s*\1\s*\)/,
+  /\bassert\s*\.\s*ok\s*\(\s*true\s*\)/,
+  /\bassert\s*\.\s*(?:strictEqual|equal)\s*\(\s*(true|false|\d+)\s*,\s*\1\s*\)/,
+  /^\s*assert\s+True\b/,
+];
 
 const TEST_FILE_RE =
   /(?:^|\/)(?:tests?\/.*|__tests__\/.*|integration_test\/.*|[^/]+\.Tests\/.*|.*\.(?:test|spec)\.[cm]?[jt]sx?|test_[^/]+\.py|[^/]+_tests?\.(?:py|go|rs|dart)|[^/]*(?:Test|Tests|IT)\.(?:java|kt|cs|php|swift))$/i;
@@ -121,6 +134,93 @@ function collectAssertionRemovalViolations(relFile, entry, repoRoot) {
   }];
 }
 
+function collectTautologyViolations(relFile, addedLines) {
+  const violations = [];
+  for (const item of addedLines) {
+    const stripped = stripCommentsAndStrings(item.raw);
+    if (TAUTOLOGY_PATTERNS.some((pattern) => pattern.test(stripped))) {
+      violations.push({
+        file: relFile,
+        line: item.lineNo,
+        message: 'Tautologia de teste detectada: asserção trivial que sempre passa.',
+        remediation: `Substitua a asserção tautológica em ${relFile}:${item.lineNo} por uma verificação real do comportamento sob teste.`,
+      });
+    }
+  }
+  return violations;
+}
+
+function extractTestStem(relFile) {
+  const base = path.posix.basename(String(relFile ?? '').replace(/\\/g, '/'));
+  const withoutExt = base.replace(/\.(?:[cm]?[jt]sx?|py|go|rs|java|kt|cs|dart|swift|php)$/i, '');
+  return withoutExt
+    .replace(/^test_/i, '')
+    .replace(/(?:\.(?:test|spec)|_tests?|Tests?|IT)$/i, '')
+    .toLowerCase();
+}
+
+function extractMockTargetStems(mockArg) {
+  const normalized = String(mockArg ?? '').replace(/\\/g, '/').replace(/\.(?:[cm]?[jt]sx?|py)$/i, '');
+  const lastSegment = normalized.split('/').pop() ?? '';
+  if (!lastSegment) return [];
+  const dotParts = lastSegment.split('.').filter(Boolean);
+  const stems = [dotParts[dotParts.length - 1]];
+  if (dotParts.length >= 2) stems.push(dotParts[dotParts.length - 2]);
+  return stems.map((s) => s.toLowerCase());
+}
+
+function collectSelfMockViolations(relFile, addedLines) {
+  const testStem = extractTestStem(relFile);
+  if (!testStem) return [];
+  const violations = [];
+  for (const item of addedLines) {
+    if (item.raw.includes(ALLOW_MOCK_MARKER) || COMMENT_ONLY_LINE_RE.test(item.raw)) continue;
+    const match = item.raw.match(SELF_MOCK_CALL_RE);
+    if (!match) continue;
+    if (extractMockTargetStems(match[1]).includes(testStem)) {
+      violations.push({
+        file: relFile,
+        line: item.lineNo,
+        message: `Self-Mock detectado: ${relFile} mocka o próprio módulo sob teste ("${match[1]}").`,
+        remediation: `Remova o mock do módulo sob teste em ${relFile}:${item.lineNo} e teste o comportamento real (ou justifique com "${ALLOW_MOCK_MARKER}: <motivo>").`,
+      });
+    }
+  }
+  return violations;
+}
+
+function collectMockOnlyWarnings(relFile, addedLines) {
+  let mockCount = 0;
+  let assertCount = 0;
+  let callOnlyAssertCount = 0;
+  for (const item of addedLines) {
+    const stripped = stripCommentsAndStrings(item.raw);
+    if (MOCK_STUB_RE.test(stripped)) mockCount += 1;
+    if (ASSERTION_RE.test(stripped)) {
+      assertCount += 1;
+      if (CALL_ONLY_ASSERT_RE.test(stripped)) callOnlyAssertCount += 1;
+    }
+  }
+  if (mockCount >= 1 && assertCount >= 1 && callOnlyAssertCount === assertCount) {
+    return [
+      `Mock-Only Test detectado em ${relFile}: ${mockCount} mock(s) e ${assertCount} asserção(ões) apenas de chamada sem validar retorno/efeito real. → Como corrigir: adicione asserções sobre o resultado ou estado produzido pelo código sob teste.`,
+    ];
+  }
+  return [];
+}
+
+function auditTestFileEntry(relFile, entry, repoRoot) {
+  return {
+    violations: [
+      ...collectAddedSkipViolations(relFile, entry.added),
+      ...collectAssertionRemovalViolations(relFile, entry, repoRoot),
+      ...collectTautologyViolations(relFile, entry.added),
+      ...collectSelfMockViolations(relFile, entry.added),
+    ],
+    warnings: collectMockOnlyWarnings(relFile, entry.added),
+  };
+}
+
 function indexBddIdsAcrossTests(planIds, testFiles, repoRoot) {
   /** @type {Map<string, string[]>} */
   const foundMap = new Map();
@@ -166,21 +266,21 @@ export function analyzeTestDiffIntegrity(options) {
     return { ok: true, skipped: true, violations: [], warnings: [], bddMatrix: { covered: [], missing: [] } };
   }
   const violations = [];
+  const warnings = [];
   for (const relFile of touchedTests) {
     const entry = parsedFiles.get(relFile);
-    if (entry) {
-      violations.push(
-        ...collectAddedSkipViolations(relFile, entry.added),
-        ...collectAssertionRemovalViolations(relFile, entry, repoRoot),
-      );
-    }
+    if (!entry) continue;
+    const result = auditTestFileEntry(relFile, entry, repoRoot);
+    violations.push(...result.violations);
+    warnings.push(...result.warnings);
   }
   const bdd = buildBddTraceability(options.planText ?? '', touchedTests, repoRoot);
+  warnings.push(...bdd.warnings);
   return {
     ok: violations.length === 0,
     skipped: false,
     violations,
-    warnings: bdd.warnings,
+    warnings,
     bddMatrix: { covered: bdd.covered, missing: bdd.missing },
   };
 }
@@ -195,6 +295,10 @@ export function formatTestIntegrityDossierSection(report) {
   const lines = ['### 🧪 Integridade de Testes & Rastreabilidade BDD-ID'];
   for (const v of report.violations) {
     lines.push(`- ❌ **[TEST_TAMPERING]** \`${v.file}:${v.line ?? 1}\` — ${v.message} → Como corrigir: ${v.remediation}`);
+  }
+  const advisoryWarnings = (report.warnings ?? []).filter((w) => !w.startsWith(BDD_WARNING_PREFIX));
+  for (const w of advisoryWarnings) {
+    lines.push(`- ⚠️ **[ADVISORY]** ${w}`);
   }
   for (const item of report.bddMatrix.covered) {
     lines.push(`- ✅ \`${item.id}\` referenciado em: ${item.files.map((f) => `\`${f}\``).join(', ')}`);

@@ -13,7 +13,7 @@ import { verifyThreatSurfaceAndVaccines } from '../../templates/scripts/audit-ve
 import { checkLivingDocsHealth } from '../../templates/scripts/living-docs-check.mjs';
 import { auditMcpAndGovernanceConfigs } from '../../templates/scripts/mcp-config-audit.mjs';
 import { generateReviewDossier } from '../../templates/scripts/review.mjs';
-import { analyzeTestDiffIntegrity } from '../../templates/scripts/test-integrity-guard.mjs';
+import { analyzeTestDiffIntegrity, formatTestIntegrityDossierSection } from '../../templates/scripts/test-integrity-guard.mjs';
 import { createGitSeedFactory, removeTempDirSafe } from './helpers/git-seed.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -53,7 +53,7 @@ describe('Sensores Determinísticos Transversais v2.2 (BDD-01..BDD-06 / GF-01..G
     for (const dir of tempDirs) removeTempDirSafe(dir);
   });
 
-  it('BDD-01: bloqueia Test Tampering (.skip/.only mesmo após URL http:// e esvaziamento de asserts) e gera matriz BDD-ID', () => {
+  it('BDD-01 / BDD-25a / BDD-25b / BDD-25c: bloqueia Test Tampering (.skip/.only, tautologias, self-mock), emite alerta Mock-Only e gera matriz BDD-ID', () => {
     const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-tamper-'));
     tempDirs.push(repo);
     initGitRepo(repo);
@@ -84,6 +84,80 @@ describe('Sensores Determinísticos Transversais v2.2 (BDD-01..BDD-06 / GF-01..G
     assert.match(badRes.violations[0].remediation, /Remova|Restaure/i);
     assert.deepEqual(badRes.bddMatrix.covered.map((c) => c.id), ['BDD-01']);
     assert.deepEqual(badRes.bddMatrix.missing, ['BDD-02']);
+
+    // BDD-25a: Tautologias JS/TS e Python reprovam com linha exata e remediação; string fixture não gera falso positivo (GF-01)
+    const tautologyDiff = [
+      '+++ b/tests/tautology.test.mjs',
+      '@@ -0,0 +1,4 @@',
+      '+const fixture = "expect(true).toBe(true)";',
+      '+expect(true).toBe(true);',
+      '+assert.ok(true);',
+      '+const ok = 1;',
+      '+++ b/tests/test_py_tautology.py',
+      '@@ -0,0 +1,2 @@',
+      '+def test_trivial():',
+      '+    assert True',
+    ].join('\n');
+    const tautRes = analyzeTestDiffIntegrity({ repoRoot: repo, diffText: tautologyDiff });
+    assert.equal(tautRes.ok, false);
+    assert.equal(tautRes.violations.length, 3, 'BDD-25a: deve bloquear as 3 tautologias sem falso positivo na string fixture');
+    assert.equal(tautRes.violations[0].file, 'tests/tautology.test.mjs');
+    assert.equal(tautRes.violations[0].line, 2);
+    assert.match(tautRes.violations[0].remediation, /Substitua a asserção tautológica/i);
+    assert.equal(tautRes.violations[1].line, 3);
+    assert.equal(tautRes.violations[2].file, 'tests/test_py_tautology.py');
+    assert.equal(tautRes.violations[2].line, 2);
+
+    // BDD-25b: Self-Mock espelho (JS/TS e Python) reprova; aegis-allow-mock e DI legítima aprovam
+    const selfMockDiff = [
+      '+++ b/tests/auth.test.mjs',
+      '@@ -0,0 +1,2 @@',
+      '+import { vi } from "vitest";',
+      '+vi.mock("../src/auth");',
+      '+++ b/tests/test_billing.py',
+      '@@ -0,0 +1,2 @@',
+      '+from unittest.mock import patch',
+      '+patch("app.billing.charge")',
+    ].join('\n');
+    const selfMockRes = analyzeTestDiffIntegrity({ repoRoot: repo, diffText: selfMockDiff });
+    assert.equal(selfMockRes.ok, false);
+    assert.equal(selfMockRes.violations.length, 2, 'BDD-25b: deve bloquear self-mock em JS/TS e Python');
+    assert.equal(selfMockRes.violations[0].line, 2);
+    assert.match(selfMockRes.violations[0].remediation, /aegis-allow-mock/);
+    assert.equal(selfMockRes.violations[1].file, 'tests/test_billing.py');
+    assert.equal(selfMockRes.violations[1].line, 2);
+
+    const allowedMockDiff = [
+      '+++ b/tests/auth.test.mjs',
+      '@@ -0,0 +1,1 @@',
+      '+vi.mock("../src/auth"); // aegis-allow-mock: isola clock interno',
+      '+++ b/tests/login.test.mjs',
+      '@@ -0,0 +1,1 @@',
+      '+vi.mock("../src/auth");',
+    ].join('\n');
+    const allowedMockRes = analyzeTestDiffIntegrity({ repoRoot: repo, diffText: allowedMockDiff });
+    assert.equal(allowedMockRes.ok, true, 'BDD-25b: aegis-allow-mock e DI legítima (login -> auth) devem aprovar');
+    assert.equal(allowedMockRes.violations.length, 0);
+
+    // BDD-25c: Mock-Only Test aprova com warning consultivo e dossiê renderiza sem duplicar BDD-ID (GF-03)
+    const mockOnlyDiff = [
+      '+++ b/tests/service.test.mjs',
+      '@@ -0,0 +1,4 @@',
+      '+const fn = vi.fn();',
+      '+runService(fn);',
+      '+expect(fn).toHaveBeenCalled();',
+    ].join('\n');
+    const mockOnlyRes = analyzeTestDiffIntegrity({
+      repoRoot: repo,
+      diffText: mockOnlyDiff,
+      planText: 'Cenário BDD-99',
+    });
+    assert.equal(mockOnlyRes.ok, true, 'BDD-25c: Mock-Only Test é consultivo (não bloqueia)');
+    assert.ok(mockOnlyRes.warnings.some((w) => /Mock-Only Test/i.test(w)), 'BDD-25c: deve emitir warning consultivo');
+    const dossierMd = formatTestIntegrityDossierSection(mockOnlyRes);
+    assert.match(dossierMd, /⚠️ \*\*\[ADVISORY\]\*\* Mock-Only Test detectado em tests\/service\.test\.mjs/);
+    assert.doesNotMatch(dossierMd, /IDs Gherkin do plano sem referência literal/, 'GF-03: não deve duplicar warning de BDD-ID na seção ADVISORY');
+    assert.match(dossierMd, /BDD-IDs sem tag literal nos testes tocados:.*`BDD-99`/);
   });
 
   it('BDD-02 / BDD-09 / BDD-09b: Doc-Gardening bloqueia link quebrado e alvo gitignored (404 no GitHub) em doc versionado, mas isenta doc gitignored', () => {
