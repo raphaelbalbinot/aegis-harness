@@ -59,6 +59,7 @@ const PROTECTED_GUARDRAIL_SUFFIXES = [
   '.git/aegis-hotfix-token.json',
   '.git/aegis-warn-override.json',
   '.git/aegis-onboarding.json',
+  'aegis-friction-log.jsonl',
   '.git/hooks/',
   '.agents/hooks.json',
   '.agent/hooks.json',
@@ -96,6 +97,7 @@ const PROTECTED_GUARDRAIL_SUFFIXES = [
   'scripts/test-integrity-guard.',
   'scripts/mcp-config-audit.',
   'scripts/aegis-diff-mutator.',
+  'scripts/aegis-lessons.',
   'scripts/check-architecture-boundaries.',
   'scripts/check-dead-code.',
 ];

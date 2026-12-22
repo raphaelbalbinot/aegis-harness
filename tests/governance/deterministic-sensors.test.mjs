@@ -9,6 +9,13 @@ import { fileURLToPath } from 'node:url';
 import { consolidateSkillHubs } from '../../bin/init-harness.mjs';
 import { runDifferentialMutationCheck } from '../../templates/scripts/aegis-diff-mutator.mjs';
 import { recordGateStamp } from '../../templates/scripts/aegis-hook-guard.mjs';
+import {
+  auditStaleLessons,
+  evaluateLessonCandidate,
+  formatMatchedLessonsSection,
+  matchLessonsForFiles,
+  recordFrictionEvent,
+} from '../../templates/scripts/aegis-lessons.mjs';
 import { verifyThreatSurfaceAndVaccines } from '../../templates/scripts/audit-verify.mjs';
 import { checkLivingDocsHealth } from '../../templates/scripts/living-docs-check.mjs';
 import { auditMcpAndGovernanceConfigs } from '../../templates/scripts/mcp-config-audit.mjs';
@@ -415,5 +422,176 @@ describe('Sensores Determinísticos Transversais v2.2 (BDD-01..BDD-06 / GF-01..G
     const afterTm = fs.readFileSync(tmPath, 'utf8');
     assert.match(afterTm, new RegExp(`<!--\\s*aegis-surface-hash:\\s*${staleHash}\\s*-->`, 'i'), 'Hash divergente real não deve ser sobrescrito silenciosamente');
     assert.equal(verifyThreatSurfaceAndVaccines(repo).ok, false, 'Alarme de Porta Nova deve permanecer ativo após --upgrade');
+
+    // BDD-26a: matchLessonsForFiles aplica limit, especificidade/hits, rejeita CWE-22 e criação lazy
+    {
+      const sandboxRepo = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-lessons-26a-'));
+      try {
+        assert.deepEqual(matchLessonsForFiles(sandboxRepo, ['src/billing/tax.ts']), [], 'Ausência de docs/LESSONS.md retorna [] sem erro');
+        fs.mkdirSync(path.join(sandboxRepo, 'docs'), { recursive: true });
+        const lines = [
+          '# Lições Aprendidas',
+          '- **[L-01]** `scope: src/billing/tax.ts` | `hits: 2` | `verified: 2026-01-01` — Arredondar centavos',
+          '- **[L-02]** `scope: src/billing/**` | `hits: 5` | `verified: 2026-01-01` — Validar moeda ISO',
+          '- **[L-03]** `scope: src/billing/**` | `hits: 3` | `verified: 2026-01-01` — Usar Decimal para imposto',
+          '- **[L-04]** `scope: src/billing/**` | `hits: 1` | `verified: 2026-01-01` — Logar idempotencyKey',
+          '- **[L-05]** `scope: src/billing/*.ts` | `hits: 4` | `verified: 2026-01-01` — Usar ?? em vez de ||',
+          '- **[L-06]** `scope: src/billing/**` | `hits: 9` | `verified: 2026-01-01` — Nunca usar shell: true',
+          '- **[L-07]** `scope: src/billing/**` | `hits: 2` | `verified: 2026-01-01` — Sempre fechar handles',
+          '- **[L-08]** `scope: src/auth/**` | `hits: 8` | `verified: 2026-01-01` — Validar JWT exp',
+          '- **[L-09]** `scope: src/auth/**` | `hits: 4` | `verified: 2026-01-01` — Rotacionar refresh token',
+          '- **[L-10]** `scope: ../escape/**` | `hits: 99` | `verified: 2026-01-01` — Scope traversal deve ser rejeitado',
+          '- **[L-11]** `scope: /etc/passwd` | `hits: 99` | `verified: 2026-01-01` — Scope absoluto deve ser rejeitado',
+          '- **[L-12]** `scope: src/billing/**` | `hits: 6` | `verified: 2026-01-01` — Bloquear taxa negativa',
+        ];
+        fs.writeFileSync(path.join(sandboxRepo, 'docs', 'LESSONS.md'), `${lines.join('\n')}\n`, 'utf8');
+
+        const matched = matchLessonsForFiles(sandboxRepo, ['src/billing/tax.ts'], { limit: 6 });
+        assert.equal(matched.length, 6, 'Deve respeitar limit: 6');
+        assert.equal(matched[0].id, 'L-01', 'Escopo exato deve ter maior especificidade');
+        assert.equal(matched[1].id, 'L-05', 'Escopo *.ts mais específico que **');
+        assert.equal(matched[2].id, 'L-06', 'Entre mesmo escopo, maior hits vem primeiro');
+        assert.ok(!matched.some((l) => l.id === 'L-08' || l.id === 'L-10' || l.id === 'L-11'), 'Não deve casar auth nem scopes inseguros CWE-22');
+      } finally {
+        removeTempDirSafe(sandboxRepo);
+      }
+    }
+
+    // BDD-26b: recordFrictionEvent anti-ruído e evaluateLessonCandidate propose-only com roteamento
+    {
+      const sandboxRepo = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-lessons-26b-'));
+      try {
+        initGitRepo(sandboxRepo);
+        const ignored1 = recordFrictionEvent(sandboxRepo, { code: 'ECONNRESET', signature: 'net', files: ['src/a.ts'] });
+        const ignored2 = recordFrictionEvent(sandboxRepo, { message: 'request ETIMEDOUT', signature: 'net', files: ['src/a.ts'] });
+        assert.equal(ignored1.recorded, false);
+        assert.equal(ignored2.recorded, false);
+
+        const rec1 = recordFrictionEvent(sandboxRepo, { issueId: '26', signature: 'GATE_FAIL', files: ['src/billing/tax.ts'], phase: 'VERIFY' });
+        const rec2 = recordFrictionEvent(sandboxRepo, { issueId: '26', signature: 'GATE_FAIL', files: ['src/billing/tax.ts'], phase: 'VERIFY' });
+        assert.equal(rec1.recorded, true);
+        assert.equal(rec2.recorded, true);
+        assert.ok(fs.existsSync(path.join(sandboxRepo, '.git', 'aegis-friction-log.jsonl')));
+
+        const candDocs = evaluateLessonCandidate(sandboxRepo, { issueId: '26', signature: 'GATE_FAIL', files: ['src/billing/tax.ts'], summary: 'Validar arredondamento' });
+        assert.equal(candDocs.lessonCandidate, true);
+        assert.equal(candDocs.recommendedDestination, 'docs/LESSONS.md');
+        assert.ok(candDocs.proposedLine.includes('scope: src/billing/**'));
+        assert.ok(candDocs.plainExplanation.length > 0);
+        assert.equal(fs.existsSync(path.join(sandboxRepo, 'docs', 'LESSONS.md')), false, 'Modo propose-only não grava em docs/LESSONS.md');
+
+        recordFrictionEvent(sandboxRepo, { issueId: '27', signature: 'MULTI_MOD', files: ['src/mod-a/x.ts', 'src/mod-b/y.ts'], phase: 'VERIFY' });
+        recordFrictionEvent(sandboxRepo, { issueId: '28', signature: 'MULTI_MOD', files: ['src/mod-c/z.ts'], phase: 'VERIFY' });
+        const candRule = evaluateLessonCandidate(sandboxRepo, { issueId: '28', signature: 'MULTI_MOD', files: ['src/mod-c/z.ts'] });
+        assert.equal(candRule.lessonCandidate, true);
+        assert.equal(candRule.recommendedDestination, '.agents/rules/project-lessons.md');
+
+        fs.mkdirSync(path.join(sandboxRepo, 'docs'), { recursive: true });
+        fs.writeFileSync(
+          path.join(sandboxRepo, 'docs', 'LESSONS.md'),
+          '- **[L-01]** `scope: src/billing/**` | `hits: 2` | `verified: 2025-01-01` — Regra já existente\n',
+          'utf8',
+        );
+        const candGate = evaluateLessonCandidate(sandboxRepo, { issueId: '26', signature: 'GATE_FAIL', files: ['src/billing/tax.ts'] });
+        assert.equal(candGate.lessonCandidate, true);
+        assert.equal(candGate.recommendedDestination, 'deterministic-gate');
+      } finally {
+        removeTempDirSafe(sandboxRepo);
+      }
+    }
+
+    // BDD-26c: auditStaleLessons reporta STALE_LESSON para scope inexistente
+    {
+      const sandboxRepo = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-lessons-26c-'));
+      try {
+        initGitRepo(sandboxRepo);
+        fs.mkdirSync(path.join(sandboxRepo, 'src', 'active'), { recursive: true });
+        fs.mkdirSync(path.join(sandboxRepo, 'docs'), { recursive: true });
+        fs.writeFileSync(path.join(sandboxRepo, 'src', 'active', 'index.mjs'), 'export const ok = true;\n', 'utf8');
+        fs.writeFileSync(
+          path.join(sandboxRepo, 'docs', 'LESSONS.md'),
+          [
+            '- **[L-01]** `scope: src/active/**` | `hits: 1` | `verified: 2026-01-01` — Ativa',
+            '- **[L-02]** `scope: src/legacy-removed/**` | `hits: 3` | `verified: 2025-06-01` — Obsoleta',
+          ].join('\n'),
+          'utf8',
+        );
+        commitAll(sandboxRepo, 'feat: seed lessons');
+
+        const audit = auditStaleLessons(sandboxRepo);
+        assert.equal(audit.ok, false);
+        assert.equal(audit.stale.length, 1);
+        assert.equal(audit.stale[0].id, 'L-02');
+        assert.match(audit.stale[0].message, /STALE_LESSON/);
+      } finally {
+        removeTempDirSafe(sandboxRepo);
+      }
+    }
+
+    // BDD-26d: formatMatchedLessonsSection, hook-guard, blast-radius matchedLessons e aegis-doctor STALE_LESSON
+    {
+      const sandboxRepo = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-lessons-26d-'));
+      try {
+        initGitRepo(sandboxRepo);
+        fs.mkdirSync(path.join(sandboxRepo, 'src', 'billing'), { recursive: true });
+        fs.mkdirSync(path.join(sandboxRepo, 'docs'), { recursive: true });
+        fs.writeFileSync(path.join(sandboxRepo, 'src', 'billing', 'tax.mjs'), 'export const calc = (v) => v;\n', 'utf8');
+        fs.writeFileSync(path.join(sandboxRepo, 'src', 'billing', 'other.mjs'), 'export const fee = (v) => v;\n', 'utf8');
+        fs.writeFileSync(
+          path.join(sandboxRepo, 'docs', 'LESSONS.md'),
+          [
+            '- **[L-01]** `scope: src/billing/**` | `hits: 4` | `verified: 2026-01-01` — Validar centavos',
+            '- **[L-02]** `scope: src/legacy-removed/**` | `hits: 1` | `verified: 2025-01-01` — Scope morto',
+          ].join('\n'),
+          'utf8',
+        );
+        commitAll(sandboxRepo, 'feat: billing and lessons');
+
+        const section = formatMatchedLessonsSection(matchLessonsForFiles(sandboxRepo, ['src/billing/tax.mjs']));
+        assert.match(section, /Lições Aplicáveis/);
+        assert.match(section, /L-01/);
+
+        const blastScript = path.join(REPO_ROOT, 'templates', 'scripts', 'blast-radius.mjs');
+        const blastRaw = execFileSync(process.execPath, [blastScript, 'src/billing/tax.mjs', 'src/billing/other.mjs', '--json'], {
+          cwd: sandboxRepo,
+          encoding: 'utf8',
+          shell: false,
+        });
+        const blastJson = JSON.parse(blastRaw);
+        assert.ok(Array.isArray(blastJson.matchedLessons) && blastJson.matchedLessons.some((l) => l.id === 'L-01'), `blast-radius deve expor matchedLessons: ${blastRaw}`);
+
+        const doctorScript = path.join(REPO_ROOT, 'templates', 'scripts', 'aegis-doctor.mjs');
+        const doctorRaw = execFileSync(process.execPath, [doctorScript, '--json'], {
+          cwd: sandboxRepo,
+          encoding: 'utf8',
+          shell: false,
+        });
+        const doctorJson = JSON.parse(doctorRaw);
+        assert.ok(
+          JSON.stringify(doctorJson).includes('STALE_LESSON'),
+          'aegis-doctor --json deve reportar STALE_LESSON',
+        );
+
+        const guardScript = path.join(REPO_ROOT, 'templates', 'scripts', 'aegis-hook-guard.mjs');
+        for (const protectedTarget of ['.git/aegis-friction-log.jsonl', '.agents/scripts/aegis-lessons.mjs']) {
+          let blocked = false;
+          try {
+            const out = execFileSync(process.execPath, [guardScript, '--pre-tool-use'], {
+              cwd: sandboxRepo,
+              input: JSON.stringify({ tool_name: 'Write', tool_input: { file_path: path.join(sandboxRepo, protectedTarget) } }),
+              encoding: 'utf8',
+              stdio: ['pipe', 'pipe', 'pipe'],
+              shell: false,
+            });
+            blocked = /block|deny|false/i.test(out);
+          } catch (err) {
+            blocked = err.status !== 0;
+          }
+          assert.equal(blocked, true, `aegis-hook-guard deve bloquear edição de ${protectedTarget}`);
+        }
+      } finally {
+        removeTempDirSafe(sandboxRepo);
+      }
+    }
   });
 });

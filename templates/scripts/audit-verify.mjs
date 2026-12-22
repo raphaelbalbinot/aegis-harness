@@ -34,12 +34,15 @@ import { checkUiDesignCompliance } from './ui-design-sensor.mjs';
 import { checkLivingDocsHealth } from './living-docs-check.mjs';
 import { auditMcpAndGovernanceConfigs } from './mcp-config-audit.mjs';
 import { analyzeTestDiffIntegrity } from './test-integrity-guard.mjs';
+import { recordFrictionEvent } from './aegis-lessons.mjs';
 
 export { checkLivingDocsHealth, isOptionalModuleEnabled };
 
 const TIMEOUT_MS = 600000;
 const SURFACE_HASH_LEN = 16;
 const MIN_VACCINE_BYTES = 10;
+const FRICTION_SIG_MAX_LEN = 200;
+const FRICTION_MSG_MAX_LEN = 400;
 const SURFACE_IGNORED_DIRS = new Set([
   'node_modules', '.git', 'dist', 'build', '.next', 'coverage', 'scratch', 'workspace',
   '.agents', '.agent', '.claude', '.cursor', '.opencode', '.gemini', '__pycache__', '.venv', 'vendor', 'fallback-cache',
@@ -116,9 +119,28 @@ function runGateCommand(command, cwd) {
   return execFileSync(bin, finalArgs, { cwd, shell: false, timeout: TIMEOUT_MS, stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', maxBuffer: MAX_GATE_BUFFER });
 }
 
+function recordGateFrictionSafe({ cwd, issueId, errObj, combined }) {
+  try {
+    const files = listDirtyRelPaths(cwd);
+    const gate = String(errObj?.gateName ?? errObj?.gate ?? 'audit-verify');
+    recordFrictionEvent(cwd, {
+      issueId: String(issueId ?? ''),
+      files,
+      phase: gate,
+      signature: String(errObj?.message ?? combined).split(/\r?\n/)[0].slice(0, FRICTION_SIG_MAX_LEN),
+      message: combined.slice(0, FRICTION_MSG_MAX_LEN),
+    });
+  } catch (frictionErr) {
+    if (process.env.AEGIS_DEBUG === '1') {
+      process.stderr.write(`${JSON.stringify({ event: 'friction_record_skipped', error: String(frictionErr) })}\n`);
+    }
+  }
+}
+
 function reportGateFailure(err, currentIssueId, { cwd = process.cwd(), warnMode = false } = {}) {
   const errObj = /** @type {any} */ (err);
   const combined = `${errObj.stdout ?? ''}\n${errObj.stderr ?? ''}\n${errObj.message ?? ''}`;
+  recordGateFrictionSafe({ cwd, issueId: currentIssueId, errObj, combined });
   const isUnsafeCommand = errObj?.cause === 'unsafe_command';
   if (warnMode && !isUnsafeCommand) {
     process.stderr.write(`[WARN] [aegis enforcement=warn] Gate falhou sem bloquear:\n${combined}\n`);

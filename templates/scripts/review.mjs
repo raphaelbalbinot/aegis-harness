@@ -13,6 +13,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { execFile, execFileSync } from 'node:child_process';
 import { isOptionalModuleEnabled } from './aegis-modules.mjs';
+import { formatMatchedLessonsSection, matchLessonsForFiles } from './aegis-lessons.mjs';
 import { readGateStamp, readJsonSafe, recordGateStamp, resolveGitDir } from './aegis-runtime-core.mjs';
 import { buildLivingDocsAuditSection, checkDiagramSourcesStaleness } from './living-docs-check.mjs';
 import {
@@ -473,7 +474,8 @@ function assembleAuditSections({ root, statusContent, diffContent, planContent, 
   const livingDocsSection = livingDocsEnabled ? buildLivingDocsAuditSection(root, statusContent) : '';
   const diagramStaleness = livingDocsEnabled ? buildDiagramStalenessSection(root, statusContent) : '';
   const driftSignal = livingDocsEnabled ? buildArchitecturalDriftSignal(root, statusContent) : '';
-  return [wiringBase, uiUxChecklist, contextSignals, livingDocsSection, diagramStaleness, driftSignal].filter(Boolean).join('\n\n');
+  const lessonsSection = formatMatchedLessonsSection(matchLessonsForFiles(root, extractTouchedPathsFromStatus(statusContent)));
+  return [wiringBase, uiUxChecklist, contextSignals, lessonsSection, livingDocsSection, diagramStaleness, driftSignal].filter(Boolean).join('\n\n');
 }
 
 function finalizeReviewDossier({ root, issueId, planPath, issueContent, planContent, hasLocalPlan = false, bddChecklistContent, openIssuesContent, statusContent, diffContent, telemetryContent }) {

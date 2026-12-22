@@ -53,6 +53,7 @@ import {
   buildProjectHubIndex,
   inspectProjectSkillsAndRules,
 } from './aegis-hub-index.mjs';
+import { matchLessonsForFiles } from './aegis-lessons.mjs';
 
 export {
   NATIVE_AEGIS_HUB_NAMES,
@@ -1047,14 +1048,18 @@ async function handleSingleTargetCli(cliCtx) {
     evaluatedFiles,
   });
   const planRegistration = await maybeRegisterPlanForCli({ activeRoot, registerPlan, issueId, evaluatedFiles });
-  const basePayload = { ...singleResult, docsUpdateScope: computeDocsUpdateScope([singleResult]) };
+  const basePayload = {
+    ...singleResult,
+    docsUpdateScope: computeDocsUpdateScope([singleResult]),
+    matchedLessons: matchLessonsForFiles(activeRoot, evaluatedFiles),
+  };
   const planReviewDossier = await maybeGeneratePlanReviewDossier({
     activeRoot, preparePlanReview, planPath, outPath, blastReport: basePayload,
   });
   const outputPayload = { ...basePayload };
   if (planRegistration) outputPayload.planRegistration = planRegistration;
   if (planReviewDossier) outputPayload.planReviewDossier = planReviewDossier;
-  const stdoutPayload = isCompact ? formatCompactBlastPayload(outputPayload) : outputPayload;
+  const stdoutPayload = isCompact ? { ...formatCompactBlastPayload(outputPayload), matchedLessons: outputPayload.matchedLessons ?? [] } : outputPayload;
   if (isJson) printLine(JSON.stringify(stdoutPayload, null, 2));
   else printHumanReadableBlastRadius(outputPayload);
   if (planRegistration?.hasCollision) process.exit(1);
@@ -1083,12 +1088,10 @@ async function handleMultiTargetCli(cliCtx) {
   const planReviewDossier = await maybeGeneratePlanReviewDossier({
     activeRoot, preparePlanReview, planPath, outPath, blastReport: multiReport,
   });
-  const outputPayload = {
-    ...multiReport,
-    ...(planRegistration ? { planRegistration } : {}),
-    ...(planReviewDossier ? { planReviewDossier } : {}),
-  };
-  const stdoutPayload = isCompact ? formatCompactBlastPayload(outputPayload) : outputPayload;
+  const outputPayload = { ...multiReport, matchedLessons: matchLessonsForFiles(activeRoot, evaluatedFiles) };
+  if (planRegistration) outputPayload.planRegistration = planRegistration;
+  if (planReviewDossier) outputPayload.planReviewDossier = planReviewDossier;
+  const stdoutPayload = isCompact ? { ...formatCompactBlastPayload(outputPayload), matchedLessons: outputPayload.matchedLessons ?? [] } : outputPayload;
   printLine(isJson ? JSON.stringify(stdoutPayload, null, 2) : formatGoldfishDossierMarkdown(outputPayload));
   if (planRegistration?.hasCollision) process.exit(1);
 }

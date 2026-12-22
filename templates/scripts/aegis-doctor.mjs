@@ -39,6 +39,7 @@ import {
   resolveGitDirs,
   resolveRepoRoot,
 } from './aegis-runtime-core.mjs';
+import { auditStaleLessons } from './aegis-lessons.mjs';
 
 const BYTES_PER_KB = 1024;
 const SHORT_SHA_LEN = 8;
@@ -333,6 +334,15 @@ function inspectRuleBudget(repoRoot) {
   };
 }
 
+function collectStaleLessonRemediations(repoRoot) {
+  return auditStaleLessons(repoRoot).stale.map((item) => ({
+    severity: 'warn',
+    code: 'STALE_LESSON',
+    message: item.message,
+    command: 'Atualize ou remova a lição obsoleta em docs/LESSONS.md',
+  }));
+}
+
 /**
  * Executa diagnóstico completo do Aegis Harness no repositório alvo.
  * Exemplo: const report = runDoctor(process.cwd());
@@ -352,6 +362,7 @@ export function runDoctor(targetDir = process.cwd()) {
   const remediations = [
     ...collectConfigAndHookRemediations({ harnessConfig, gitHooks, modules, ruleBudget, scriptsPrefix }),
     ...(gitHooks.isGitRepo ? collectStampRemediations({ stamps, ide, scriptsPrefix, enforcement: effectiveEnforcement }) : []),
+    ...collectStaleLessonRemediations(repoRoot),
   ];
   return {
     repoRoot, agentDir: resolveAgentDir(repoRoot), scriptsPrefix,
