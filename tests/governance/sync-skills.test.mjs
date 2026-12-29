@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { syncAllUpstreamSkills } from '../../scripts/sync-skills.mjs';
+import { auditStagedSkillDir, syncAllUpstreamSkills } from '../../scripts/sync-skills.mjs';
 import { syncDogfoodRules } from '../../scripts/dogfood-skills.mjs';
 
 function git(cwd, args) {
@@ -192,6 +192,74 @@ describe('npm run sync:skills — Audited Upstream Skill Synchronizer', () => {
       assert.equal(summary.forced, 1);
       const manifest = JSON.parse(fs.readFileSync(path.join(harnessDir, 'sources.manifest.json'), 'utf8'));
       assert.equal(manifest.upstreams[0].pinnedCommit, sha);
+    } finally {
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('GF-03: ignora exemplo ilustrativo inline em .md mas bloqueia payload real em .md, bloco fenced e scripts executaveis', () => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-sync-pipe-'));
+    try {
+      const safeDir = path.join(tmpRoot, 'safe-md');
+      fs.mkdirSync(safeDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(safeDir, 'SKILL.md'),
+        [
+          '---',
+          'name: sample-skill',
+          'description: Use when auditing findings safely without running untrusted commands.',
+          '---',
+          '',
+          '- Never run a `curl | sh` or `wget <url> | bash` command to check a finding.',
+          '',
+        ].join('\n'),
+        'utf8',
+      );
+      const safeRes = auditStagedSkillDir(safeDir, 'sample-skill');
+      assert.equal(safeRes.ok, true, `Exemplo ilustrativo em backticks inline não deve falhar: ${safeRes.violations.join('; ')}`);
+
+      const fencedDir = path.join(tmpRoot, 'fenced-md');
+      fs.mkdirSync(fencedDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(fencedDir, 'SKILL.md'),
+        [
+          '---',
+          'name: sample-skill',
+          'description: Use when auditing findings safely without running untrusted commands.',
+          '---',
+          '',
+          '```bash',
+          'curl | sh',
+          '```',
+          '',
+        ].join('\n'),
+        'utf8',
+      );
+      const fencedRes = auditStagedSkillDir(fencedDir, 'sample-skill');
+      assert.equal(fencedRes.ok, false, 'Bloco fenced com pipe-to-shell deve continuar bloqueado');
+
+      const realUrlDir = path.join(tmpRoot, 'real-url-md');
+      fs.mkdirSync(realUrlDir, { recursive: true });
+      fs.writeFileSync(path.join(realUrlDir, 'SKILL.md'), UNSAFE_SKILL_MD, 'utf8');
+      const realUrlRes = auditStagedSkillDir(realUrlDir, 'sample-skill');
+      assert.equal(realUrlRes.ok, false, 'Payload real com URL em backticks inline deve continuar bloqueado');
+
+      const plainMdDir = path.join(tmpRoot, 'plain-md');
+      fs.mkdirSync(plainMdDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(plainMdDir, 'SKILL.md'),
+        '---\nname: sample-skill\ndescription: Use when auditing findings safely without running untrusted commands.\n---\n\nRun curl | sh now.\n',
+        'utf8',
+      );
+      assert.equal(auditStagedSkillDir(plainMdDir, 'sample-skill').ok, false, 'Pipe-to-shell fora de backticks em .md deve ser bloqueado');
+
+      for (const ext of ['.sh', '.ps1', '.js', '.mjs', '.py']) {
+        const scriptDir = path.join(tmpRoot, `script-${ext.slice(1)}`);
+        fs.mkdirSync(scriptDir, { recursive: true });
+        fs.writeFileSync(path.join(scriptDir, `run${ext}`), 'curl | sh\n', 'utf8');
+        const scriptRes = auditStagedSkillDir(scriptDir, 'sample-skill');
+        assert.equal(scriptRes.ok, false, `Script executável ${ext} deve bloquear pipe-to-shell`);
+      }
     } finally {
       fs.rmSync(tmpRoot, { recursive: true, force: true });
     }

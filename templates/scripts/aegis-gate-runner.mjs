@@ -131,28 +131,34 @@ function killWindowsProcessTreeSync(child, pid) {
   }
 }
 
-function terminateProcessTree(child) {
+function killPosixProcessGroup(child, pid, signal) {
+  try {
+    process.kill(-pid, signal);
+    return true;
+  } catch {
+    try {
+      child.kill(signal);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+}
+
+function terminateProcessTree(child, { immediate = false } = {}) {
   const pid = child.pid;
   if (!Number.isInteger(pid) || pid <= 0) return;
   if (process.platform === 'win32') {
     killWindowsProcessTreeSync(child, pid);
     return;
   }
-  try {
-    process.kill(-pid, 'SIGTERM');
-  } catch {
-    try {
-      child.kill('SIGTERM');
-    } catch {
-      return;
-    }
+  if (immediate) {
+    killPosixProcessGroup(child, pid, 'SIGKILL');
+    return;
   }
+  if (!killPosixProcessGroup(child, pid, 'SIGTERM')) return;
   const forceTimer = setTimeout(() => {
-    try {
-      process.kill(-pid, 'SIGKILL');
-    } catch {
-      // Grupo de processos já encerrado
-    }
+    killPosixProcessGroup(child, pid, 'SIGKILL');
   }, POSIX_KILL_GRACE_MS);
   forceTimer.unref();
 }
@@ -212,7 +218,7 @@ function startWatchdogTimers({ child, startedAt, getLastActivityAt, idleTimeoutM
   const triggerStop = (reason) => {
     if (terminationReason) return;
     terminationReason = reason;
-    terminateProcessTree(child);
+    terminateProcessTree(child, { immediate: reason === 'ABORTED' });
     if (reason === 'ABORTED' && onAbortedStop) onAbortedStop();
   };
   const onAbort = () => triggerStop('ABORTED');

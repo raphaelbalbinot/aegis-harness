@@ -37,7 +37,7 @@
         "test-driven-development",
         "using-agent-skills"
       ],
-      "pinnedCommit": "57d90c8b288b6d87787e6451f24af6e095ef4488"
+      "pinnedCommit": "702dac3bb2282d8c88c003acb15070e21331cd08"
     },
     {
       "id": "addyosmani-web-quality",
@@ -87,7 +87,7 @@
       "branch": "main",
       "remoteSubdir": ".agents/skills/impeccable/reference",
       "fallbackDir": "skills/fallback-cache/impeccable-ux",
-      "pinnedCommit": "ad1290b19b57d041fdf090c9bee0cdfd4fce32a3",
+      "pinnedCommit": "98b3a9d307d5e2477bac5fba66b557c8728bf3ad",
       "includeFiles": [
         "clarify.md",
         "critique.md",
@@ -154,7 +154,7 @@
       "skills": [
         "safe-anything"
       ],
-      "pinnedCommit": "95df5cc801a390756373eec97c96b350ec50656a"
+      "pinnedCommit": "81804b4a660064948ab63065f0eef3862aca2589"
     },
     {
       "id": "google-gemini-demolab",
@@ -177,7 +177,7 @@
       "skills": [
         "skill-creator"
       ],
-      "pinnedCommit": "c82f95bc9d46711013adb11f692bcd915f559ce0"
+      "pinnedCommit": "719bc4d770751e89b8937629f83a2f87bcdef070"
     },
     {
       "id": "timescale-pg-aiguide",
@@ -203,7 +203,7 @@
         "mariadb-features",
         "mariadb-query-optimization"
       ],
-      "pinnedCommit": "5895ef8da1908d5b438d8ccb48653bcecedc090a"
+      "pinnedCommit": "ce24a3cf36a403dcb5f8a121cfb3609fb6ec88d3"
     },
     {
       "id": "planetscale-database-skills",
@@ -214,7 +214,7 @@
       "skills": [
         "mysql"
       ],
-      "pinnedCommit": "f6ed002d03084cb39c01d1d58904d47a36f5322a"
+      "pinnedCommit": "c8f8149737c2928c67c3888dc716d98acb129c14"
     },
     {
       "id": "prisma-skills",
@@ -269,7 +269,7 @@
       "skills": [
         "writing-for-agents"
       ],
-      "pinnedCommit": "4cf254eb8ad1036500595515332f8b3030c25cce"
+      "pinnedCommit": "558baad362af1352fb24c7998d758ba15ed8d581"
     },
     {
       "id": "aegis-sovereign",

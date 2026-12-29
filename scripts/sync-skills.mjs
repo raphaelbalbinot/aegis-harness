@@ -27,8 +27,19 @@ const RM_MAX_RETRIES = 3;
 const RM_RETRY_DELAY_MS = 150;
 const BIDI_CONTROL_RE = /[\u202A-\u202E\u2066-\u2069]/;
 const PIPE_TO_SHELL_RE = /\b(?:curl|wget)\b[^\n|]*\|\s*(?:bash|sh|zsh|pwsh|powershell)\b/i;
+const ILLUSTRATIVE_INLINE_PIPE_RE = /^(?:curl|wget)(?:\s+(?:\.\.\.|<[^>]+>))?\s*\|\s*(?:bash|sh|zsh|pwsh|powershell)$/i;
 const PS_IEX_REMOTE_RE = /\b(?:iex|Invoke-Expression)\s*\(\s*(?:iwr|Invoke-WebRequest|irm|Invoke-RestMethod)\b/i;
 const TEXT_AUDIT_EXTS = new Set(['.md', '.mjs', '.js', '.cjs', '.ts', '.mts', '.py', '.sh', '.ps1', '.json', '.yml', '.yaml']);
+
+function stripIllustrativeMarkdownInlineCode(content) {
+  return content.replace(
+    /(^|\n)(`{3,}|~{3,})[^\n]*\n[\s\S]*?\n\2[ \t]*(?=\n|$)|`([^`\n]+)`/g,
+    (match, _prefix, fence, inlineCode) => {
+      if (fence) return match;
+      return ILLUSTRATIVE_INLINE_PIPE_RE.test(String(inlineCode ?? '').trim()) ? '' : match;
+    },
+  );
+}
 
 function defaultPrint(message) {
   process.stdout.write(`${message}\n`);
@@ -148,7 +159,8 @@ function scanSkillSecurityPatterns(stagedDir, skillName) {
     const rel = path.relative(stagedDir, file).replace(/\\/g, '/');
     const content = fs.readFileSync(file, 'utf8');
     if (BIDI_CONTROL_RE.test(content)) issues.push(`[${skillName}] Unicode Bidi (Trojan Source) detectado em ${rel}`);
-    if (PIPE_TO_SHELL_RE.test(content) || PS_IEX_REMOTE_RE.test(content)) {
+    const pipeTarget = ext === '.md' ? stripIllustrativeMarkdownInlineCode(content) : content;
+    if (PIPE_TO_SHELL_RE.test(pipeTarget) || PS_IEX_REMOTE_RE.test(pipeTarget)) {
       issues.push(`[${skillName}] Padrão de execução remota via pipe detectado em ${rel}`);
     }
   }
@@ -208,12 +220,30 @@ async function defaultConfirmPrompt(question) {
   }
 }
 
+function makeTreeWritable(targetPath) {
+  if (!fs.existsSync(targetPath)) return;
+  const stat = fs.lstatSync(targetPath);
+  try {
+    fs.chmodSync(targetPath, stat.isDirectory() ? 0o755 : 0o666);
+  } catch {
+    // Melhor esforço ao liberar atributo read-only no Windows
+  }
+  if (!stat.isDirectory()) return;
+  for (const entry of fs.readdirSync(targetPath)) {
+    makeTreeWritable(path.join(targetPath, entry));
+  }
+}
+
 function applyStagedUpstream(harnessRoot, upstream, stagedSkills) {
   const fallbackBase = path.join(harnessRoot, upstream.fallbackDir);
   fs.mkdirSync(fallbackBase, { recursive: true });
   for (const { skillName, stagedDir } of stagedSkills) {
+    if (!fs.existsSync(stagedDir)) continue;
     const destSkillDir = path.join(fallbackBase, skillName);
-    cleanupTempDir(destSkillDir);
+    if (fs.existsSync(destSkillDir)) {
+      makeTreeWritable(destSkillDir);
+      fs.rmSync(destSkillDir, { recursive: true, force: true, maxRetries: RM_MAX_RETRIES, retryDelay: RM_RETRY_DELAY_MS });
+    }
     copyDirRecursive(stagedDir, destSkillDir, { force: true });
   }
 }

@@ -315,14 +315,18 @@ describe('audit-verify.mjs + aegis-gate-runner.mjs — Ondas Fail-Fast, Heartbea
     );
     const abortLatencyMs = Date.now() - abortTriggeredAt;
     assert.ok(abortLatencyMs < MAX_SYNC_ABORT_LATENCY_MS, `Aborto síncrono da árvore irmã deve concluir em < ${MAX_SYNC_ABORT_LATENCY_MS}ms (levou ${abortLatencyMs}ms)`);
-    let grandchildAliveImmediatelyAfterAbort = false;
-    try {
-      process.kill(grandchildPid, 0);
-      grandchildAliveImmediatelyAfterAbort = true;
-    } catch {
-      grandchildAliveImmediatelyAfterAbort = false;
+    let grandchildAliveAfterAbort = true;
+    const reapDeadline = Date.now() + 200;
+    while (grandchildAliveAfterAbort) {
+      try {
+        process.kill(grandchildPid, 0);
+        if (Date.now() >= reapDeadline) break;
+        await new Promise((r) => setTimeout(r, 15));
+      } catch {
+        grandchildAliveAfterAbort = false;
+      }
     }
-    assert.equal(grandchildAliveImmediatelyAfterAbort, false, 'Subprocesso neto deve estar encerrado sincronamente antes da rejeição ABORTED');
+    assert.equal(grandchildAliveAfterAbort, false, 'Subprocesso neto deve estar encerrado após abort() (tolerando reaping assíncrono de até 200ms)');
 
     // Simula gate irmão lento mantendo árvore ativa + pipe herdado: sem taskkill /T /F + destroy demoraria 5s; com GF-01 encerra rápido
     fs.writeFileSync(
